@@ -1,4 +1,5 @@
 import asyncio
+import os
 from collections.abc import Generator
 from typing import Any
 from unittest.mock import Mock, patch
@@ -15,6 +16,10 @@ from app.core.db.databases import TORTOISE_APP_MODELS
 TEST_BASE_URL = "http://test"
 TEST_DB_LABEL = "models"
 TEST_DB_TZ = "Asia/Seoul"
+
+# 테스트 DB(test)를 만들 때 Tortoise는 DB 이름 없이 접속하고, asyncpg는 이때 DB_USER와 같은 이름의 DB로 접속을 시도한다.
+# DB_USER가 postgres가 아니면(예: ozcoding) 그런 DB가 없어 실패하므로, 항상 존재하는 postgres DB로 접속하도록 지정한다.
+os.environ.setdefault("PGDATABASE", "postgres")
 
 
 def get_test_db_config() -> dict[str, Any]:
