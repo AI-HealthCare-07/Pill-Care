@@ -8,6 +8,7 @@ TORTOISE_APP_MODELS = [
     "aerich.models",
     "app.models.users",
     "app.models.drugs",
+    "app.models.chat",
 ]
 
 TORTOISE_ORM = {

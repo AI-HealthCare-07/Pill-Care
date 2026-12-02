@@ -1,0 +1,79 @@
+"""의약품 원문 처리 유틸: 이름 정규화, 조각 나누기, 조각 태그."""
+
+import re
+import unicodedata
+
+TAG_PATTERNS: dict[str, re.Pattern[str]] = {
+    "driving": re.compile(r"운전|기계조작|기계류"),
+    "drowsy": re.compile(r"졸음|졸리|진정"),
+    "dizzy": re.compile(r"어지러|현기증|시야|흐려"),
+    "alcohol": re.compile(r"음주|알코올|과음|맥주|소주|와인|(?<![가-힣])술(?![폰파피])"),
+    "food": re.compile(r"자몽|우유|커피|카페인|음식|식품|주스|쥬스|녹차"),
+    "missed": re.compile(r"잊[은었]|놓[친쳤]|빠뜨|복용하지\s*못"),
+    "interaction": re.compile(r"병용|함께\s*복용|다른\s*약"),
+    "pregnancy": re.compile(r"임부|임신|수유"),
+    "elderly": re.compile(r"고령|노인"),
+    "child": re.compile(r"소아|어린이|영아|유아"),
+    "dose": re.compile(r"\d+\s*(mg|mL|정|캡슐|회|방울)"),
+}
+
+_PAREN = re.compile(r"\([^()]*\)")
+# 경계: 줄바꿈, "숫자)" 항목 앞, "다." / "요." / "오."(…하십시오.) 뒤
+_SPLIT = re.compile(r"\n+|(?<=[다요오]\.)\s+|\s+(?=\d+\)\s)")
+
+
+def normalize_db_name(name: str) -> str:
+    """drugs.item_name_normalized와 같은 규칙 (scripts/load_e_yak.py): NFKC, 공백 제거, 소문자. 괄호는 남긴다."""
+    return "".join(unicodedata.normalize("NFKC", name).split()).lower()
+
+
+def normalize_name(name: str) -> str:
+    """괄호(성분명·수출명)까지 뺀 짧은 이름. 사용자가 부르는 이름과 비교할 때 쓴다."""
+    prev = None
+    s = unicodedata.normalize("NFKC", name)
+    while prev != s:  # 중첩 괄호는 안쪽부터 반복 제거
+        prev = s
+        s = _PAREN.sub("", s)
+    return re.sub(r"\s+", "", s).lower()
+
+
+def _force_split(sentence: str, max_len: int) -> list[str]:
+    parts: list[str] = []
+    rest = sentence
+    while len(rest) > max_len:
+        cut = rest.rfind(" ", 0, max_len + 1)
+        if cut <= 0:
+            cut = max_len
+        parts.append(rest[:cut].strip())
+        rest = rest[cut:].strip()
+    if rest:
+        parts.append(rest)
+    return parts
+
+
+def split_chunks(text: str, max_len: int = 500) -> list[str]:
+    if not text or not text.strip():
+        return []
+    sentences: list[str] = []
+    for s in _SPLIT.split(text):
+        s = s.strip()
+        if s:
+            sentences.extend(_force_split(s, max_len) if len(s) > max_len else [s])
+    chunks: list[str] = []
+    cur = ""
+    for s in sentences:
+        joined = f"{cur} {s}" if cur else s
+        if len(joined) <= max_len:
+            cur = joined
+        else:
+            chunks.append(cur)
+            cur = s
+    if cur:
+        chunks.append(cur)
+    return chunks
+
+
+def chunk_tags(text: str) -> list[str]:
+    if not text:
+        return []
+    return [tag for tag, rx in TAG_PATTERNS.items() if rx.search(text)]

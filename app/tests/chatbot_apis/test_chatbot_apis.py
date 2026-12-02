@@ -1,0 +1,103 @@
+from unittest.mock import AsyncMock
+
+from httpx import ASGITransport, AsyncClient
+from starlette import status
+from tortoise.contrib.test import TestCase
+
+from app.main import app
+from app.models.chat import MessageSource
+from app.services.chatbot import llm
+from app.tests.chatbot.seed import A, seed_drugs
+
+URL = "/api/v1/chatbot"
+
+
+class TestChatbotApis(TestCase):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        await seed_drugs()
+        self._orig_parse = llm.parse
+        llm.parse = AsyncMock(return_value=None)
+        self.client = AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+
+    async def asyncTearDown(self):
+        await self.client.aclose()
+        llm.parse = self._orig_parse
+        await super().asyncTearDown()
+
+    async def test_presets(self):
+        r = await self.client.get(f"{URL}/presets")
+        assert r.status_code == status.HTTP_200_OK
+        assert [p["preset_id"] for p in r.json()["presets"]] == ["Q1", "Q2", "Q3", "Q4"]
+        assert "정차" in r.json()["driving_safety_notice"]
+        assert "intent" not in r.json()["presets"][0]
+
+    async def test_new_session_issues_token_and_keeps_state(self):
+        r1 = await self.client.post(f"{URL}/messages", json={"question": "오늘 밤에 운전해야 하는데 콧물이 계속 나요."})
+        body = r1.json()
+        assert r1.status_code == 200 and body["session_token"]
+        assert body["extracted"]["driving_time"] == "야간" and body["extracted"]["symptoms"] == ["콧물"]
+        assert body["summary"] == "복용 중이거나 복용하려는 의약품 이름을 알려주세요."
+        r2 = await self.client.post(
+            f"{URL}/messages",
+            headers={"X-Session-Token": body["session_token"]},
+            json={"chat_session_id": body["chat_session_id"], "question": "테스트코감정인데 졸릴까요?"},
+        )
+        b2 = r2.json()
+        assert r2.status_code == 200 and "야간 운전" in b2["answer"] and b2["citations"]
+        assert b2["citations"][0]["source_name"] == "식약처 의약품개요정보(e약은요)"
+        assert b2["safety_flag"] == "ESCALATED" and b2["medical_consult_recommended"] is True
+        assert b2["session_token"] == body["session_token"]
+
+    async def test_drug_search_and_selected_drug_message(self):
+        items = (await self.client.get(f"{URL}/drugs", params={"q": "테스트코감"})).json()["items"]
+        assert items[0]["item_seq"] == A
+        assert items[0]["driving_class"] == "DW-02" and items[0]["driving_label"] == "졸음 주의"
+        r = await self.client.post(f"{URL}/messages", json={"question": "자몽 주스 마셔도 돼요?", "item_seqs": [A]})
+        body = r.json()
+        assert body["summary"] and body["points"] and body["selected_drugs"][0]["item_seq"] == A
+        assert any("자몽" in c["excerpt"] for c in body["citations"])
+        assert body["suggested_followups"] == ["같이 먹으면 안 되는 약", "복용 시간을 놓쳤어요"]
+
+    async def test_drug_candidates_numbered(self):
+        body = (await self.client.post(f"{URL}/messages", json={"question": "테스트코감 먹으면 졸려요?"})).json()
+        assert [c["number"] for c in body["drug_candidates"]] == [1, 2]
+
+    async def test_other_token_cannot_use_session(self):
+        body = (await self.client.post(f"{URL}/messages", json={"question": "콧물이 나요"})).json()
+        sid = body["chat_session_id"]
+        r = await self.client.get(f"{URL}/sessions/{sid}/messages", headers={"X-Session-Token": "someone-else"})
+        assert r.status_code == 404 and r.json() == {"error_detail": "해당 챗봇 대화 세션을 찾을 수 없습니다."}
+        r2 = await self.client.post(
+            f"{URL}/messages",
+            headers={"X-Session-Token": "someone-else"},
+            json={"chat_session_id": sid, "question": "q"},
+        )
+        assert r2.status_code == 404
+
+    async def test_history_and_feedback(self):
+        b1 = (await self.client.post(f"{URL}/messages", json={"question": "콧물이 나요", "item_seqs": [A]})).json()
+        h = {"X-Session-Token": b1["session_token"]}
+        sid = b1["chat_session_id"]
+        await self.client.post(f"{URL}/messages", headers=h, json={"chat_session_id": sid, "question": "졸려요?"})
+        hist = (await self.client.get(f"{URL}/sessions/{sid}/messages", headers=h)).json()
+        assert [m["role"] for m in hist["messages"]] == ["USER", "ASSISTANT", "USER", "ASSISTANT"]
+        assert hist["title"] == "콧물이 나요" and hist["messages"][1]["citations"]
+        f1 = await self.client.post(f"{URL}/messages/{b1['message_id']}/feedback", headers=h, json={"rating": "UP"})
+        assert f1.status_code == 201 and f1.json()["rating"] == "UP"
+        f2 = await self.client.post(f"{URL}/messages/{b1['message_id']}/feedback", headers=h, json={"rating": "DOWN"})
+        assert f2.status_code == 409
+        f3 = await self.client.post(
+            f"{URL}/messages/{b1['message_id']}/feedback", headers={"X-Session-Token": "x"}, json={"rating": "UP"}
+        )
+        assert f3.status_code == 404
+
+    async def test_empty_question_rejected(self):
+        r = await self.client.post(f"{URL}/messages", json={"question": ""})
+        assert r.status_code in (400, 422)
+
+    async def test_sources_record_dosage_and_text_ids(self):
+        r = await self.client.post(f"{URL}/messages", json={"question": "하루에 몇 번 먹어요?", "item_seqs": [A]})
+        srcs = await MessageSource.filter(message_id=r.json()["message_id"])
+        assert srcs and all(s.item_seq == A for s in srcs)
+        assert srcs[0].section == "DOSAGE_RULE" and srcs[0].dosage_id

@@ -1,7 +1,7 @@
 """품목 묶음 조회: item_seq → 원문·용법·부작용·처치를 한 JSON으로 묶는다.
 
-LLM 파트와 "어떤 형식으로 받을지" 맞추기 위한 초안이다. 형식이 정해지면
-get_drug_bundles()를 백엔드 repositories로 옮겨 쓰면 된다.
+묶음 조회 함수 get_drug_bundles()는 app/repositories/drug_repository.py에 있다
+(챗봇이 같은 함수를 쓴다).
 
 실행 (프로젝트 맨 위 폴더에서, 적재가 끝난 DB 기준):
     uv run python scripts/export_drug_bundle.py --item-seq 195700020
@@ -16,9 +16,6 @@ import argparse
 import asyncio
 import json
 import sys
-from collections import defaultdict
-from datetime import date, datetime
-from decimal import Decimal
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,96 +24,7 @@ sys.path.insert(0, str(ROOT))
 from tortoise import Tortoise, connections  # noqa: E402
 
 from app.core.db.databases import TORTOISE_ORM  # noqa: E402
-from app.models.drugs import (  # noqa: E402
-    Drug,
-    DrugAction,
-    DrugDosage,
-    DrugSideEffect,
-    DrugSymptom,
-    DrugText,
-    TextSection,
-)
-
-SECTION_ORDER = [s.value for s in TextSection]
-
-DRUG_FIELDS = [
-    "id", "item_seq", "item_name", "entp_name", "dw_code_strict", "dw_code_broad",
-    "symptom_tags", "pill_image_url", "source_updated_at",
-]
-SYMPTOM_FIELDS = ["drug_id", "seq", "raw_term", "category", "standard_term", "easy_term"]
-DOSAGE_FIELDS = [
-    "drug_id", "seq", "kind", "target_text", "target_group", "age_min_months", "age_max_months",
-    "condition_text", "dose_min", "dose_max", "dose_unit", "dose_raw", "times_min", "times_max",
-    "times_max_limit", "daily_max_raw", "min_interval_hours", "timing", "route", "duration",
-    "adjustment_text", "guide_text", "guide_tags", "confidence", "source_text", "id",
-]
-SIDE_EFFECT_FIELDS = [
-    "drug_id", "seq", "kind", "frequency", "frequency_basis", "effect", "standard_term",
-    "easy_term", "detail", "body_system", "target", "condition", "note",
-]
-ACTION_FIELDS = ["drug_id", "seq", "section", "frequency", "target", "condition", "action", "action_type"]
-
-
-def plain(v):
-    """JSON으로 내보내기 좋은 값으로: enum → 값, Decimal → 숫자, 날짜 → 문자열."""
-    if hasattr(v, "value"):
-        return v.value
-    if isinstance(v, Decimal):
-        return int(v) if v == v.to_integral_value() else float(v.normalize())
-    if isinstance(v, (date, datetime)):
-        return v.isoformat()
-    return v
-
-
-def compact(row: dict, drop: tuple = ("drug_id",)) -> dict:
-    """NULL과 내부 키를 뺀다 (LLM 입력을 짧게)."""
-    return {k: plain(v) for k, v in row.items() if k not in drop and v is not None}
-
-
-async def get_drug_bundles(item_seqs: list[str]) -> list[dict]:
-    """item_seq 목록 → 품목 묶음 목록 (입력 순서 유지, 없는 코드는 건너뜀)."""
-    drugs = await Drug.filter(item_seq__in=item_seqs).values(*DRUG_FIELDS)
-    by_seq = {d["item_seq"]: d for d in drugs}
-    ids = [d["id"] for d in drugs]
-
-    texts = defaultdict(dict)
-    for t in await DrugText.filter(drug_id__in=ids).values("drug_id", "section", "raw_text"):
-        texts[t["drug_id"]][plain(t["section"])] = t["raw_text"].strip()
-
-    async def grouped(model, fields):
-        out = defaultdict(list)
-        for r in await model.filter(drug_id__in=ids).order_by("drug_id", "seq").values(*fields):
-            out[r["drug_id"]].append(r)
-        return out
-
-    symptoms = await grouped(DrugSymptom, SYMPTOM_FIELDS)
-    dosages = await grouped(DrugDosage, DOSAGE_FIELDS)
-    side_effects = await grouped(DrugSideEffect, SIDE_EFFECT_FIELDS)
-    actions = await grouped(DrugAction, ACTION_FIELDS)
-
-    bundles = []
-    for seq in item_seqs:
-        d = by_seq.get(seq)
-        if d is None:
-            continue
-        i = d["id"]
-        bundles.append({
-            "item_seq": d["item_seq"],
-            "item_name": d["item_name"],
-            "entp_name": d["entp_name"],
-            "source": "식약처 e약은요",
-            "source_updated_at": plain(d["source_updated_at"]),
-            "driving": {"code_strict": plain(d["dw_code_strict"]), "code_broad": plain(d["dw_code_broad"])},
-            "symptom_tags": d["symptom_tags"] or [],
-            "pill_image_url": d["pill_image_url"],
-            "texts": {s: texts[i][s] for s in SECTION_ORDER if s in texts[i]},
-            "symptoms": [compact(r, ("drug_id", "seq")) for r in symptoms[i]],
-            # dosage_id는 guide_sources.dosage_id로 근거를 남길 때 쓴다
-            "dosages": [{"dosage_id": r["id"], **compact(r, ("drug_id", "id"))} for r in dosages[i]],
-            "side_effects": [compact(r) for r in side_effects[i]],
-            "actions": [compact(r) for r in actions[i]],
-        })
-    return bundles
+from app.repositories.drug_repository import get_drug_bundles  # noqa: E402
 
 
 async def pick_sample(n: int) -> list[str]:
