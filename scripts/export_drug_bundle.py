@@ -10,6 +10,13 @@ get_drug_bundles()를 백엔드 repositories로 옮겨 쓰면 된다.
 
 --sample N: 운전주의 분류(엄격) DW-01~04에서 고르게, 경고 원문이 있는 품목과
             용법 행이 많은 품목을 섞어서 고른다. 같은 DB면 항상 같은 품목이 나온다.
+
+출처(근거)로 남길 id (모두 재적재해도 바뀌지 않음)
+- texts.{섹션}.text_id        → drug_texts.id
+- dosages[].dosage_id          → drug_dosages.id
+- driving.warnings[].warning_id → drug_driving_warnings.id (운전주의 원문 문장, 아직 비어 있음)
+
+driving: code_strict/code_broad(기존) + type_*/label_*(요구사항 정의서 8장 문구) + warnings(원문 문장)
 """
 
 import argparse
@@ -28,9 +35,12 @@ from tortoise import Tortoise, connections  # noqa: E402
 
 from app.core.db.databases import TORTOISE_ORM  # noqa: E402
 from app.models.drugs import (  # noqa: E402
+    DRIVING_CODE_INFO,
+    DrivingCode,
     Drug,
     DrugAction,
     DrugDosage,
+    DrugDrivingWarning,
     DrugSideEffect,
     DrugSymptom,
     DrugText,
@@ -73,15 +83,45 @@ def compact(row: dict, drop: tuple = ("drug_id",)) -> dict:
     return {k: plain(v) for k, v in row.items() if k not in drop and v is not None}
 
 
+def driving_info(d: dict, warnings: list[dict]) -> dict:
+    """운전주의: 기존 키(code_strict, code_broad)는 그대로 두고 정의서 문구와 원문 문장을 더한다."""
+    out = {}
+    for basis in ("strict", "broad"):
+        code = d[f"dw_code_{basis}"]
+        out[f"code_{basis}"] = plain(code)
+        if code is not None:
+            info = DRIVING_CODE_INFO[DrivingCode(code)]
+            out[f"type_{basis}"] = info["type"]
+            out[f"label_{basis}"] = info["label"]
+    out["warnings"] = warnings
+    return out
+
+
 async def get_drug_bundles(item_seqs: list[str]) -> list[dict]:
     """item_seq 목록 → 품목 묶음 목록 (입력 순서 유지, 없는 코드는 건너뜀)."""
     drugs = await Drug.filter(item_seq__in=item_seqs).values(*DRUG_FIELDS)
     by_seq = {d["item_seq"]: d for d in drugs}
     ids = [d["id"] for d in drugs]
 
+    # text_id는 답변 출처(근거)를 남길 때 쓴다. 재적재해도 바뀌지 않는다 (품목·섹션·출처 기준 upsert).
+    # 뒤 공백만 지운다: 앞을 지우면 문장 위치(offset)가 DB 원문(raw_text)과 어긋난다.
     texts = defaultdict(dict)
-    for t in await DrugText.filter(drug_id__in=ids).values("drug_id", "section", "raw_text"):
-        texts[t["drug_id"]][plain(t["section"])] = t["raw_text"].strip()
+    for t in await DrugText.filter(drug_id__in=ids).values("id", "drug_id", "section", "raw_text"):
+        texts[t["drug_id"]][plain(t["section"])] = {"text_id": t["id"], "raw_text": t["raw_text"].rstrip()}
+
+    # 운전주의 원문 문장 (팀 결정: 안내는 의약품 원문 문구로). 아직 비어 있으면 빈 목록.
+    warnings = defaultdict(list)
+    for w in await DrugDrivingWarning.filter(drug_id__in=ids).order_by("drug_id", "start_offset", "id").values(
+        "id", "drug_id", "warning_type", "source_field", "source_text", "start_offset", "end_offset"
+    ):
+        warnings[w["drug_id"]].append({
+            "warning_id": w["id"],  # guide_sources.driving_warning_id로 근거를 남길 때 쓴다
+            "warning_type": w["warning_type"],
+            "section": w["source_field"],
+            "text": w["source_text"],
+            "start_offset": w["start_offset"],
+            "end_offset": w["end_offset"],
+        })
 
     async def grouped(model, fields):
         out = defaultdict(list)
@@ -106,7 +146,7 @@ async def get_drug_bundles(item_seqs: list[str]) -> list[dict]:
             "entp_name": d["entp_name"],
             "source": "식약처 e약은요",
             "source_updated_at": plain(d["source_updated_at"]),
-            "driving": {"code_strict": plain(d["dw_code_strict"]), "code_broad": plain(d["dw_code_broad"])},
+            "driving": driving_info(d, warnings[i]),
             "symptom_tags": d["symptom_tags"] or [],
             "pill_image_url": d["pill_image_url"],
             "texts": {s: texts[i][s] for s in SECTION_ORDER if s in texts[i]},
