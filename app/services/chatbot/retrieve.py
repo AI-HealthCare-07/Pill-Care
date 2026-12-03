@@ -8,7 +8,7 @@ DB에 의존하지 않는 순수 함수라 단위 테스트가 쉽다. 나중에
 
 from typing import Any
 
-from app.services.chatbot.text_utils import TAG_PATTERNS, chunk_tags, split_chunks
+from app.services.chatbot.text_utils import TAG_PATTERNS, chunk_tags, split_chunks, split_sentences
 from app.services.chatbot.types import DrugInfo, Evidence, Intent
 
 SENTENCE_CHARS = 250
@@ -147,6 +147,15 @@ def structured_facts(bundle: dict[str, Any], intent: Intent) -> list[Evidence]:
     return []
 
 
+def focus(chunk: str, tags: list[str]) -> str:
+    """여러 문장이 묶인 조각에서 의도 태그가 걸린 문장만 남긴다.
+    근거 원문을 바꾸지 않고 해당 문장만 골라 보여주기 위함(문장 순서·글자 그대로). 걸린 문장이 없으면 조각 그대로."""
+    if not tags:
+        return chunk
+    hit = [s for s in split_sentences(chunk) if set(tags) & set(chunk_tags(s))]
+    return " ".join(hit) if hit else chunk
+
+
 def text_sentences(bundle: dict[str, Any], intent: Intent, question: str) -> list[Evidence]:
     sections, tags = INTENT_FILTER[intent]
     texts: dict[str, str] = bundle.get("texts", {})
@@ -164,7 +173,7 @@ def text_sentences(bundle: dict[str, Any], intent: Intent, question: str) -> lis
                         item_seq=bundle["item_seq"],
                         item_name=bundle["item_name"],
                         section=sec,
-                        text=s,
+                        text=focus(s, tags) if hits else s,
                         score=round(hits * 2 + overlap, 3),
                         text_id=text_ids.get(sec),
                     )

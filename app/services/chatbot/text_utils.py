@@ -51,6 +51,11 @@ def _force_split(sentence: str, max_len: int) -> list[str]:
     return parts
 
 
+def split_sentences(text: str) -> list[str]:
+    """조각을 문장 단위로 나눈다 (split_chunks 와 같은 경계)."""
+    return [s.strip() for s in _SPLIT.split(text or "") if s.strip()]
+
+
 def split_chunks(text: str, max_len: int = 500) -> list[str]:
     if not text or not text.strip():
         return []
