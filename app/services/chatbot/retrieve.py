@@ -16,6 +16,8 @@ FACT_SCORE = 10.0  # 정형 데이터는 원문 문장보다 앞에 둔다
 MAX_ACTIONS = 4
 MAX_DOSAGE_RULES = 4
 MAX_SIDE_EFFECTS = 15
+# 정제본 처치(action) 칸에 다른 대상이 섞이는 문제가 고쳐질 때까지, 이 의도에는 원문 문장 자리를 남겨 둔다
+RAW_TEXT_INTENTS: set[Intent] = {"interaction", "food", "alcohol"}
 
 _CAUTION = ["WARNING", "CAUTION", "SIDE_EFFECT"]
 INTENT_FILTER: dict[Intent, tuple[list[str], list[str]]] = {
@@ -32,10 +34,15 @@ INTENT_FILTER: dict[Intent, tuple[list[str], list[str]]] = {
 }
 
 
+def raw_texts(bundle: dict[str, Any]) -> dict[str, str]:
+    """묶음의 texts({섹션: {"text_id", "raw_text"}}) → {섹션: 원문}."""
+    return {sec: t.get("raw_text") or "" for sec, t in bundle.get("texts", {}).items()}
+
+
 def drug_info(bundle: dict[str, Any]) -> DrugInfo:
     """안전 규칙용 약 요약. 운전주의 분류는 '넓게' 기준(경고를 놓치지 않는 쪽)을 쓴다."""
     driving_class = (bundle.get("driving") or {}).get("code_broad") or "DW-04"
-    combined = " ".join(bundle.get("texts", {}).values())
+    combined = " ".join(raw_texts(bundle).values())
     return DrugInfo(
         item_seq=bundle["item_seq"],
         item_name=bundle["item_name"],
@@ -158,8 +165,8 @@ def focus(chunk: str, tags: list[str]) -> str:
 
 def text_sentences(bundle: dict[str, Any], intent: Intent, question: str) -> list[Evidence]:
     sections, tags = INTENT_FILTER[intent]
-    texts: dict[str, str] = bundle.get("texts", {})
-    text_ids: dict[str, int] = bundle.get("text_ids", {})
+    texts = raw_texts(bundle)
+    text_ids: dict[str, int] = {sec: t["text_id"] for sec, t in bundle.get("texts", {}).items() if t.get("text_id")}
     q_grams = _bigrams(question)
 
     def sentences(secs: list[str]) -> list[Evidence]:
@@ -189,6 +196,14 @@ def text_sentences(bundle: dict[str, Any], intent: Intent, question: str) -> lis
 
 
 def select_evidence(bundle: dict[str, Any], intent: Intent, question: str, k: int = 4) -> list[Evidence]:
-    """정형 데이터 + 원문 문장을 점수 순으로 k개."""
-    pool = structured_facts(bundle, intent) + text_sentences(bundle, intent, question)
-    return sorted(pool, key=lambda e: e.score, reverse=True)[:k]
+    """정형 데이터 + 원문 문장을 점수 순으로 k개.
+    RAW_TEXT_INTENTS는 정형 데이터를 절반까지만 쓰고 나머지는 원문 문장(INTERACTION 우선)으로 채운다."""
+    facts = sorted(structured_facts(bundle, intent), key=lambda e: e.score, reverse=True)
+    raws = sorted(text_sentences(bundle, intent, question), key=lambda e: e.score, reverse=True)
+    if intent not in RAW_TEXT_INTENTS:
+        return sorted(facts + raws, key=lambda e: e.score, reverse=True)[:k]
+    raws.sort(key=lambda e: e.section != "INTERACTION")  # 안정 정렬이라 섹션 안 점수 순서는 유지
+    n_fact = min(len(facts), k // 2)
+    out = facts[:n_fact] + raws[: k - n_fact]
+    out += facts[n_fact : n_fact + k - len(out)]  # 원문이 모자라면 남은 정형 데이터로 채운다
+    return out

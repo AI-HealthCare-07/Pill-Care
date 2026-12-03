@@ -15,9 +15,18 @@ class TestDrugRepository(TestCase):
 
     async def test_bundle_shape(self):
         (a,) = await get_drug_bundles([A])
-        assert a["driving"] == {"code_strict": "DW-02", "code_broad": "DW-02"}
+        assert a["driving"] == {
+            "code_strict": "DW-02",
+            "code_broad": "DW-02",
+            "type_strict": "졸음·진정 관련 주의",
+            "label_strict": "졸음 주의",
+            "type_broad": "졸음·진정 관련 주의",
+            "label_broad": "졸음 주의",
+            "warnings": [],
+        }
         assert set(a["texts"]) == {"EFFICACY", "DOSAGE", "CAUTION", "INTERACTION", "SIDE_EFFECT"}
-        assert set(a["text_ids"]) == set(a["texts"]) and all(isinstance(v, int) for v in a["text_ids"].values())
+        assert all(isinstance(v["text_id"], int) and v["raw_text"] for v in a["texts"].values())
+        assert "text_ids" not in a
         assert a["dosages"][0]["dosage_id"] and a["dosages"][0]["kind"] == "RULE"
         assert a["actions"][0]["target"] == "자몽주스"
 

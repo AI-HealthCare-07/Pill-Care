@@ -1,7 +1,7 @@
 """의약품 품목 묶음 조회: item_seq → 원문·용법·부작용·처치를 한 dict로 묶는다.
 
 scripts/export_drug_bundle.py(데이터 담당)의 get_drug_bundles()를 백엔드에서 쓰도록 옮겼다.
-묶음 형식은 그 스크립트의 JSON과 같고, 챗봇 출처 기록용으로 text_ids(섹션 → drug_texts.id)만 더했다.
+묶음 형식은 그 스크립트의 JSON과 같다 (texts.{섹션} = {"text_id", "raw_text"}, driving = 분류 코드 + 정의서 문구 + 원문 문장).
 """
 
 from collections import defaultdict
@@ -10,9 +10,12 @@ from decimal import Decimal
 from typing import Any
 
 from app.models.drugs import (
+    DRIVING_CODE_INFO,
+    DrivingCode,
     Drug,
     DrugAction,
     DrugDosage,
+    DrugDrivingWarning,
     DrugSideEffect,
     DrugSymptom,
     DrugText,
@@ -102,17 +105,47 @@ async def _grouped(model: Any, ids: list[int], fields: list[str]) -> dict[int, l
     return out
 
 
+def driving_info(d: dict[str, Any], warnings: list[dict[str, Any]]) -> dict[str, Any]:
+    """운전주의: code_strict/code_broad + 정의서 문구(type_*, label_*) + 원문 문장(warnings)."""
+    out: dict[str, Any] = {}
+    for basis in ("strict", "broad"):
+        code = d[f"dw_code_{basis}"]
+        out[f"code_{basis}"] = plain(code)
+        if code is not None:
+            info = DRIVING_CODE_INFO[DrivingCode(code)]
+            out[f"type_{basis}"] = info["type"]
+            out[f"label_{basis}"] = info["label"]
+    out["warnings"] = warnings
+    return out
+
+
 async def get_drug_bundles(item_seqs: list[str]) -> list[dict[str, Any]]:
     """item_seq 목록 → 품목 묶음 목록 (입력 순서 유지, 없는 코드는 건너뜀)."""
     drugs = await Drug.filter(item_seq__in=item_seqs).values(*DRUG_FIELDS)
     by_seq = {d["item_seq"]: d for d in drugs}
     ids = [d["id"] for d in drugs]
 
-    texts: dict[int, dict[str, str]] = defaultdict(dict)
-    text_ids: dict[int, dict[str, int]] = defaultdict(dict)
+    # 뒤 공백만 지운다: 앞을 지우면 문장 위치(offset)가 DB 원문과 어긋난다
+    texts: dict[int, dict[str, dict[str, Any]]] = defaultdict(dict)
     for t in await DrugText.filter(drug_id__in=ids).values("id", "drug_id", "section", "raw_text"):
-        texts[t["drug_id"]][plain(t["section"])] = t["raw_text"].strip()
-        text_ids[t["drug_id"]][plain(t["section"])] = t["id"]
+        texts[t["drug_id"]][plain(t["section"])] = {"text_id": t["id"], "raw_text": t["raw_text"].rstrip()}
+
+    warnings: dict[int, list[dict[str, Any]]] = defaultdict(list)
+    for w in (
+        await DrugDrivingWarning.filter(drug_id__in=ids)
+        .order_by("drug_id", "start_offset", "id")
+        .values("id", "drug_id", "warning_type", "source_field", "source_text", "start_offset", "end_offset")
+    ):
+        warnings[w["drug_id"]].append(
+            {
+                "warning_id": w["id"],
+                "warning_type": plain(w["warning_type"]),
+                "section": plain(w["source_field"]),
+                "text": w["source_text"],
+                "start_offset": w["start_offset"],
+                "end_offset": w["end_offset"],
+            }
+        )
 
     symptoms = await _grouped(DrugSymptom, ids, SYMPTOM_FIELDS)
     dosages = await _grouped(DrugDosage, ids, DOSAGE_FIELDS)
@@ -132,11 +165,10 @@ async def get_drug_bundles(item_seqs: list[str]) -> list[dict[str, Any]]:
                 "entp_name": d["entp_name"],
                 "source": "식약처 e약은요",
                 "source_updated_at": plain(d["source_updated_at"]),
-                "driving": {"code_strict": plain(d["dw_code_strict"]), "code_broad": plain(d["dw_code_broad"])},
+                "driving": driving_info(d, warnings[i]),
                 "symptom_tags": d["symptom_tags"] or [],
                 "pill_image_url": d["pill_image_url"],
                 "texts": {s: texts[i][s] for s in SECTION_ORDER if s in texts[i]},
-                "text_ids": {s: text_ids[i][s] for s in SECTION_ORDER if s in text_ids[i]},
                 "symptoms": [compact(r, ("drug_id", "seq")) for r in symptoms[i]],
                 # dosage_id는 출처(message_sources.dosage_id)를 남길 때 쓴다
                 "dosages": [{"dosage_id": r["id"], **compact(r, ("drug_id", "id"))} for r in dosages[i]],
