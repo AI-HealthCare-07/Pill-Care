@@ -50,19 +50,59 @@ from app.models.drugs import (  # noqa: E402
 SECTION_ORDER = [s.value for s in TextSection]
 
 DRUG_FIELDS = [
-    "id", "item_seq", "item_name", "entp_name", "dw_code_strict", "dw_code_broad",
-    "symptom_tags", "pill_image_url", "source_updated_at",
+    "id",
+    "item_seq",
+    "item_name",
+    "entp_name",
+    "dw_code_strict",
+    "dw_code_broad",
+    "symptom_tags",
+    "pill_image_url",
+    "source_updated_at",
 ]
 SYMPTOM_FIELDS = ["drug_id", "seq", "raw_term", "category", "standard_term", "easy_term"]
 DOSAGE_FIELDS = [
-    "drug_id", "seq", "kind", "target_text", "target_group", "age_min_months", "age_max_months",
-    "condition_text", "dose_min", "dose_max", "dose_unit", "dose_raw", "times_min", "times_max",
-    "times_max_limit", "daily_max_raw", "min_interval_hours", "timing", "route", "duration",
-    "adjustment_text", "guide_text", "guide_tags", "confidence", "source_text", "id",
+    "drug_id",
+    "seq",
+    "kind",
+    "target_text",
+    "target_group",
+    "age_min_months",
+    "age_max_months",
+    "condition_text",
+    "dose_min",
+    "dose_max",
+    "dose_unit",
+    "dose_raw",
+    "times_min",
+    "times_max",
+    "times_max_limit",
+    "daily_max_raw",
+    "min_interval_hours",
+    "timing",
+    "route",
+    "duration",
+    "adjustment_text",
+    "guide_text",
+    "guide_tags",
+    "confidence",
+    "source_text",
+    "id",
 ]
 SIDE_EFFECT_FIELDS = [
-    "drug_id", "seq", "kind", "frequency", "frequency_basis", "effect", "standard_term",
-    "easy_term", "detail", "body_system", "target", "condition", "note",
+    "drug_id",
+    "seq",
+    "kind",
+    "frequency",
+    "frequency_basis",
+    "effect",
+    "standard_term",
+    "easy_term",
+    "detail",
+    "body_system",
+    "target",
+    "condition",
+    "note",
 ]
 ACTION_FIELDS = ["drug_id", "seq", "section", "frequency", "target", "condition", "action", "action_type"]
 
@@ -105,23 +145,27 @@ async def get_drug_bundles(item_seqs: list[str]) -> list[dict]:
 
     # text_id는 답변 출처(근거)를 남길 때 쓴다. 재적재해도 바뀌지 않는다 (품목·섹션·출처 기준 upsert).
     # 뒤 공백만 지운다: 앞을 지우면 문장 위치(offset)가 DB 원문(raw_text)과 어긋난다.
-    texts = defaultdict(dict)
+    texts: defaultdict[int, dict] = defaultdict(dict)
     for t in await DrugText.filter(drug_id__in=ids).values("id", "drug_id", "section", "raw_text"):
         texts[t["drug_id"]][plain(t["section"])] = {"text_id": t["id"], "raw_text": t["raw_text"].rstrip()}
 
     # 운전주의 원문 문장 (팀 결정: 안내는 의약품 원문 문구로). 아직 비어 있으면 빈 목록.
     warnings = defaultdict(list)
-    for w in await DrugDrivingWarning.filter(drug_id__in=ids).order_by("drug_id", "start_offset", "id").values(
-        "id", "drug_id", "warning_type", "source_field", "source_text", "start_offset", "end_offset"
+    for w in (
+        await DrugDrivingWarning.filter(drug_id__in=ids)
+        .order_by("drug_id", "start_offset", "id")
+        .values("id", "drug_id", "warning_type", "source_field", "source_text", "start_offset", "end_offset")
     ):
-        warnings[w["drug_id"]].append({
-            "warning_id": w["id"],  # guide_sources.driving_warning_id로 근거를 남길 때 쓴다
-            "warning_type": w["warning_type"],
-            "section": w["source_field"],
-            "text": w["source_text"],
-            "start_offset": w["start_offset"],
-            "end_offset": w["end_offset"],
-        })
+        warnings[w["drug_id"]].append(
+            {
+                "warning_id": w["id"],  # guide_sources.driving_warning_id로 근거를 남길 때 쓴다
+                "warning_type": w["warning_type"],
+                "section": w["source_field"],
+                "text": w["source_text"],
+                "start_offset": w["start_offset"],
+                "end_offset": w["end_offset"],
+            }
+        )
 
     async def grouped(model, fields):
         out = defaultdict(list)
@@ -140,22 +184,24 @@ async def get_drug_bundles(item_seqs: list[str]) -> list[dict]:
         if d is None:
             continue
         i = d["id"]
-        bundles.append({
-            "item_seq": d["item_seq"],
-            "item_name": d["item_name"],
-            "entp_name": d["entp_name"],
-            "source": "식약처 e약은요",
-            "source_updated_at": plain(d["source_updated_at"]),
-            "driving": driving_info(d, warnings[i]),
-            "symptom_tags": d["symptom_tags"] or [],
-            "pill_image_url": d["pill_image_url"],
-            "texts": {s: texts[i][s] for s in SECTION_ORDER if s in texts[i]},
-            "symptoms": [compact(r, ("drug_id", "seq")) for r in symptoms[i]],
-            # dosage_id는 guide_sources.dosage_id로 근거를 남길 때 쓴다
-            "dosages": [{"dosage_id": r["id"], **compact(r, ("drug_id", "id"))} for r in dosages[i]],
-            "side_effects": [compact(r) for r in side_effects[i]],
-            "actions": [compact(r) for r in actions[i]],
-        })
+        bundles.append(
+            {
+                "item_seq": d["item_seq"],
+                "item_name": d["item_name"],
+                "entp_name": d["entp_name"],
+                "source": "식약처 e약은요",
+                "source_updated_at": plain(d["source_updated_at"]),
+                "driving": driving_info(d, warnings[i]),
+                "symptom_tags": d["symptom_tags"] or [],
+                "pill_image_url": d["pill_image_url"],
+                "texts": {s: texts[i][s] for s in SECTION_ORDER if s in texts[i]},
+                "symptoms": [compact(r, ("drug_id", "seq")) for r in symptoms[i]],
+                # dosage_id는 guide_sources.dosage_id로 근거를 남길 때 쓴다
+                "dosages": [{"dosage_id": r["id"], **compact(r, ("drug_id", "id"))} for r in dosages[i]],
+                "side_effects": [compact(r) for r in side_effects[i]],
+                "actions": [compact(r) for r in actions[i]],
+            }
+        )
     return bundles
 
 
@@ -214,9 +260,11 @@ async def main() -> None:
         args.out.write_text(text, encoding="utf-8")
         print(f"{len(bundles)}품목 → {args.out}")
         for b in bundles:
-            print(f"  {b['item_seq']}  {b['driving']['code_strict']}  {b['item_name']}"
-                  f"  (원문 {len(b['texts'])}섹션, 용법 {len(b['dosages'])}, "
-                  f"부작용 {len(b['side_effects'])}, 처치 {len(b['actions'])})")
+            print(
+                f"  {b['item_seq']}  {b['driving']['code_strict']}  {b['item_name']}"
+                f"  (원문 {len(b['texts'])}섹션, 용법 {len(b['dosages'])}, "
+                f"부작용 {len(b['side_effects'])}, 처치 {len(b['actions'])})"
+            )
     else:
         print(text)
 

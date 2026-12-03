@@ -32,6 +32,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
 from pathlib import Path
+from typing import Any
 
 from openpyxl import load_workbook
 
@@ -104,8 +105,13 @@ DOSAGE_COLUMNS = {
     "근거 원문": "source_text",
 }
 DOSAGE_INT = {
-    "sentence_no", "age_min_months", "age_max_months", "times_min", "times_max",
-    "times_max_limit", "min_interval_hours",
+    "sentence_no",
+    "age_min_months",
+    "age_max_months",
+    "times_min",
+    "times_max",
+    "times_max_limit",
+    "min_interval_hours",
 }
 DOSAGE_DECIMAL = {"dose_min", "dose_max"}
 DOSAGE_KIND = {"용법 규칙": DosageKind.RULE, "추가 안내": DosageKind.GUIDE}
@@ -232,7 +238,7 @@ def read_sheet(wb, name: str) -> list[dict]:
             continue
         # 끝쪽 빈칸이 생략된 짧은 행도 있다(저장한 프로그램에 따라 다름) → 헤더 길이만큼 None으로 채운다
         r = tuple(r) + (None,) * (len(header) - len(r))
-        out.append(dict(zip(header, r)))
+        out.append(dict(zip(header, r, strict=False)))  # 헤더보다 긴 행의 남는 칸은 버림
     return out
 
 
@@ -244,131 +250,163 @@ def require_columns(sheet: str, rows: list[dict], columns) -> None:
         raise ValueError(f"[{sheet}] 시트에 열이 없음: {missing}")
 
 
-def build(path: Path) -> dict:
-    """엑셀 → 테이블별 dict 목록. drug_id 대신 item_seq를 들고 있다."""
-    wb = load_workbook(path, read_only=True, data_only=True)
-    raw = {name: read_sheet(wb, name) for name in ["원문", "증상", "복용법", "부작용", "처치방법"]}
-    wb.close()
+def check_known(sheet: str, item_seq: str, known: dict) -> None:
+    if item_seq not in known:
+        raise ValueError(f"[{sheet}] 원문 시트에 없는 품목코드: {item_seq}")
 
-    require_columns("원문", raw["원문"], ["품목코드", "제품명", "업체명", "운전주의 분류(엄격)",
-                                        "운전주의 분류(넓게)", "낱알 이미지", "수정일", *TEXT_COLUMNS])
-    require_columns("증상", raw["증상"], ["품목코드", "증상 태그(품목)", *SYMPTOM_COLUMNS])
-    require_columns("복용법", raw["복용법"], ["품목코드", "구분", *DOSAGE_COLUMNS])
-    require_columns("부작용", raw["부작용"], ["품목코드", *SIDE_EFFECT_COLUMNS])
-    require_columns("처치방법", raw["처치방법"], ["품목코드", "출처", *ACTION_COLUMNS])
 
-    # 품목 단위 증상 태그 (증상 시트에 품목마다 같은 값이 반복됨)
+def build_symptom_tags(rows: list[dict]) -> dict[str, list | None]:
+    """품목 단위 증상 태그 (증상 시트에 품목마다 같은 값이 반복됨)."""
     symptom_tags: dict[str, list | None] = {}
-    for r in raw["증상"]:
+    for r in rows:
         seq = to_item_seq(r["품목코드"])
         if symptom_tags.get(seq) is None:
             symptom_tags[seq] = to_tags(r["증상 태그(품목)"])
+    return symptom_tags
 
+
+def build_drugs_and_texts(rows: list[dict], symptom_tags: dict) -> tuple[list[dict], list[dict], dict]:
+    """원문 시트 → drugs, drug_texts. 품목별 수정일(updated)도 돌려준다."""
     drugs, texts = [], []
     updated: dict[str, date | None] = {}
-    for r in raw["원문"]:
+    for r in rows:
         seq = to_item_seq(r["품목코드"])
         if seq in updated:
             raise ValueError(f"[원문] 품목코드 중복: {seq}")
         upd = to_date(r["수정일"])
         updated[seq] = upd
         name = to_str(r["제품명"])
-        drugs.append({
-            "item_seq": seq,
-            "item_name": name,
-            "item_name_normalized": normalize_name(name),
-            "entp_name": to_str(r["업체명"]),
-            "pill_image_url": to_str(r["낱알 이미지"]),
-            "dw_code_strict": DrivingCode(r["운전주의 분류(엄격)"]) if clean(r["운전주의 분류(엄격)"]) else None,
-            "dw_code_broad": DrivingCode(r["운전주의 분류(넓게)"]) if clean(r["운전주의 분류(넓게)"]) else None,
-            "symptom_tags": symptom_tags.get(seq),
-            "source_updated_at": upd,
-        })
+        drugs.append(
+            {
+                "item_seq": seq,
+                "item_name": name,
+                "item_name_normalized": normalize_name(name),
+                "entp_name": to_str(r["업체명"]),
+                "pill_image_url": to_str(r["낱알 이미지"]),
+                "dw_code_strict": DrivingCode(r["운전주의 분류(엄격)"]) if clean(r["운전주의 분류(엄격)"]) else None,
+                "dw_code_broad": DrivingCode(r["운전주의 분류(넓게)"]) if clean(r["운전주의 분류(넓게)"]) else None,
+                "symptom_tags": symptom_tags.get(seq),
+                "source_updated_at": upd,
+            }
+        )
         for col, section in TEXT_COLUMNS.items():
             text = clean(r[col])
             if text is None:
                 continue
-            texts.append({
-                "item_seq": seq,
-                "section": section,
-                "source": TextSource.E_YAK_EUN_YO,
-                "raw_text": text,  # 시트 값 그대로 (운전주의 offset 기준)
-                "source_updated_at": upd,
-            })
+            texts.append(
+                {
+                    "item_seq": seq,
+                    "section": section,
+                    "source": TextSource.E_YAK_EUN_YO,
+                    "raw_text": text,  # 시트 값 그대로 (운전주의 offset 기준)
+                    "source_updated_at": upd,
+                }
+            )
+    return drugs, texts, updated
 
-    def check_known(sheet, item_seq):
-        if item_seq not in updated:
-            raise ValueError(f"[{sheet}] 원문 시트에 없는 품목코드: {item_seq}")
 
-    symptoms = []
-    for r in raw["증상"]:
+def build_seq_sheet(sheet: str, rows: list[dict], columns: dict, known: dict) -> list[dict]:
+    """증상·부작용 시트: 시트의 '순번'을 seq로 쓰고 나머지 열은 문자열."""
+    out = []
+    for r in rows:
         seq = to_item_seq(r["품목코드"])
-        check_known("증상", seq)
+        check_known(sheet, seq, known)
         row = {"item_seq": seq}
-        for col, field in SYMPTOM_COLUMNS.items():
+        for col, field in columns.items():
             row[field] = to_int(r[col]) if field == "seq" else to_str(r[col])
-        symptoms.append(row)
+        out.append(row)
+    return out
 
-    # 복용법·처치방법은 품목 안 행 순서로 seq를 매긴다 (시트 순서 유지)
-    dosages, counter = [], defaultdict(int)
-    for r in raw["복용법"]:
+
+def to_dosage_value(field: str, v):
+    if field in DOSAGE_INT:
+        return to_int(v)
+    if field in DOSAGE_DECIMAL:
+        return to_decimal(v)
+    if field == "guide_tags":
+        return to_tags(v)
+    if field == "confidence":
+        return Confidence(v) if clean(v) else None
+    return to_str(v)
+
+
+def build_dosages(rows: list[dict], updated: dict) -> list[dict]:
+    """복용법 시트. seq는 품목 안 행 순서 (시트 순서 유지)."""
+    out: list[dict] = []
+    counter: defaultdict[str, int] = defaultdict(int)
+    for r in rows:
         seq = to_item_seq(r["품목코드"])
-        check_known("복용법", seq)
+        check_known("복용법", seq, updated)
         counter[seq] += 1
-        row = {"item_seq": seq, "seq": counter[seq], "kind": DOSAGE_KIND[r["구분"]],
-               "source_updated_at": updated[seq]}
+        row = {"item_seq": seq, "seq": counter[seq], "kind": DOSAGE_KIND[r["구분"]], "source_updated_at": updated[seq]}
         for col, field in DOSAGE_COLUMNS.items():
-            v = r[col]
-            if field in DOSAGE_INT:
-                row[field] = to_int(v)
-            elif field in DOSAGE_DECIMAL:
-                row[field] = to_decimal(v)
-            elif field == "guide_tags":
-                row[field] = to_tags(v)
-            elif field == "confidence":
-                row[field] = Confidence(v) if clean(v) else None
-            else:
-                row[field] = to_str(v)
-        dosages.append(row)
+            row[field] = to_dosage_value(field, r[col])
+        out.append(row)
+    return out
 
-    side_effects = []
-    for r in raw["부작용"]:
-        seq = to_item_seq(r["품목코드"])
-        check_known("부작용", seq)
-        row = {"item_seq": seq}
-        for col, field in SIDE_EFFECT_COLUMNS.items():
-            row[field] = to_int(r[col]) if field == "seq" else to_str(r[col])
-        side_effects.append(row)
 
-    actions, counter = [], defaultdict(int)
-    for r in raw["처치방법"]:
+def build_actions(rows: list[dict], known: dict) -> list[dict]:
+    """처치방법 시트. seq는 품목 안 행 순서 (시트 순서 유지)."""
+    out: list[dict] = []
+    counter: defaultdict[str, int] = defaultdict(int)
+    for r in rows:
         seq = to_item_seq(r["품목코드"])
-        check_known("처치방법", seq)
+        check_known("처치방법", seq, known)
         counter[seq] += 1
         row = {"item_seq": seq, "seq": counter[seq], "section": ACTION_SECTION[r["출처"]]}
         for col, field in ACTION_COLUMNS.items():
             row[field] = to_str(r[col])
-        actions.append(row)
+        out.append(row)
+    return out
 
-    data = {
-        "drugs": drugs,
-        "drug_texts": texts,
-        "drug_symptoms": symptoms,
-        "drug_dosages": dosages,
-        "drug_side_effects": side_effects,
-        "drug_actions": actions,
-    }
 
-    # upsert 키 중복 검사: 한 파일 안에 같은 키가 두 번 있으면 어느 쪽을 넣을지 정할 수 없다
+def check_unique_keys(data: dict) -> None:
+    """upsert 키 중복 검사: 한 파일 안에 같은 키가 두 번 있으면 어느 쪽을 넣을지 정할 수 없다."""
     for table, spec in TABLES.items():
         key_cols = ["item_seq" if c == "drug_id" else c for c in spec["key"]]
         seen = set()
         for row in data[table]:
             k = tuple(row[c] for c in key_cols)
             if k in seen:
-                raise ValueError(f"[{table}] 키 중복 {dict(zip(key_cols, k))}")
+                raise ValueError(f"[{table}] 키 중복 {dict(zip(key_cols, k, strict=True))}")
             seen.add(k)
 
+
+def build(path: Path) -> dict:
+    """엑셀 → 테이블별 dict 목록. drug_id 대신 item_seq를 들고 있다."""
+    wb = load_workbook(path, read_only=True, data_only=True)
+    raw = {name: read_sheet(wb, name) for name in ["원문", "증상", "복용법", "부작용", "처치방법"]}
+    wb.close()
+
+    require_columns(
+        "원문",
+        raw["원문"],
+        [
+            "품목코드",
+            "제품명",
+            "업체명",
+            "운전주의 분류(엄격)",
+            "운전주의 분류(넓게)",
+            "낱알 이미지",
+            "수정일",
+            *TEXT_COLUMNS,
+        ],
+    )
+    require_columns("증상", raw["증상"], ["품목코드", "증상 태그(품목)", *SYMPTOM_COLUMNS])
+    require_columns("복용법", raw["복용법"], ["품목코드", "구분", *DOSAGE_COLUMNS])
+    require_columns("부작용", raw["부작용"], ["품목코드", *SIDE_EFFECT_COLUMNS])
+    require_columns("처치방법", raw["처치방법"], ["품목코드", "출처", *ACTION_COLUMNS])
+
+    drugs, texts, updated = build_drugs_and_texts(raw["원문"], build_symptom_tags(raw["증상"]))
+    data: dict = {
+        "drugs": drugs,
+        "drug_texts": texts,
+        "drug_symptoms": build_seq_sheet("증상", raw["증상"], SYMPTOM_COLUMNS, updated),
+        "drug_dosages": build_dosages(raw["복용법"], updated),
+        "drug_side_effects": build_seq_sheet("부작용", raw["부작용"], SIDE_EFFECT_COLUMNS, updated),
+        "drug_actions": build_actions(raw["처치방법"], updated),
+    }
+    check_unique_keys(data)
     data["sheet_rows"] = {k: len(v) for k, v in raw.items()}
     return data
 
@@ -382,7 +420,7 @@ def build(path: Path) -> dict:
 #   insert_only  : 새 행일 때만 넣는 값 (SQL 식). 기존 행은 건드리지 않는다
 #   on_change    : 값이 달라진 행에만 추가로 바꾸는 값 (SQL 식)
 # 나머지 컬럼(build()가 만든 dict의 키)은 모두 "파일 값으로 맞추는" 데이터 컬럼이다.
-TABLES = {
+TABLES: dict[str, dict[str, Any]] = {
     "drugs": {
         "key": ["item_seq"],
         "insert_only": {"created_at": "now()", "updated_at": "now()"},
@@ -422,11 +460,11 @@ KEY_PG_TYPES = {"drug_id": "bigint", "seq": "int", "section": "text", "source": 
 EXAMPLES = 3  # 수정·삭제 예시로 보여 줄 행 수
 
 
-class ValidationFailed(Exception):
+class ValidationFailedError(Exception):
     pass
 
 
-class PreviewRollback(Exception):
+class PreviewRollbackError(Exception):
     """--preview: 끝까지 실행한 뒤 일부러 취소한다."""
 
 
@@ -454,7 +492,9 @@ async def upsert(conn, table: str, rows: list[dict]) -> dict:
     set_sql = ", ".join(
         [f"{c} = EXCLUDED.{c}" for c in data_cols] + [f"{c} = {e}" for c, e in spec["on_change"].items()]
     )
-    diff_sql = f"({', '.join('t.' + c for c in data_cols)}) IS DISTINCT FROM ({', '.join('EXCLUDED.' + c for c in data_cols)})"
+    diff_sql = (
+        f"({', '.join('t.' + c for c in data_cols)}) IS DISTINCT FROM ({', '.join('EXCLUDED.' + c for c in data_cols)})"
+    )
     head = f"INSERT INTO {table} AS t ({', '.join(cols + extra_cols)}) VALUES "
     tail = (
         f" ON CONFLICT ({', '.join(key)}) DO UPDATE SET {set_sql} WHERE {diff_sql}"
@@ -464,9 +504,9 @@ async def upsert(conn, table: str, rows: list[dict]) -> dict:
 
     per_batch = min(BATCH_SIZE, PG_MAX_PARAMS // len(cols))
     inserted = updated = 0
-    updated_keys = []
+    updated_keys: list[dict] = []
     for start in range(0, len(rows), per_batch):
-        batch = rows[start:start + per_batch]
+        batch = rows[start : start + per_batch]
         params, values_sql = [], []
         for row in batch:
             ph = []
@@ -537,9 +577,11 @@ async def load(data: dict, preview: bool = False) -> None:
         print_report(report, seq_of)
 
         # 3) 파일에 없는 품목: 지우지 않고 알리기만 한다
-        n = (await conn.execute_query_dict(
-            "SELECT count(*) AS n FROM drugs WHERE NOT (item_seq = ANY($1::text[]))", [item_seqs]
-        ))[0]["n"]
+        n = (
+            await conn.execute_query_dict(
+                "SELECT count(*) AS n FROM drugs WHERE NOT (item_seq = ANY($1::text[]))", [item_seqs]
+            )
+        )[0]["n"]
         if n:
             print(f"\n참고: 파일에 없는 품목 {n:,}개가 DB에 있습니다 (지우지 않음).")
 
@@ -547,7 +589,7 @@ async def load(data: dict, preview: bool = False) -> None:
         await validate(conn, data, drug_ids)
 
         if preview:
-            raise PreviewRollback
+            raise PreviewRollbackError
 
 
 def print_report(report: dict, seq_of: dict) -> None:
@@ -568,9 +610,29 @@ def print_report(report: dict, seq_of: dict) -> None:
             print(f"  {table} 삭제 예시: " + " / ".join(fmt(k) for k in r["deleted_keys"]))
 
 
+async def validate_sections(conn, data: dict, drug_ids: list[int]) -> list[str]:
+    """원문 섹션별 품목 수를 파일과 비교한다."""
+    print("\n원문 섹션별 품목 수")
+    rows = await conn.execute_query_dict(
+        "SELECT section, count(*) AS n FROM drug_texts WHERE drug_id = ANY($1::bigint[]) GROUP BY section",
+        [drug_ids],
+    )
+    by_section = {r["section"]: r["n"] for r in rows}
+    exp_section: defaultdict[str, int] = defaultdict(int)
+    for t in data["drug_texts"]:
+        exp_section[t["section"].value] += 1
+    errors = []
+    for s in TextSection:
+        mark = "" if by_section.get(s.value, 0) == exp_section[s.value] else "  <-- 불일치"
+        print(f"  {s.value:<12}{by_section.get(s.value, 0):>8,}{mark}")
+        if mark:
+            errors.append(f"drug_texts {s.value} 불일치")
+    return errors
+
+
 async def validate(conn, data: dict, drug_ids: list[int]) -> None:
     print("\n=== 검증 ===")
-    errors = []
+    errors: list[str] = []
 
     async def count(sql):
         return (await conn.execute_query_dict(sql, [drug_ids]))[0]["n"]
@@ -587,31 +649,14 @@ async def validate(conn, data: dict, drug_ids: list[int]) -> None:
         if mark:
             errors.append(f"{table} 행 수 불일치")
 
-    print("\n원문 섹션별 품목 수")
-    rows = await conn.execute_query_dict(
-        "SELECT section, count(*) AS n FROM drug_texts WHERE drug_id = ANY($1::bigint[]) GROUP BY section",
-        [drug_ids],
-    )
-    by_section = {r["section"]: r["n"] for r in rows}
-    exp_section = defaultdict(int)
-    for t in data["drug_texts"]:
-        exp_section[t["section"].value] += 1
-    for s in TextSection:
-        mark = "" if by_section.get(s.value, 0) == exp_section[s.value] else "  <-- 불일치"
-        print(f"  {s.value:<12}{by_section.get(s.value, 0):>8,}{mark}")
-        if mark:
-            errors.append(f"drug_texts {s.value} 불일치")
+    errors += await validate_sections(conn, data, drug_ids)
 
     # 필수 값 확인 (NOT NULL은 DB가 막지만 빈 문자열은 못 막음)
     checks = {
-        "drugs.item_name 빈 값":
-            "SELECT count(*) AS n FROM drugs WHERE id = ANY($1::bigint[]) AND btrim(item_name) = ''",
-        "drugs.item_name_normalized 빈 값":
-            "SELECT count(*) AS n FROM drugs WHERE id = ANY($1::bigint[]) AND item_name_normalized = ''",
-        "drug_texts.raw_text 빈 값":
-            "SELECT count(*) AS n FROM drug_texts WHERE drug_id = ANY($1::bigint[]) AND btrim(raw_text) = ''",
-        "drugs.dw_code_strict NULL":
-            "SELECT count(*) AS n FROM drugs WHERE id = ANY($1::bigint[]) AND dw_code_strict IS NULL",
+        "drugs.item_name 빈 값": "SELECT count(*) AS n FROM drugs WHERE id = ANY($1::bigint[]) AND btrim(item_name) = ''",
+        "drugs.item_name_normalized 빈 값": "SELECT count(*) AS n FROM drugs WHERE id = ANY($1::bigint[]) AND item_name_normalized = ''",
+        "drug_texts.raw_text 빈 값": "SELECT count(*) AS n FROM drug_texts WHERE drug_id = ANY($1::bigint[]) AND btrim(raw_text) = ''",
+        "drugs.dw_code_strict NULL": "SELECT count(*) AS n FROM drugs WHERE id = ANY($1::bigint[]) AND dw_code_strict IS NULL",
     }
     print("\n필수 값 확인")
     for label, sql in checks.items():
@@ -621,7 +666,7 @@ async def validate(conn, data: dict, drug_ids: list[int]) -> None:
             errors.append(label)
 
     if errors:
-        raise ValidationFailed(", ".join(errors))
+        raise ValidationFailedError(", ".join(errors))
     print("\n검증 통과")
 
 
@@ -657,10 +702,10 @@ async def main() -> None:
     await Tortoise.init(config=TORTOISE_ORM)
     try:
         await load(data, preview=args.preview)
-    except PreviewRollback:
+    except PreviewRollbackError:
         print("\n--preview: 위 내용은 적용하지 않고 취소했습니다.")
         return
-    except ValidationFailed as e:
+    except ValidationFailedError as e:
         sys.exit(f"\n검증 실패로 전체 취소(rollback): {e}")
     except IntegrityError as e:
         # 예: 파일에서 사라진 행을 guide_sources 등 다른 테이블이 근거로 참조하고 있음
