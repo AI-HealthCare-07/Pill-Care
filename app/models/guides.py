@@ -1,0 +1,118 @@
+from enum import StrEnum
+from typing import Any
+
+from tortoise import fields, models
+
+from app.models.drugs import Drug, DrugDosage, DrugDrivingWarning, HealthContent
+from app.models.enums import JobStatus
+from app.models.users import User
+
+
+class SourceType(StrEnum):
+    DRUG = "DRUG"
+    DOSAGE = "DOSAGE"
+    DRIVING_WARNING = "DRIVING_WARNING"
+    HEALTH_INFO = "HEALTH_INFO"
+
+
+class RatingType(StrEnum):
+    UP = "UP"
+    DOWN = "DOWN"
+
+
+class FeedbackReason(StrEnum):
+    HARD_TO_UNDERSTAND = "HARD_TO_UNDERSTAND"
+    WRONG_INFO = "WRONG_INFO"
+    NOT_HELPFUL = "NOT_HELPFUL"
+
+
+class Guide(models.Model):
+    id = fields.BigIntField(primary_key=True)
+    user: fields.ForeignKeyRelation[User] = fields.ForeignKeyField(
+        "models.User", related_name="guides", on_delete=fields.CASCADE, db_index=True
+    )
+    regenerated_from: fields.ForeignKeyNullableRelation["Guide"] = fields.ForeignKeyField(
+        "models.Guide", related_name="regenerations", on_delete=fields.SET_NULL, null=True
+    )
+    # 같은 입력(약·용량·생활정보) + 같은 프롬프트 버전·모델이면 같은 가이드를 재사용
+    input_hash = fields.CharField(max_length=64)
+    input_snapshot: fields.JSONField[dict[str, Any]] = fields.JSONField()
+    content: fields.JSONField[dict[str, Any]] = fields.JSONField(null=True)
+    model = fields.CharField(max_length=50)
+    prompt_version = fields.CharField(max_length=20)
+    temperature = fields.DecimalField(max_digits=3, decimal_places=2, null=True)
+    latency_ms = fields.IntField(null=True)
+    status = fields.CharEnumField(enum_type=JobStatus, max_length=20, default=JobStatus.PENDING)
+    error_message = fields.TextField(null=True)
+    created_at = fields.DatetimeField(auto_now_add=True)
+
+    class Meta:
+        table = "guides"
+        indexes = (("input_hash", "prompt_version", "model"),)
+
+
+class GuideSource(models.Model):
+    """가이드 근거. drug/dosage/driving_warning/health_content 중 정확히 하나만 채움 (코드에서 보장)."""
+
+    id = fields.BigIntField(primary_key=True)
+    guide: fields.ForeignKeyRelation[Guide] = fields.ForeignKeyField(
+        "models.Guide", related_name="sources", on_delete=fields.CASCADE, db_index=True
+    )
+    source_type = fields.CharEnumField(enum_type=SourceType, max_length=20)
+    drug: fields.ForeignKeyNullableRelation[Drug] = fields.ForeignKeyField(
+        "models.Drug", related_name=False, on_delete=fields.SET_NULL, null=True
+    )
+    dosage: fields.ForeignKeyNullableRelation[DrugDosage] = fields.ForeignKeyField(
+        "models.DrugDosage", related_name=False, on_delete=fields.SET_NULL, null=True
+    )
+    driving_warning: fields.ForeignKeyNullableRelation[DrugDrivingWarning] = fields.ForeignKeyField(
+        "models.DrugDrivingWarning", related_name=False, on_delete=fields.SET_NULL, null=True
+    )
+    health_content: fields.ForeignKeyNullableRelation[HealthContent] = fields.ForeignKeyField(
+        "models.HealthContent", related_name=False, on_delete=fields.SET_NULL, null=True
+    )
+
+    class Meta:
+        table = "guide_sources"
+
+
+class GuideFeedback(models.Model):
+    id = fields.BigIntField(primary_key=True)
+    guide: fields.ForeignKeyRelation[Guide] = fields.ForeignKeyField(
+        "models.Guide", related_name="feedbacks", on_delete=fields.CASCADE, db_index=True
+    )
+    # 탈퇴해도 피드백은 보관 (논의 안건 3)
+    user: fields.ForeignKeyNullableRelation[User] = fields.ForeignKeyField(
+        "models.User", related_name=False, on_delete=fields.SET_NULL, null=True
+    )
+    rating = fields.CharEnumField(enum_type=RatingType, max_length=10)
+    reason = fields.CharEnumField(enum_type=FeedbackReason, max_length=30, null=True)
+    comment = fields.TextField(null=True)
+    created_at = fields.DatetimeField(auto_now_add=True)
+
+    class Meta:
+        table = "guide_feedback"
+
+
+class ConsultQuestionnaire(models.Model):
+    """의료진 상담용 질문지·카드 (FR 상담 질문지)."""
+
+    id = fields.BigIntField(primary_key=True)
+    user: fields.ForeignKeyRelation[User] = fields.ForeignKeyField(
+        "models.User", related_name="consult_questionnaires", on_delete=fields.CASCADE, db_index=True
+    )
+    discomfort_text = fields.TextField(null=True)
+    other_medications_text = fields.TextField(null=True)
+    input_snapshot: fields.JSONField[dict[str, Any]] = fields.JSONField()
+    questions: fields.JSONField[list[str]] = fields.JSONField(null=True)
+    card_content: fields.JSONField[dict[str, Any]] = fields.JSONField(null=True)
+    safety_passed = fields.BooleanField(default=False)
+    model = fields.CharField(max_length=50)
+    prompt_version = fields.CharField(max_length=20)
+    latency_ms = fields.IntField(null=True)
+    status = fields.CharEnumField(enum_type=JobStatus, max_length=20, default=JobStatus.PENDING)
+    error_message = fields.TextField(null=True)
+    created_at = fields.DatetimeField(auto_now_add=True)
+
+    class Meta:
+        table = "consult_questionnaires"

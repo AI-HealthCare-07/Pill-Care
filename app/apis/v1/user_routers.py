@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 from app.apis.v1.auth_routers import REFRESH_COOKIE_KEY, REFRESH_COOKIE_PATH
 from app.core import config
 from app.dependencies.security import get_request_user
-from app.dtos.users import UserInfoResponse, UserUpdateRequest
+from app.dtos.users import LifeProfileRequest, LifeProfileResponse, UserInfoResponse, UserUpdateRequest
 from app.models.users import User
 from app.services.auth import AuthService
 from app.services.users import UserManageService
@@ -41,3 +41,22 @@ async def withdraw_user_me(
     resp = JSONResponse(content={"detail": "회원 탈퇴가 완료되었습니다."}, status_code=status.HTTP_200_OK)
     resp.delete_cookie(key=REFRESH_COOKIE_KEY, path=REFRESH_COOKIE_PATH, domain=config.COOKIE_DOMAIN or None)
     return resp
+
+
+@user_router.get("/me/profile", response_model=LifeProfileResponse)
+async def get_life_profile(
+    user: Annotated[User, Depends(get_request_user)],
+    service: Annotated[UserManageService, Depends(UserManageService)],
+) -> LifeProfileResponse:
+    """개인 생활정보 조회 (가이드·상담 질문지 개인화에 사용)."""
+    return LifeProfileResponse.model_validate(await service.get_profile(user))
+
+
+@user_router.put("/me/profile", response_model=LifeProfileResponse)
+async def put_life_profile(
+    body: LifeProfileRequest,
+    user: Annotated[User, Depends(get_request_user)],
+    service: Annotated[UserManageService, Depends(UserManageService)],
+) -> LifeProfileResponse:
+    """개인 생활정보 등록·수정 (FR-045, NFR-014: 최소 항목만)."""
+    return LifeProfileResponse.model_validate(await service.upsert_profile(user, body))

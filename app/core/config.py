@@ -32,6 +32,15 @@ class Config(BaseSettings):
 
     COOKIE_DOMAIN: str = "localhost"
 
+    # 업로드 파일 저장 위치 (prod docker-compose의 media_volume이 /app/media에 마운트됨)
+    MEDIA_DIR: str = os.path.join(Path(__file__).resolve().parent.parent.parent, "media")
+    UPLOAD_MAX_FILES: int = 5
+    UPLOAD_MAX_FILE_SIZE_MB: int = 10
+
+    # CLOVA OCR (값이 없으면 개발용 StubOcrClient 사용)
+    CLOVA_OCR_URL: str | None = None
+    CLOVA_OCR_SECRET: str | None = None
+
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
     REFRESH_TOKEN_EXPIRE_MINUTES: int = 14 * 24 * 60

@@ -2,6 +2,8 @@ from enum import StrEnum
 
 from tortoise import fields, models
 
+from app.models.fields import NaiveTimeField
+
 
 class Gender(StrEnum):
     MALE = "MALE"
@@ -89,3 +91,34 @@ class UserConsent(models.Model):
 
     class Meta:
         table = "user_consents"
+
+
+class DrivingFrequency(StrEnum):
+    RARELY = "RARELY"  # 거의 안 함
+    SOMETIMES = "SOMETIMES"  # 가끔
+    WEEKLY_3_PLUS = "WEEKLY_3_PLUS"  # 주 3회 이상
+    DAILY = "DAILY"  # 매일
+
+
+class AlcoholFrequency(StrEnum):
+    NONE = "NONE"
+    MONTHLY_1_2 = "MONTHLY_1_2"
+    WEEKLY_1_2 = "WEEKLY_1_2"
+    WEEKLY_3_PLUS = "WEEKLY_3_PLUS"
+
+
+class UserLifeProfile(models.Model):
+    id = fields.BigIntField(primary_key=True)
+    user: fields.OneToOneRelation[User] = fields.OneToOneField(
+        "models.User", related_name="life_profile", on_delete=fields.CASCADE
+    )
+    occupation = fields.CharField(max_length=50, null=True)
+    work_start_time = NaiveTimeField(null=True)
+    work_end_time = NaiveTimeField(null=True)
+    driving_hours_per_day = fields.DecimalField(max_digits=4, decimal_places=1, null=True)
+    driving_frequency = fields.CharEnumField(enum_type=DrivingFrequency, max_length=20, null=True)
+    alcohol_frequency = fields.CharEnumField(enum_type=AlcoholFrequency, max_length=20, null=True)
+    updated_at = fields.DatetimeField(auto_now=True)
+
+    class Meta:
+        table = "user_life_profiles"

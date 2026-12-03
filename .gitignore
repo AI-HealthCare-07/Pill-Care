@@ -13,3 +13,4 @@ wheels/
 *.coverage
 .coverage.*
 .DS_Store
+media/
