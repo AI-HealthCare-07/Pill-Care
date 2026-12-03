@@ -16,14 +16,19 @@ export default async function chat({ args }) {
       h("a", { class: "btn", href: "#/" }, "처방전 올리러 가기")));
   }
 
+  // 질문 버튼 목록과 가이드(약 목록)를 동시에 불러옵니다.
+  const cached = state.guide && state.guide.guide_id === guideId ? state.guide : null;
+  const [presetRes, guideRes] = await Promise.allSettled([getPresets(guideId), cached || getGuide(guideId)]);
+
   let presets = [], notice = DEFAULT_NOTICE, presetErr = null;
-  try { const r = await getPresets(guideId); presets = r.presets || []; notice = r.driving_safety_notice || DEFAULT_NOTICE; }
-  catch (e) { presetErr = e; }
+  if (presetRes.status === "fulfilled") { presets = presetRes.value.presets || []; notice = presetRes.value.driving_safety_notice || DEFAULT_NOTICE; }
+  else presetErr = presetRes.reason;
 
   // 가이드의 약 목록(item_seq)을 질문과 함께 보내, 챗봇이 처방받은 약 기준으로 답하게 합니다.
-  let g = state.guide && state.guide.guide_id === guideId ? state.guide : null;
-  if (!g) { try { g = await getGuide(guideId); } catch { g = null; } }
+  const g = guideRes.status === "fulfilled" ? guideRes.value : null;
   const itemSeqs = [...new Set(((g && g.medication_guides) || []).map((m) => m.item_seq).filter(Boolean))];
+  const noItemsNote = itemSeqs.length ? null
+    : h("p", { class: "muted small", role: "status" }, "처방받은 약 목록을 불러오지 못했어요. 질문할 때 약 이름을 함께 적어 주세요.");
 
   const log = h("div", { class: "chat", "aria-live": "polite", "aria-label": "대화" });
   log.append(h("div", { class: "bubble" }, h("div", { class: "by" }, srcLabel("ai")),
@@ -44,8 +49,10 @@ export default async function chat({ args }) {
       );
     };
     async function rate(rating, reason) {
+      const btns = [...fb.querySelectorAll("button")];
+      btns.forEach((b) => { b.disabled = true; }); // 처리 중 중복 클릭 방지
       try { await sendMessageFeedback(a.message_id, { rating, reason }); paintFb(true); }
-      catch (e) { toast(e instanceof NotReadyError ? `준비중입니다. (${e.reason})` : (e.message || "평가하지 못했어요.")); }
+      catch (e) { btns.forEach((b) => { b.disabled = false; }); toast(e instanceof NotReadyError ? `준비중입니다. (${e.reason})` : (e.message || "평가하지 못했어요.")); }
     }
     function askReason() {
       fb.replaceChildren(h("span", { class: "muted" }, "어떤 점이 아쉬웠나요?"),
@@ -66,17 +73,32 @@ export default async function chat({ args }) {
       fb);
   }
 
+  // 답변을 기다리는 동안에는 새 질문을 보내지 않습니다(대화 세션이 여러 개 생기는 것 방지).
+  let busy = false;
+  function setBusy(v) {
+    busy = v;
+    qbtns.querySelectorAll("button").forEach((b) => { b.disabled = v; });
+    form.querySelector("button[type=submit]").disabled = v;
+  }
+
   async function ask(presetId, text, mode) {
+    if (busy) return;
+    setBusy(true);
     log.append(h("div", { class: "bubble me" }, text));
     const pending = h("div", { class: "bubble muted" }, "답변을 찾는 중이에요…");
     log.append(pending);
     pending.scrollIntoView({ block: "nearest" });
     try {
-      const a = await sendMessage({ chat_session_id: state.chatSessionId || undefined, guide_id: guideId, item_seqs: itemSeqs.length ? itemSeqs : undefined, question: text, preset_id: presetId || undefined, input_mode: mode });
+      // 다른 가이드의 대화 세션은 이어 쓰지 않습니다.
+      const sessionId = state.chatGuideId === guideId ? state.chatSessionId : null;
+      const a = await sendMessage({ chat_session_id: sessionId || undefined, guide_id: guideId, item_seqs: itemSeqs.length ? itemSeqs : undefined, question: text, preset_id: presetId || undefined, input_mode: mode });
       state.chatSessionId = a.chat_session_id;
+      state.chatGuideId = guideId;
       pending.replaceWith(answerBubble(a));
     } catch (e) {
       pending.replaceWith(e instanceof NotReadyError ? prepNotice(e) : errorNotice(e instanceof ApiError ? e.message : "답변을 가져오지 못했어요."));
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -87,7 +109,7 @@ export default async function chat({ args }) {
   const form = h("form", { class: "composer", onsubmit: (e) => {
     e.preventDefault();
     const t = e.target.msg.value.trim();
-    if (!t) return;
+    if (!t || busy) return;
     e.target.msg.value = "";
     ask(null, t, "TEXT");
   } },
@@ -98,6 +120,7 @@ export default async function chat({ args }) {
   return h("div", { class: "stack" }, head,
     h("div", { class: "notice drive" }, icon("car"), h("div", null, h("b", null, "운전 중에는 사용하지 마세요"), notice)),
     presetErr ? (presetErr instanceof NotReadyError ? prepNotice(presetErr) : errorNotice(presetErr.message)) : null,
+    noItemsNote,
     log, qbtns, form,
     h("button", { class: "btn ghost", type: "button", disabled: true, "aria-disabled": "true" }, icon("mic"), "음성으로 선택 (2차 개발 예정)"),
     h("p", { class: "disclaimer" }, DISCLAIMER),

@@ -39,7 +39,8 @@ export default async function consult({ args }) {
 
   const result = h("div", { class: "stack", "aria-live": "polite" });
   const btn = h("button", { class: "btn lg block", type: "submit" }, "질문지 만들기");
-  const meds = state.guide ? (state.guide.medication_guides || []).map((m) => m.item_name).join(", ") : "";
+  // 처방받은 약은 가이드(guide_id)로 서버가 알고 있으므로, 여기에는 "그 밖에" 먹는 약만 채웁니다(생활정보의 복용 약·건강기능식품).
+  const meds = ((profile && profile.supplements) || []).join(", ");
   const form = h("form", { class: "stack" },
     field({ id: "existing", label: "함께 복용 중인 다른 약 (선택)", value: meds, hint: "쉼표(,)로 구분해 적어 주세요." }),
     field({ id: "concern", label: "걱정되는 점 (선택)", tag: "textarea", placeholder: "예: 약을 먹고 나서 졸음이 와요", maxlength: "300" }),

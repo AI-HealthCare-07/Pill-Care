@@ -31,15 +31,25 @@ const store = {
 /* ---------- 인증 상태 ----------
    access_token은 이 탭의 sessionStorage에만 보관합니다(명세서에 토큰 갱신 API가 없음). */
 let accessToken = null;
+let accessExp = 0;
 (() => {
   try {
     const t = JSON.parse(store.get("sessionStorage", "pc-token") || "null");
-    if (t && t.exp > Date.now()) accessToken = t.token; else store.del("sessionStorage", "pc-token");
+    if (t && t.exp > Date.now()) { accessToken = t.token; accessExp = t.exp; } else store.del("sessionStorage", "pc-token");
   } catch { /* 무시 */ }
 })();
 
 const listeners = new Set();
 const notify = () => listeners.forEach((fn) => fn());
+
+// 만료됐거나 서버가 거절한 토큰은 버려서, 이후 요청이 만료된 토큰으로 계속 실패하지 않게 합니다.
+function dropToken() {
+  if (!accessToken) return;
+  accessToken = null;
+  accessExp = 0;
+  store.del("sessionStorage", "pc-token");
+  notify();
+}
 
 function sessionToken() {
   let t = store.get("localStorage", "pc-sess");
@@ -58,6 +68,7 @@ export const auth = {
   startGuest() { store.set("sessionStorage", "pc-guest", "1"); notify(); },
   logout() {
     accessToken = null;
+    accessExp = 0;
     store.del("sessionStorage", "pc-token");
     store.del("sessionStorage", "pc-guest");
     store.del("sessionStorage", "pc-profile-id");
@@ -86,6 +97,8 @@ async function request(path, { method = "GET", body, query, form, what, blob = f
     const qs = new URLSearchParams(Object.entries(query).filter(([, v]) => v != null && v !== ""));
     if ([...qs].length) url += "?" + qs;
   }
+  if (accessToken && accessExp <= Date.now()) dropToken(); // 요청 전에 만료 확인
+  const sentToken = !!accessToken;
   const headers = {};
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
@@ -106,6 +119,7 @@ async function request(path, { method = "GET", body, query, form, what, blob = f
   try { data = await res.json(); } catch { /* 본문 없음 */ }
   if (res.ok) return data;
 
+  if (res.status === 401 && sentToken) dropToken(); // 서버가 토큰을 거절 → 로그아웃 상태로 되돌림
   if (res.status === 502 || res.status === 504) throw new NotReadyError(what, NO_SERVER);
   // FastAPI 기본 404/405 = 서버에 이 주소의 API가 아직 없다는 뜻
   if ((res.status === 404 || res.status === 405) && data && (data.detail === "Not Found" || data.detail === "Method Not Allowed")) {
@@ -132,7 +146,8 @@ export async function login(email, password) {
     body: { login_type: "EMAIL", email, password },
   });
   accessToken = data.access_token;
-  store.set("sessionStorage", "pc-token", JSON.stringify({ token: accessToken, exp: Date.now() + (data.expires_in || 3600) * 1000 }));
+  accessExp = Date.now() + (data.expires_in || 3600) * 1000;
+  store.set("sessionStorage", "pc-token", JSON.stringify({ token: accessToken, exp: accessExp }));
   store.del("sessionStorage", "pc-guest");
   notify();
 }

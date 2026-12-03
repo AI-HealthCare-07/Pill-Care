@@ -31,15 +31,21 @@ const SECTION = { scan: "", guide: "meds", drug: "meds", consult: "chat", login:
 
 const view = document.getElementById("view");
 
+// 잘못된 % 인코딩이 있어도 라우터가 멈추지 않게 원본 문자열을 그대로 씁니다.
+const decode = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
+
 function parse() {
   const raw = location.hash.replace(/^#\/?/, "");
   const [path, ...rest] = raw.split("?")[0].split("/");
-  return { name: path || "", args: rest.map(decodeURIComponent) };
+  return { name: path || "", args: rest.map(decode) };
 }
+
+// 건너뛰기 링크: 해시를 바꾸면 라우터가 홈으로 보내 버리므로 포커스만 옮깁니다.
+document.querySelector(".skip")?.addEventListener("click", (e) => { e.preventDefault(); view.focus(); });
 
 function renderNav() {
   const { name } = parse();
-  const active = name in SECTION ? SECTION[name] : name;
+  const active = Object.hasOwn(SECTION, name) ? SECTION[name] : name;
   document.getElementById("side").replaceChildren(
     h("a", { class: "brand", href: "#/" }, h("span", { class: "logo" }, icon("pill")), "필케어"),
     ...NAV.map((n) => h("a", { class: "nav-link", href: n.href, "aria-current": n.key === active ? "page" : null }, icon(n.icon), n.label)),
@@ -54,7 +60,7 @@ let renderId = 0;
 async function render() {
   const myId = ++renderId; // 화면 전환이 빠르게 겹쳐도 가장 마지막 요청만 화면에 반영합니다
   const { name, args } = parse();
-  const page = ROUTES[name] || ROUTES[""];
+  const page = Object.hasOwn(ROUTES, name) ? ROUTES[name] : ROUTES[""];
   // 시작 전(시작·로그인·가입 화면)에는 메뉴를 숨겨 깔끔하게 보여줍니다
   document.body.classList.toggle("bare", !auth.entered && ["", "login", "signup"].includes(name));
   renderNav();

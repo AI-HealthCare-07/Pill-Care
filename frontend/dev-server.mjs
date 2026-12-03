@@ -3,7 +3,7 @@
 //         BACKEND=http://localhost:8000 PORT=5173 node dev-server.mjs
 import { createServer, request as httpRequest } from "node:http";
 import { readFile, stat } from "node:fs/promises";
-import { extname, join, normalize, resolve } from "node:path";
+import { extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(fileURLToPath(new URL(".", import.meta.url)));
@@ -29,9 +29,12 @@ function proxy(req, res) {
 }
 
 async function serveStatic(req, res) {
-  const urlPath = decodeURIComponent(new URL(req.url, "http://x").pathname);
+  let urlPath;
+  try { urlPath = decodeURIComponent(new URL(req.url, "http://x").pathname); }
+  catch { res.writeHead(400).end("Bad Request"); return; } // 잘못된 % 인코딩
   let file = normalize(join(ROOT, urlPath));
-  if (!file.startsWith(ROOT)) { res.writeHead(403).end("Forbidden"); return; }
+  // ROOT 자체이거나 ROOT 아래 경로만 허용 (frontend-secret 같은 이웃 폴더 차단)
+  if (file !== ROOT && !file.startsWith(ROOT + sep)) { res.writeHead(403).end("Forbidden"); return; }
   try {
     if ((await stat(file)).isDirectory()) file = join(file, "index.html");
     const body = await readFile(file);
@@ -44,5 +47,5 @@ async function serveStatic(req, res) {
 
 createServer((req, res) => {
   if (req.url.startsWith("/api/")) proxy(req, res);
-  else serveStatic(req, res);
+  else serveStatic(req, res).catch(() => { if (!res.headersSent) res.writeHead(500); res.end(); });
 }).listen(PORT, () => console.log(`프론트  http://localhost:${PORT}\n프록시  /api → ${BACKEND.origin}`));

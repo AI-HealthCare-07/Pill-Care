@@ -4,6 +4,7 @@ export const state = {
   analysis: null,   // POST /analysis/driving-cautions 응답
   guide: null,      // POST /guides/generate 응답
   chatSessionId: null,
+  chatGuideId: null, // chatSessionId가 속한 가이드. 가이드가 바뀌면 새 대화로 시작합니다.
 };
 
 export const DOC_TYPES = [

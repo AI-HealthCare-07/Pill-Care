@@ -16,7 +16,8 @@ export default async function guide({ args }) {
   const sum = g.prescription_summary || {};
   const meds = g.medication_guides || [];
   const counts = Object.fromEntries(DW_ORDER.map((c) => [c, meds.filter((m) => m.driving_caution_code === c).length]));
-  const analysis = state.analysis;
+  // 분석 결과는 지금 보는 가이드와 같은 제출에서 나온 것일 때만 씁니다(다른 처방의 요약이 섞이지 않게).
+  const analysis = state.guide && state.guide.guide_id === g.guide_id ? state.analysis : null;
 
   /* 기록 저장 (사용자가 동의하고 직접 눌렀을 때만) */
   const saveMsg = h("div", { "aria-live": "polite" });

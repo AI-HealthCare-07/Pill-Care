@@ -11,7 +11,8 @@ export default async function drug({ args }) {
   const [seq, gid] = args;
   const g = state.guide && (!gid || state.guide.guide_id === gid) ? state.guide : null;
   const mg = g && (g.medication_guides || []).find((m) => m.item_seq === seq);
-  const an = state.analysis && (state.analysis.drug_analyses || []).find((d) => d.item_seq === seq);
+  // 분석 결과는 같은 제출의 가이드(g)가 있을 때만 사용합니다(다른 처방의 분석이 섞이지 않게).
+  const an = g && state.analysis && (state.analysis.drug_analyses || []).find((d) => d.item_seq === seq);
   const back = h("a", { href: gid ? `#/guide/${encodeURIComponent(gid)}` : "#/search", class: "small" }, gid ? "← 운전 주의정보" : "← 검색");
 
   let info = null, infoErr = null;
