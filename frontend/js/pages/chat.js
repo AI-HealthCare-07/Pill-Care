@@ -1,4 +1,4 @@
-import { ApiError, NotReadyError, getPresets, sendMessage, sendMessageFeedback } from "../api.js";
+import { ApiError, NotReadyError, getGuide, getPresets, sendMessage, sendMessageFeedback } from "../api.js";
 import { state } from "../state.js";
 import { DISCLAIMER, errorNotice, h, icon, prepNotice, srcLabel, toast } from "../ui.js";
 
@@ -20,6 +20,11 @@ export default async function chat({ args }) {
   try { const r = await getPresets(guideId); presets = r.presets || []; notice = r.driving_safety_notice || DEFAULT_NOTICE; }
   catch (e) { presetErr = e; }
 
+  // 가이드의 약 목록(item_seq)을 질문과 함께 보내, 챗봇이 처방받은 약 기준으로 답하게 합니다.
+  let g = state.guide && state.guide.guide_id === guideId ? state.guide : null;
+  if (!g) { try { g = await getGuide(guideId); } catch { g = null; } }
+  const itemSeqs = [...new Set(((g && g.medication_guides) || []).map((m) => m.item_seq).filter(Boolean))];
+
   const log = h("div", { class: "chat", "aria-live": "polite", "aria-label": "대화" });
   log.append(h("div", { class: "bubble" }, h("div", { class: "by" }, srcLabel("ai")),
     "복용 중인 약과 운전에 관해 궁금한 점을 골라 보세요. 진단이나 처방 변경, 운전 가능 여부 판단은 도와드릴 수 없어요."));
@@ -29,10 +34,13 @@ export default async function chat({ args }) {
     const fb = h("div", { class: "row small", style: "margin-top:8px" });
     const mk = (label, aria, fn) => h("button", { class: "btn ghost", type: "button", style: "min-height:36px;padding:0 12px", "aria-label": aria, onclick: fn }, label);
     const paintFb = (done) => {
+      // null을 replaceChildren에 넘기면 "null" 글자로 찍히므로 빼고 넘깁니다.
       fb.replaceChildren(
         h("span", { class: "muted" }, done ? "평가해 주셔서 고마워요" : "도움이 됐나요?"),
-        done ? null : mk("👍", "도움이 됐어요", () => rate("UP")),
-        done ? null : mk("👎", "도움이 안 됐어요", () => askReason()),
+        ...(done ? [] : [
+          mk("👍", "도움이 됐어요", () => rate("UP")),
+          mk("👎", "도움이 안 됐어요", () => askReason()),
+        ]),
       );
     };
     async function rate(rating, reason) {
@@ -64,7 +72,7 @@ export default async function chat({ args }) {
     log.append(pending);
     pending.scrollIntoView({ block: "nearest" });
     try {
-      const a = await sendMessage({ chat_session_id: state.chatSessionId || undefined, guide_id: guideId, question: text, preset_id: presetId || undefined, input_mode: mode });
+      const a = await sendMessage({ chat_session_id: state.chatSessionId || undefined, guide_id: guideId, item_seqs: itemSeqs.length ? itemSeqs : undefined, question: text, preset_id: presetId || undefined, input_mode: mode });
       state.chatSessionId = a.chat_session_id;
       pending.replaceWith(answerBubble(a));
     } catch (e) {
