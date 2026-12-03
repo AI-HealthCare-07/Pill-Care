@@ -88,7 +88,7 @@ class Drug(models.Model):
     dw_code_broad = fields.CharEnumField(enum_type=DrivingCode, null=True)  # [신규]
     driving_check_status = fields.CharField(max_length=20, null=True)  # ERD enum, 값 확인 후 enum으로
     driving_analyzed_at = fields.DatetimeField(null=True)
-    symptom_tags = fields.JSONField(null=True)  # [신규] 품목 단위 증상 태그 목록
+    symptom_tags: fields.JSONField[list[str] | None] = fields.JSONField(null=True)  # [신규] 품목 단위 증상 태그 목록
     source_updated_at = fields.DateField(null=True)
     fetched_at = fields.DatetimeField(null=True)
     created_at = fields.DatetimeField(auto_now_add=True)
@@ -102,7 +102,9 @@ class DrugIngredient(models.Model):
     """성분·함량 (복합제는 여러 행). 허가정보를 받으면 채운다."""
 
     id = fields.BigIntField(primary_key=True)
-    drug = fields.ForeignKeyField("models.Drug", related_name="ingredients", on_delete=fields.CASCADE)
+    drug: fields.ForeignKeyRelation[Drug] = fields.ForeignKeyField(
+        "models.Drug", related_name="ingredients", on_delete=fields.CASCADE
+    )
     ingredient_code = fields.CharField(max_length=20)
     ingredient_name = fields.CharField(max_length=200)
     amount = fields.DecimalField(max_digits=10, decimal_places=3)
@@ -116,7 +118,9 @@ class DrugAlias(models.Model):
     """제품명 별칭 (OCR 매칭·검색용)."""
 
     id = fields.BigIntField(primary_key=True)
-    drug = fields.ForeignKeyField("models.Drug", related_name="aliases", on_delete=fields.CASCADE)
+    drug: fields.ForeignKeyRelation[Drug] = fields.ForeignKeyField(
+        "models.Drug", related_name="aliases", on_delete=fields.CASCADE
+    )
     alias = fields.CharField(max_length=200)
     alias_normalized = fields.CharField(max_length=200, db_index=True)
     alias_type = fields.CharField(max_length=20)  # ERD enum, 값 확인 후 enum으로
@@ -130,7 +134,9 @@ class DrugText(models.Model):
     """[신규] 의약품 원문. 품목 x 섹션 x 출처마다 한 행."""
 
     id = fields.BigIntField(primary_key=True)
-    drug = fields.ForeignKeyField("models.Drug", related_name="texts", on_delete=fields.CASCADE)
+    drug: fields.ForeignKeyRelation[Drug] = fields.ForeignKeyField(
+        "models.Drug", related_name="texts", on_delete=fields.CASCADE
+    )
     section = fields.CharEnumField(enum_type=TextSection)
     source = fields.CharEnumField(enum_type=TextSource)
     raw_text = fields.TextField()
@@ -148,7 +154,9 @@ class DrugDosage(models.Model):
     """용법·용량 규칙과 추가 안내 (시트: 복용법). 연령은 개월 단위."""
 
     id = fields.BigIntField(primary_key=True)
-    drug = fields.ForeignKeyField("models.Drug", related_name="dosages", on_delete=fields.CASCADE)
+    drug: fields.ForeignKeyRelation[Drug] = fields.ForeignKeyField(
+        "models.Drug", related_name="dosages", on_delete=fields.CASCADE
+    )
     seq = fields.SmallIntField()  # [신규] 품목 안 행 순서
     kind = fields.CharEnumField(enum_type=DosageKind)  # [신규]
     sentence_no = fields.SmallIntField(null=True)  # [신규]
@@ -172,7 +180,7 @@ class DrugDosage(models.Model):
     duration = fields.CharField(max_length=50, null=True)  # [신규] 투여 기간
     adjustment_text = fields.TextField(null=True)  # [신규] 증감 문구
     guide_text = fields.TextField(null=True)  # [신규] 안내 문장 (GUIDE 행)
-    guide_tags = fields.JSONField(null=True)  # [신규] 안내 태그 목록
+    guide_tags: fields.JSONField[list[str] | None] = fields.JSONField(null=True)  # [신규] 안내 태그 목록
     confidence = fields.CharEnumField(enum_type=Confidence, null=True)  # [신규] 추출 신뢰도
     source_text = fields.TextField(null=True)  # 근거 원문
     extracted_by = fields.CharEnumField(enum_type=ExtractedBy, default=ExtractedBy.RULE)
@@ -189,7 +197,9 @@ class DrugDrivingWarning(models.Model):
     """운전주의 근거 문장과 원문 위치. 문장 단위 분석 결과가 나오면 채운다."""
 
     id = fields.BigIntField(primary_key=True)
-    drug = fields.ForeignKeyField("models.Drug", related_name="driving_warnings", on_delete=fields.CASCADE)
+    drug: fields.ForeignKeyRelation[Drug] = fields.ForeignKeyField(
+        "models.Drug", related_name="driving_warnings", on_delete=fields.CASCADE
+    )
     warning_type = fields.CharField(max_length=30)  # ERD enum, 값 확인 후 enum으로
     source_field = fields.CharField(max_length=30)  # 원문 섹션 (drug_texts.section 값)
     source_text = fields.TextField()
@@ -209,7 +219,9 @@ class DrugSymptom(models.Model):
     """[신규] 효능 원문에서 뽑은 증상·질환 용어 (시트: 증상)."""
 
     id = fields.BigIntField(primary_key=True)
-    drug = fields.ForeignKeyField("models.Drug", related_name="symptoms", on_delete=fields.CASCADE)
+    drug: fields.ForeignKeyRelation[Drug] = fields.ForeignKeyField(
+        "models.Drug", related_name="symptoms", on_delete=fields.CASCADE
+    )
     seq = fields.SmallIntField()
     raw_term = fields.CharField(max_length=100)
     category = fields.CharField(max_length=20)
@@ -227,7 +239,9 @@ class DrugSideEffect(models.Model):
     """[신규] 부작용 원문을 항목별로 나눈 결과 (시트: 부작용)."""
 
     id = fields.BigIntField(primary_key=True)
-    drug = fields.ForeignKeyField("models.Drug", related_name="side_effects", on_delete=fields.CASCADE)
+    drug: fields.ForeignKeyRelation[Drug] = fields.ForeignKeyField(
+        "models.Drug", related_name="side_effects", on_delete=fields.CASCADE
+    )
     seq = fields.SmallIntField()
     kind = fields.CharField(max_length=20)  # 유형: 부작용, 조건 안내, 기타 안내
     frequency = fields.CharField(max_length=20, null=True)
@@ -256,7 +270,9 @@ class DrugAction(models.Model):
     """
 
     id = fields.BigIntField(primary_key=True)
-    drug = fields.ForeignKeyField("models.Drug", related_name="actions", on_delete=fields.CASCADE)
+    drug: fields.ForeignKeyRelation[Drug] = fields.ForeignKeyField(
+        "models.Drug", related_name="actions", on_delete=fields.CASCADE
+    )
     seq = fields.IntField()  # 품목 안 행 순서
     section = fields.CharEnumField(enum_type=TextSection)  # WARNING, CAUTION, INTERACTION, SIDE_EFFECT
     frequency = fields.CharField(max_length=20, null=True)
