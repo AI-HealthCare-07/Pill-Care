@@ -19,8 +19,8 @@ uv run python scripts/load_e_yak.py --file "<저장소 밖 경로>/e약은요_�
 # 3. API 서버 (:8000, 문서는 /api/docs)
 uv run uvicorn app.main:app --port 8000
 
-# 4. 상담 화면 (:5173, /api는 :8000으로 프록시)
-cd frontend && npm install && npm run dev
+# 4. 챗봇 단독 확인 화면 (:5174, /api는 :8000으로 프록시)
+cd chatbot-ui && npm install && npm run dev
 ```
 
 `.env`에 아래 항목을 넣으면 Claude가 질문 분석과 답변을 맡습니다. 비워 두면 **규칙 기반 모드**로 동작합니다(시연 중 네트워크가 끊겨도 멈추지 않음).

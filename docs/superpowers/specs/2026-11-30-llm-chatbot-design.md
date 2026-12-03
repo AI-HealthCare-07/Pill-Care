@@ -174,7 +174,7 @@ LLM_TIMEOUT_SECONDS=30
 - `POST /api/v1/chatbot/messages` 요청에 `item_seqs: list[int] | None`(선택한 약, 주면 세션 상태를 이 목록으로 맞춤), 응답에 `summary`, `points`, `selected_drugs`(현재 상담 약 목록) 추가. `answer`는 summary와 points를 합친 전체 문장으로 유지(명세 호환).
 
 **프론트엔드**
-- 위치: 팀 저장소 `frontend/` (아키텍처 문서대로 React + Vite). 개발 서버 `:5173`, `/api`는 FastAPI `:8000`으로 프록시.
+- 위치: 팀 저장소 `chatbot-ui/` (React + Vite). 팀 프론트엔드(`frontend/`, 순수 HTML/JS)와 겹치지 않게 분리한 챗봇 단독 확인용 화면. 개발 서버 `:5174`, `/api`는 FastAPI `:8000`으로 프록시. 2026-12-03 `frontend/`에서 이동.
 - 화면 하나(`ChatPage`), 휴대폰 폭(최대 430px) 기준, 데스크톱에서는 가운데 정렬.
 - 세션 토큰은 `localStorage`에 저장해 새로고침 후에도 대화를 이어간다(실패해도 동작).
 
