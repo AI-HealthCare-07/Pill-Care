@@ -40,8 +40,29 @@ DRIVING_CODE_INFO = {
 }
 
 
+class DrivingCheckStatus(StrEnum):
+    # 값은 백엔드(feat/backend) 정의를 따름
+    WARNING_FOUND = "WARNING_FOUND"  # 운전 관련 문구 있음 (DW-01~03)
+    NO_WARNING_TEXT = "NO_WARNING_TEXT"  # 분석했지만 문구 없음 → "확인 필요" (DW-04)
+    NOT_ANALYZED = "NOT_ANALYZED"  # 원문 없음·미분석 (DW-04)
+
+
+class DrivingWarningType(StrEnum):
+    # 값은 백엔드(feat/backend) 정의를 따름
+    AVOID_DRIVING = "AVOID_DRIVING"  # DW-01 운전·기계조작 회피 명시
+    DROWSINESS = "DROWSINESS"  # DW-02 졸음·진정
+    DIZZINESS_VISION = "DIZZINESS_VISION"  # DW-03 어지러움·시야
+
+
+class AliasType(StrEnum):
+    # 값은 백엔드(feat/backend) 정의를 따름
+    SHORT_NAME = "SHORT_NAME"
+    OCR_TYPO = "OCR_TYPO"
+    USER_CORRECTED = "USER_CORRECTED"
+
+
 class ExtractedBy(StrEnum):
-    # ERD의 extracted_by enum. 값 목록은 ERD 담당과 확인 필요
+    # ERD의 extracted_by enum. 백엔드는 MODEL 대신 LLM을 씀 → ERD 확인 후 하나로 (지금 데이터는 전부 RULE)
     RULE = "RULE"  # 규칙 기반 정제
     MODEL = "MODEL"  # AI 모델 추출
     MANUAL = "MANUAL"  # 사람이 직접 입력·검수
@@ -70,8 +91,8 @@ class Drug(models.Model):
     item_name_normalized = fields.CharField(max_length=500, db_index=True)  # [신규] 검색·OCR 매칭용
     entp_name = fields.CharField(max_length=100, null=True)  # ERD company (API명세서 이름 사용)
     bizrno = fields.CharField(max_length=10, null=True)  # [신규] 업체 사업자등록번호
-    ingredient_code = fields.CharField(max_length=20, null=True)  # 대표 성분 (허가정보 필요)
-    ingredient_name = fields.CharField(max_length=200, null=True)
+    ingredient_code = fields.CharField(max_length=20, null=True, db_index=True)  # 대표 성분 (허가정보 필요)
+    ingredient_name = fields.CharField(max_length=300, null=True)
     dosage_form = fields.CharField(max_length=50, null=True)  # 제형
     class_name = fields.CharField(max_length=100, null=True)  # 약효 분류
     edi_code = fields.CharField(max_length=20, null=True)  # 보험코드
@@ -79,14 +100,17 @@ class Drug(models.Model):
     cancel_status = fields.CharField(max_length=20, null=True)  # [신규] 정상·취하 등
     change_date = fields.DateField(null=True)  # [신규] 허가 변경일
     easy_summary = fields.TextField(null=True)  # 쉬운 요약
-    pill_image_url = fields.CharField(max_length=255, null=True)
+    pill_image_url = fields.CharField(max_length=500, null=True)
     pill_shape = fields.CharField(max_length=50, null=True)
     pill_color = fields.CharField(max_length=50, null=True)
     pill_imprint = fields.CharField(max_length=50, null=True)
     # 운전주의 분류: 기준 두 가지를 모두 보관, 서비스에서 어느 쪽을 쓸지는 팀 결정
     dw_code_strict = fields.CharEnumField(enum_type=DrivingCode, null=True)  # [신규]
     dw_code_broad = fields.CharEnumField(enum_type=DrivingCode, null=True)  # [신규]
-    driving_check_status = fields.CharField(max_length=20, null=True)  # ERD enum, 값 확인 후 enum으로
+    # scripts/load_e_yak.py가 운전주의 분류에서 채운다 (어느 기준을 쓰는지는 스크립트의 DRIVING_STATUS_BASIS)
+    driving_check_status = fields.CharEnumField(
+        enum_type=DrivingCheckStatus, max_length=20, default=DrivingCheckStatus.NOT_ANALYZED
+    )
     driving_analyzed_at = fields.DatetimeField(null=True)
     symptom_tags: fields.JSONField[list[str] | None] = fields.JSONField(null=True)  # [신규] 품목 단위 증상 태그 목록
     source_updated_at = fields.DateField(null=True)
@@ -103,12 +127,13 @@ class DrugIngredient(models.Model):
 
     id = fields.BigIntField(primary_key=True)
     drug: fields.ForeignKeyRelation[Drug] = fields.ForeignKeyField(
-        "models.Drug", related_name="ingredients", on_delete=fields.CASCADE
+        "models.Drug", related_name="ingredients", on_delete=fields.CASCADE, db_index=True
     )
-    ingredient_code = fields.CharField(max_length=20)
+    # 허가정보에 코드·함량이 빠진 성분이 있을 수 있어 NULL 허용 (백엔드 정의와 같음)
+    ingredient_code = fields.CharField(max_length=20, null=True, db_index=True)
     ingredient_name = fields.CharField(max_length=200)
-    amount = fields.DecimalField(max_digits=10, decimal_places=3)
-    unit = fields.CharField(max_length=10)
+    amount = fields.DecimalField(max_digits=10, decimal_places=3, null=True)
+    unit = fields.CharField(max_length=10, null=True)
 
     class Meta:
         table = "drug_ingredients"
@@ -119,11 +144,11 @@ class DrugAlias(models.Model):
 
     id = fields.BigIntField(primary_key=True)
     drug: fields.ForeignKeyRelation[Drug] = fields.ForeignKeyField(
-        "models.Drug", related_name="aliases", on_delete=fields.CASCADE
+        "models.Drug", related_name="aliases", on_delete=fields.CASCADE, db_index=True
     )
     alias = fields.CharField(max_length=200)
     alias_normalized = fields.CharField(max_length=200, db_index=True)
-    alias_type = fields.CharField(max_length=20)  # ERD enum, 값 확인 후 enum으로
+    alias_type = fields.CharEnumField(enum_type=AliasType, max_length=20)
     created_at = fields.DatetimeField(auto_now_add=True)
 
     class Meta:
@@ -198,9 +223,9 @@ class DrugDrivingWarning(models.Model):
 
     id = fields.BigIntField(primary_key=True)
     drug: fields.ForeignKeyRelation[Drug] = fields.ForeignKeyField(
-        "models.Drug", related_name="driving_warnings", on_delete=fields.CASCADE
+        "models.Drug", related_name="driving_warnings", on_delete=fields.CASCADE, db_index=True
     )
-    warning_type = fields.CharField(max_length=30)  # ERD enum, 값 확인 후 enum으로
+    warning_type = fields.CharEnumField(enum_type=DrivingWarningType, max_length=20)
     source_field = fields.CharField(max_length=30)  # 원문 섹션 (drug_texts.section 값)
     source_text = fields.TextField()
     start_offset = fields.IntField()  # drug_texts.raw_text 기준 위치

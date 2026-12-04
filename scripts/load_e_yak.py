@@ -47,11 +47,16 @@ from app.core.db.databases import TORTOISE_ORM  # noqa: E402
 from app.models.drugs import (  # noqa: E402
     Confidence,
     DosageKind,
+    DrivingCheckStatus,
     DrivingCode,
     ExtractedBy,
     TextSection,
     TextSource,
 )
+
+# drugs.driving_check_status를 어느 분류 기준으로 채울지 ("broad" 넓게 / "strict" 엄격).
+# 엄격/넓게 중 무엇을 쓸지는 팀 결정 전이라 임시로 넓게 (LLM 의견: 경고 표시는 넓게). 바꾸면 재적재만 하면 됨
+DRIVING_STATUS_BASIS = "broad"
 
 BATCH_SIZE = 2000
 PG_MAX_PARAMS = 32767  # PostgreSQL 한 문장에 넣을 수 있는 파라미터 수 한도
@@ -255,6 +260,15 @@ def check_known(sheet: str, item_seq: str, known: dict) -> None:
         raise ValueError(f"[{sheet}] 원문 시트에 없는 품목코드: {item_seq}")
 
 
+def to_check_status(code: DrivingCode | None) -> DrivingCheckStatus:
+    """운전주의 분류 → driving_check_status. 분류가 없으면 미분석."""
+    if code is None:
+        return DrivingCheckStatus.NOT_ANALYZED
+    if code == DrivingCode.DW_04:
+        return DrivingCheckStatus.NO_WARNING_TEXT
+    return DrivingCheckStatus.WARNING_FOUND
+
+
 def build_symptom_tags(rows: list[dict]) -> dict[str, list | None]:
     """품목 단위 증상 태그 (증상 시트에 품목마다 같은 값이 반복됨)."""
     symptom_tags: dict[str, list | None] = {}
@@ -276,6 +290,8 @@ def build_drugs_and_texts(rows: list[dict], symptom_tags: dict) -> tuple[list[di
         upd = to_date(r["수정일"])
         updated[seq] = upd
         name = to_str(r["제품명"])
+        strict = DrivingCode(r["운전주의 분류(엄격)"]) if clean(r["운전주의 분류(엄격)"]) else None
+        broad = DrivingCode(r["운전주의 분류(넓게)"]) if clean(r["운전주의 분류(넓게)"]) else None
         drugs.append(
             {
                 "item_seq": seq,
@@ -283,8 +299,9 @@ def build_drugs_and_texts(rows: list[dict], symptom_tags: dict) -> tuple[list[di
                 "item_name_normalized": normalize_name(name),
                 "entp_name": to_str(r["업체명"]),
                 "pill_image_url": to_str(r["낱알 이미지"]),
-                "dw_code_strict": DrivingCode(r["운전주의 분류(엄격)"]) if clean(r["운전주의 분류(엄격)"]) else None,
-                "dw_code_broad": DrivingCode(r["운전주의 분류(넓게)"]) if clean(r["운전주의 분류(넓게)"]) else None,
+                "dw_code_strict": strict,
+                "dw_code_broad": broad,
+                "driving_check_status": to_check_status(broad if DRIVING_STATUS_BASIS == "broad" else strict),
                 "symptom_tags": symptom_tags.get(seq),
                 "source_updated_at": upd,
             }
@@ -657,6 +674,9 @@ async def validate(conn, data: dict, drug_ids: list[int]) -> None:
         "drugs.item_name_normalized 빈 값": "SELECT count(*) AS n FROM drugs WHERE id = ANY($1::bigint[]) AND item_name_normalized = ''",
         "drug_texts.raw_text 빈 값": "SELECT count(*) AS n FROM drug_texts WHERE drug_id = ANY($1::bigint[]) AND btrim(raw_text) = ''",
         "drugs.dw_code_strict NULL": "SELECT count(*) AS n FROM drugs WHERE id = ANY($1::bigint[]) AND dw_code_strict IS NULL",
+        # 분류가 있는데 상태가 미분석이면 상태 채우기가 빠진 것
+        "drugs.driving_check_status 미분석": "SELECT count(*) AS n FROM drugs WHERE id = ANY($1::bigint[])"
+        " AND driving_check_status = 'NOT_ANALYZED'",
     }
     print("\n필수 값 확인")
     for label, sql in checks.items():
