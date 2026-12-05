@@ -1,5 +1,6 @@
 """챗봇 테스트용 샘플 의약품 6품목을 팀 의약품 테이블(drugs, drug_texts, ...)에 직접 넣는다."""
 
+from datetime import date
 from typing import Any
 
 from app.models.drugs import (
@@ -14,7 +15,9 @@ from app.models.drugs import (
     TextSection,
     TextSource,
 )
+from app.models.users import Gender, User
 from app.services.chatbot.text_utils import normalize_db_name
+from app.services.jwt import JwtService
 
 A, B, C, D, E, F = (f"90000000{i}" for i in range(1, 7))
 
@@ -152,3 +155,17 @@ async def seed_drugs() -> None:
             await DrugSymptom.create(
                 drug=drug, seq=i, category="건강 문제", standard_term=row["raw_term"], confidence="높음", **row
             )
+
+
+async def make_user(email: str = "chat@example.com") -> tuple[User, dict[str, str]]:
+    """챗봇은 회원 전용: 테스트 회원과 Authorization 헤더."""
+    user = await User.create(
+        email=email,
+        hashed_password="x",
+        name="챗봇테스터",
+        gender=Gender.FEMALE,
+        birthday=date(1990, 1, 1),
+        phone_number="01012345678",
+    )
+    token = JwtService().create_access_token(user)
+    return user, {"Authorization": f"Bearer {token}"}

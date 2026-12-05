@@ -1,20 +1,20 @@
 from datetime import datetime
 from typing import Annotated
-from uuid import UUID
 
 from pydantic import BaseModel, Field, computed_field
 
-from app.models.chat import FeedbackReason, InputType, Rating, Role, SafetyFlag
+from app.models.chat import ChatInputType, ChatRole, SafetyFlag
+from app.models.guides import FeedbackReason, RatingType
 from app.services.chatbot.validate import DRIVING_LABELS
 
 
 class ChatMessageRequest(BaseModel):
-    chat_session_id: UUID | None = None
+    chat_session_id: int | None = None
     guide_id: str | None = None
     document_id: str | None = None
     question: Annotated[str, Field(min_length=1, max_length=500)]
     preset_id: str | None = None
-    input_mode: InputType = InputType.TEXT
+    input_mode: ChatInputType = ChatInputType.TEXT
     item_seqs: list[Annotated[str, Field(max_length=20)]] | None = Field(
         default=None, description="화면에서 고른 상담할 약 (주면 세션의 약 목록을 이것으로 맞춤)"
     )
@@ -50,9 +50,8 @@ class Extracted(BaseModel):
 
 
 class ChatMessageResponse(BaseModel):
-    chat_session_id: UUID
-    session_token: str | None
-    message_id: UUID
+    chat_session_id: int
+    message_id: int
     answer: str
     summary: str
     points: list[str]
@@ -85,9 +84,9 @@ class DrugSearchResponse(BaseModel):
 
 
 class HistoryMessage(BaseModel):
-    message_id: UUID
-    role: Role
-    input_type: InputType | None
+    message_id: int
+    role: ChatRole
+    input_type: ChatInputType | None
     content: str
     summary: str | None = None
     points: list[str] = Field(default_factory=list)
@@ -97,7 +96,7 @@ class HistoryMessage(BaseModel):
 
 
 class HistoryResponse(BaseModel):
-    chat_session_id: UUID
+    chat_session_id: int
     guide_id: str | None
     title: str | None
     summary: str | None
@@ -106,14 +105,14 @@ class HistoryResponse(BaseModel):
 
 
 class FeedbackRequest(BaseModel):
-    rating: Rating
+    rating: RatingType
     reason: FeedbackReason | None = None
     comment: Annotated[str | None, Field(default=None, max_length=1000)]
 
 
 class FeedbackResponse(BaseModel):
-    feedback_id: UUID
-    message_id: UUID
-    rating: Rating
+    feedback_id: int
+    message_id: int
+    rating: RatingType
     reason: FeedbackReason | None
     created_at: datetime

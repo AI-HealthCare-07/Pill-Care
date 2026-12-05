@@ -1,10 +1,9 @@
 from typing import Annotated
-from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, Query, status
+from fastapi import APIRouter, Depends, Query, status
 from fastapi.responses import ORJSONResponse as Response
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from app.dependencies.security import get_request_user
 from app.dtos.chatbot import (
     ChatMessageRequest,
     ChatMessageResponse,
@@ -16,31 +15,14 @@ from app.dtos.chatbot import (
     Preset,
     PresetsResponse,
 )
-from app.repositories.user_repository import UserRepository
+from app.models.users import User
 from app.services.chatbot.drug_lookup import find_candidates
 from app.services.chatbot.pipeline import PRESETS
-from app.services.chatbot.service import ChatbotError, ChatbotService, Owner
+from app.services.chatbot.service import ChatbotError, ChatbotService
 from app.services.chatbot.validate import DRIVING_SAFETY_NOTICE
-from app.services.jwt import JwtService
 
+# 대화·피드백은 회원 전용 (비회원 제외 결정). 추천 질문·약 검색은 로그인 없이 볼 수 있다.
 chatbot_router = APIRouter(prefix="/chatbot", tags=["chatbot"])
-
-_optional_bearer = HTTPBearer(auto_error=False)
-
-
-async def get_owner(
-    credential: Annotated[HTTPAuthorizationCredentials | None, Depends(_optional_bearer)],
-    x_session_token: Annotated[str | None, Header(alias="X-Session-Token", max_length=64)] = None,
-) -> Owner:
-    """로그인(JWT) 사용자 또는 X-Session-Token. 둘 다 없으면 새 세션 토큰을 발급한다."""
-    if credential is not None:
-        verified = JwtService().verify_jwt(token=credential.credentials, token_type="access")
-        user = await UserRepository().get_user(verified.payload["user_id"])
-        if user is not None:
-            return Owner(user_id=user.id, session_token=None)
-    if x_session_token:
-        return Owner(user_id=None, session_token=x_session_token)
-    return Owner.anonymous_new()
 
 
 def _error(e: ChatbotError) -> Response:
@@ -65,11 +47,11 @@ async def search_drugs(q: Annotated[str, Query(min_length=1, max_length=50)]) ->
 @chatbot_router.post("/messages", response_model=ChatMessageResponse)
 async def post_message(
     req: ChatMessageRequest,
-    owner: Annotated[Owner, Depends(get_owner)],
+    user: Annotated[User, Depends(get_request_user)],
     service: Annotated[ChatbotService, Depends(ChatbotService)],
 ) -> Response:
     try:
-        result = await service.send(owner, req)
+        result = await service.send(user, req)
     except ChatbotError as e:
         return _error(e)
     return Response(result.model_dump(mode="json"))
@@ -77,12 +59,12 @@ async def post_message(
 
 @chatbot_router.get("/sessions/{chat_session_id}/messages", response_model=HistoryResponse)
 async def get_history(
-    chat_session_id: UUID,
-    owner: Annotated[Owner, Depends(get_owner)],
+    chat_session_id: int,
+    user: Annotated[User, Depends(get_request_user)],
     service: Annotated[ChatbotService, Depends(ChatbotService)],
 ) -> Response:
     try:
-        result = await service.history(owner, chat_session_id)
+        result = await service.history(user, chat_session_id)
     except ChatbotError as e:
         return _error(e)
     return Response(result.model_dump(mode="json"))
@@ -92,13 +74,13 @@ async def get_history(
     "/messages/{message_id}/feedback", response_model=FeedbackResponse, status_code=status.HTTP_201_CREATED
 )
 async def post_feedback(
-    message_id: UUID,
+    message_id: int,
     req: FeedbackRequest,
-    owner: Annotated[Owner, Depends(get_owner)],
+    user: Annotated[User, Depends(get_request_user)],
     service: Annotated[ChatbotService, Depends(ChatbotService)],
 ) -> Response:
     try:
-        result = await service.feedback(owner, message_id, req)
+        result = await service.feedback(user, message_id, req)
     except ChatbotError as e:
         return _error(e)
     return Response(result.model_dump(mode="json"), status_code=status.HTTP_201_CREATED)

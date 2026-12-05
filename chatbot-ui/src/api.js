@@ -1,6 +1,8 @@
-// 챗봇 API 클라이언트. 세션 토큰·대화 ID는 localStorage에 보관한다 (막혀 있어도 동작).
+// 챗봇 API 클라이언트. 로그인 토큰·대화 ID는 localStorage에 보관한다 (막혀 있어도 동작).
+// 챗봇 대화는 회원 전용: 로그인(POST /api/v1/auth/login)으로 받은 access_token을
+// 주소 끝에 ?token=... 으로 한 번 붙여 열면 저장된다.
 const BASE = "/api/v1/chatbot";
-export const TOKEN_KEY = "pillcare.sessionToken";
+export const TOKEN_KEY = "pillcare.accessToken";
 export const SESSION_KEY = "pillcare.chatSessionId";
 
 export function loadValue(key) {
@@ -20,10 +22,23 @@ export function saveValue(key, value) {
   }
 }
 
+export function captureTokenFromUrl() {
+  try {
+    const url = new URL(window.location.href);
+    const token = url.searchParams.get("token");
+    if (!token) return;
+    saveValue(TOKEN_KEY, token);
+    url.searchParams.delete("token");
+    window.history.replaceState(null, "", url);
+  } catch {
+    /* 주소를 읽을 수 없는 환경 */
+  }
+}
+
 async function request(path, { method = "GET", body } = {}) {
   const headers = { Accept: "application/json" };
   const token = loadValue(TOKEN_KEY);
-  if (token) headers["X-Session-Token"] = token;
+  if (token) headers.Authorization = `Bearer ${token}`;
   if (body) headers["Content-Type"] = "application/json";
   const res = await fetch(BASE + path, { method, headers, body: body ? JSON.stringify(body) : undefined });
   const data = await res.json().catch(() => ({}));
@@ -50,7 +65,6 @@ export async function sendMessage({ question, chatSessionId, itemSeqs, presetId 
       input_mode: presetId ? "BUTTON" : "TEXT",
     },
   });
-  if (data.session_token) saveValue(TOKEN_KEY, data.session_token);
   saveValue(SESSION_KEY, data.chat_session_id);
   return data;
 }

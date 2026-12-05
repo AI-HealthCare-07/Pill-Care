@@ -21,7 +21,11 @@ uv run uvicorn app.main:app --port 8000
 
 # 4. 챗봇 단독 확인 화면 (:5174, /api는 :8000으로 프록시)
 cd chatbot-ui && npm install && npm run dev
+# 회원 전용: /api/docs에서 회원가입·로그인 후 받은 access_token으로
+# http://localhost:5174/?token=<access_token> 을 한 번 열면 저장됩니다
 ```
+
+이전 구조(UUID·session_token)의 chat 테이블이 이미 있는 개발 DB는 chat 마이그레이션을 다시 적용해야 합니다(아래 '개발 DB 옮기기' 참고).
 
 `.env`에 아래 항목을 넣으면 Claude가 질문 분석과 답변을 맡습니다. 비워 두면 **규칙 기반 모드**로 동작합니다(시연 중 네트워크가 끊겨도 멈추지 않음).
 
@@ -55,7 +59,7 @@ LLM_TIMEOUT_SECONDS=30
 | 운전·졸음·어지러움 | — | 경고, 주의사항, 부작용 (운전·졸음 태그 문장 우선) |
 | 일반 | `drug_symptoms` 쉬운 표현 | 효능, 복용법, 경고, 주의사항 |
 
-원문은 조회할 때 문장 단위(최대 250자)로 자릅니다. 출처는 `message_sources`에 `text_id`(drug_texts.id)·`dosage_id`(drug_dosages.id)로 남깁니다.
+원문은 조회할 때 문장 단위(최대 250자)로 자릅니다. 출처는 `message_sources`에 근거 종류(`source_type`: DRUG_TEXT·DOSAGE·DRUG)와 `drug_id`, `text_id`(drug_texts.id) 또는 `dosage_id`(drug_dosages.id), 답변에 쓴 문장(`excerpt`)을 함께 남깁니다. 엑셀을 다시 적재해 원문이 바뀌어도 그때 무엇을 근거로 답했는지 남습니다.
 벡터 DB는 쓰지 않습니다. 사용자가 고른 약 하나의 문서 안에서만 찾기 때문입니다.
 
 ## 처리 흐름
@@ -81,9 +85,21 @@ LLM_TIMEOUT_SECONDS=30
 | GET | `/drugs?q=` | 상담할 약 검색 (최대 10개) |
 | POST | `/messages` | 질문 → 답변. `item_seqs`로 화면에서 고른 약 전달 |
 | GET | `/sessions/{id}/messages` | 대화 이력 |
-| POST | `/messages/{id}/feedback` | 👍/👎 (메시지당 1회, 중복 409) |
+| POST | `/messages/{id}/feedback` | 👍/👎 (회원당 메시지 1회, 중복 409) |
 
-인증: `Authorization: Bearer <JWT>` 또는 `X-Session-Token`. 둘 다 없으면 새 토큰을 발급해 응답 `session_token`에 담습니다. 남의 세션은 404.
+인증: 대화·이력·피드백은 회원 전용 `Authorization: Bearer <JWT>` (비회원 제외 결정, 토큰이 없으면 401·403). 추천 질문(`/presets`)과 약 검색(`/drugs`)은 로그인 없이 볼 수 있습니다. 남의 세션은 404. `chat_session_id`·`message_id`는 정수입니다.
+
+## 테이블 (백엔드 chat 6개 구조 기준)
+
+`chat_preset_questions`, `chat_sessions`, `chat_messages`, `message_feedback`, `message_sources`, `voice_command_logs`는 백엔드(feat/backend) 구조를 그대로 따르고, 챗봇에 필요한 칸만 더했습니다.
+
+| 테이블 | 더한 칸 | 용도 |
+|---|---|---|
+| chat_sessions | `state` | 대화 흐름 기억 (고른 약, 증상, 운전 계획, guide_id) |
+| chat_messages | `extracted` | 질문에서 뽑은 약·의도, 요약·요점, 답변 범위 여부, 버튼 preset_id |
+| message_sources | `text_id`(FK drug_texts), `excerpt` | 원문 근거와 답변에 쓴 문장 |
+
+`guide_id`는 백엔드의 guides 테이블이 합쳐지기 전까지 `chat_sessions.state`에 둡니다. 백엔드가 합쳐지면 `chat_sessions.document`·`guide`, `message_sources.health_content` 칸이 되살아납니다.
 
 요청 예시:
 
@@ -96,9 +112,21 @@ POST /api/v1/chatbot/messages
 
 ### API 명세서와 다른 점
 - `guide_id`는 선택 항목 (가이드 기능이 아직 없음)
-- 요청 `item_seqs`, 응답 `summary`·`points`·`selected_drugs`·`extracted`·`drug_candidates`·`session_token` 추가
+- 요청 `item_seqs`, 응답 `summary`·`points`·`selected_drugs`·`extracted`·`drug_candidates` 추가
 - 약 정보(`selected_drugs`·`drug_candidates`·약 검색)는 허가 상태 대신 `driving_class`·`driving_label`을 줌
 - 약 검색은 다른 담당의 `/api/v1/drugs/search`와 겹치지 않게 `/api/v1/chatbot/drugs`에 둠
+
+## 개발 DB 옮기기 (예전 chat 구조를 적용했던 경우만)
+
+chat 마이그레이션 파일이 `2_20261202172407_add_chat.py` → `2_20261205103905_add_chat.py`로 바뀌었습니다. 예전 파일을 적용한 개발 DB에서는 예전 chat 테이블(테스트 대화 기록)을 지우고 다시 올립니다. 의약품 테이블은 그대로입니다.
+
+```bash
+docker exec -i postgres psql -U <DB_USER> -d <DB_NAME> <<'SQL'
+DROP TABLE IF EXISTS message_feedback, message_sources, chat_messages, chat_sessions;
+DELETE FROM aerich WHERE version LIKE '2_20261202172407%';
+SQL
+uv run aerich upgrade
+```
 
 ## 알려진 한계
 - `drug_actions.action` 칸에 대상 이름이 섞인 행이 있어(예: 타이레놀정500 상호작용) `action_type`이 있으면 그것을 씁니다.

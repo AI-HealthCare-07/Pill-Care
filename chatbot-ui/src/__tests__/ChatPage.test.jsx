@@ -12,9 +12,8 @@ const PRESETS = {
 };
 const DRUG = { item_seq: "1", item_name: "페니라민정", driving_class: "DW-03", driving_label: "운전 관련 증상 주의" };
 const ANSWER = {
-  chat_session_id: "s1",
-  session_token: "tok",
-  message_id: "m1",
+  chat_session_id: 1,
+  message_id: 2,
   answer: "…",
   summary: "자몽 주스는 피하는 편이 좋아요.",
   points: ["복용 중에는 자몽을 피하세요."],
@@ -46,6 +45,7 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 test("ChatPage sends selected drugs with the question and shows follow-up chips", async () => {
+  localStorage.setItem("pillcare.accessToken", "jwt");
   render(<ChatPage />);
   expect(await screen.findByRole("button", { name: "이 약은 졸음을 유발하나요?" })).toBeInTheDocument();
 
@@ -59,8 +59,9 @@ test("ChatPage sends selected drugs with the question and shows follow-up chips"
   expect(await screen.findByRole("button", { name: "복용 시간을 놓쳤어요" })).toBeInTheDocument();
   const call = fetch.mock.calls.find(([u]) => u.includes("/chatbot/messages"));
   expect(JSON.parse(call[1].body)).toMatchObject({ question: "자몽 주스 마셔도 돼요?", item_seqs: ["1"] });
+  expect(call[1].headers.Authorization).toBe("Bearer jwt");
   expect(screen.getByText("자몽 주스 마셔도 돼요?")).toBeInTheDocument();
-  expect(localStorage.getItem("pillcare.sessionToken")).toBe("tok");
+  expect(localStorage.getItem("pillcare.chatSessionId")).toBe("1");
 });
 
 test("ChatPage ignores empty input", async () => {
@@ -77,4 +78,14 @@ test("ChatPage shows an error card with retry when the request fails", async () 
   fireEvent.click(screen.getByRole("button", { name: "보내기" }));
   expect(await screen.findByText("답변을 가져오지 못했어요. 잠시 후 다시 시도해 주세요.")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "다시 보내기" })).toBeInTheDocument();
+});
+
+test("ChatPage asks to log in when the API answers 401", async () => {
+  fetch.mockImplementation((url) =>
+    url.includes("/presets") ? json(PRESETS) : json({ detail: "Not authenticated" }, 401),
+  );
+  render(<ChatPage />);
+  fireEvent.change(screen.getByLabelText("질문 입력"), { target: { value: "졸려요?" } });
+  fireEvent.click(screen.getByRole("button", { name: "보내기" }));
+  expect(await screen.findByText(/로그인이 필요해요/)).toBeInTheDocument();
 });

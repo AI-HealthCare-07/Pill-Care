@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { SESSION_KEY, getHistory, getPresets, loadValue, saveValue, sendMessage } from "./api.js";
+import { SESSION_KEY, captureTokenFromUrl, getHistory, getPresets, loadValue, saveValue, sendMessage } from "./api.js";
 import AnswerCard from "./components/AnswerCard.jsx";
 import DrugPicker from "./components/DrugPicker.jsx";
 import TabBar from "./components/TabBar.jsx";
 import Icon from "./icons.jsx";
 
 const ERROR_TEXT = "답변을 가져오지 못했어요. 잠시 후 다시 시도해 주세요.";
+const LOGIN_TEXT = "로그인이 필요해요. 로그인 후 받은 토큰을 주소 끝에 ?token=... 으로 붙여 다시 열어 주세요.";
+
+captureTokenFromUrl();
 
 function fromHistory(m) {
   if (m.role === "USER") return { id: m.message_id, role: "user", text: m.content };
@@ -85,8 +88,9 @@ export default function ChatPage() {
             candidates: d.drug_candidates,
           },
         ]);
-      } catch {
-        setMessages((ms) => [...ms, { id: `e${Date.now()}`, role: "error", question: q, presetId }]);
+      } catch (e) {
+        const login = e?.status === 401 || e?.status === 403;
+        setMessages((ms) => [...ms, { id: `e${Date.now()}`, role: "error", question: q, presetId, login }]);
       } finally {
         setLoading(false);
       }
@@ -122,7 +126,7 @@ export default function ChatPage() {
             if (m.role === "error") {
               return (
                 <div key={m.id} className="msg ai error">
-                  <p className="summary">{ERROR_TEXT}</p>
+                  <p className="summary">{m.login ? LOGIN_TEXT : ERROR_TEXT}</p>
                   <button
                     type="button"
                     className="retry"
