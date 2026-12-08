@@ -1,0 +1,130 @@
+/* ===== 디자인 ver.2 =====
+   다크 네이비 + 라벤더→피치 그라데이션, 풀블리드 사진 히어로, 벤토 타일, 가운데 원형 탭.
+   구조·JS는 그대로이고 index.html에서 이 파일 링크만 빼면 ver.1로 돌아갑니다.
+   DW-01~04 색 구분(안전을 뜻하는 초록 금지)은 그대로 유지합니다. */
+:root:root:root {
+  color-scheme: dark;
+  --bg: #0E1230; --surface: #171B45; --surface-2: #20255A; --ink: #F3F2FF; --ink-2: #B7BBE8; --line: #2C3270;
+  --brand: #B9B1FF; --brand-ink: #FFFFFF; --brand-soft: #2A2470;
+  --btn: linear-gradient(135deg, #6C5CFF, #A06BFF);
+  --accent: linear-gradient(135deg, #8B7BFF, #FF9E8A);
+  --dw1: #FF9B90; --dw1-bg: #3E1814; --dw2: #FFC866; --dw2-bg: #3A2A08;
+  --dw3: #BDB4FF; --dw3-bg: #262150; --dw4: #B5C7C7; --dw4-bg: #22393A;
+  --src-ocr: #FFC866; --src-ocr-bg: #3A2A08; --src-official: #8FD0FF; --src-official-bg: #0F2D42; --src-ai: #CDBFFF; --src-ai-bg: #2A2150;
+  --wip-bg: #302407; --wip-line: #5E4A14; --wip-ink: #FFD98A;
+  --radius: 24px; --radius-sm: 14px; --shadow: none; --tab-h: 72px;
+}
+body { background: radial-gradient(900px 500px at 80% -10%, #2A2470 0%, transparent 60%), var(--bg); background-attachment: fixed; }
+:focus-visible { outline-color: #fff; }
+
+/* 카드·목록 */
+.card, .item, .qhist, .qpane-edit, .points { border: 0; background: var(--surface); }
+.item { border-radius: 20px; }
+a.item:hover { background: var(--surface-2); }
+.notice { border: 0; border-radius: 20px; }
+.disclaimer, details.orig { background: var(--surface); border-radius: 16px; }
+.sum { border-radius: 18px; }
+.dose { background: var(--surface-2); border-radius: 16px; }
+
+/* 버튼·입력: 알약형 */
+.btn { border-radius: 999px; background: var(--btn); color: #fff; border: 0; min-height: 52px; box-shadow: 0 8px 22px rgba(108, 92, 255, .35); }
+.btn.secondary { background: rgba(255,255,255,.08); color: var(--ink); box-shadow: none; }
+.btn.ghost { background: none; color: var(--ink-2); border: 1px solid var(--line); box-shadow: none; }
+.input, select.input, textarea.input { border-radius: 16px; background: var(--surface-2); border-color: transparent; }
+.drop { border-radius: 24px; background: var(--surface-2); border-color: color-mix(in srgb, var(--brand) 50%, transparent); }
+.drop > .ic { color: var(--brand); }
+.cand, .qbtn { border-radius: 18px; background: var(--surface-2); border-color: transparent; }
+.cand:has(input:checked) { background: var(--brand-soft); border-color: var(--brand); }
+.bubble { background: var(--surface-2); border: 0; border-radius: 20px; }
+.bubble.me { background: var(--btn); }
+.seg, .seg[role] { background: var(--surface-2); border-radius: 999px; }
+.seg button { border-radius: 999px; }
+.seg button[aria-pressed="true"] { background: #fff; color: #0E1230; box-shadow: none; }
+.chip { background: var(--surface-2); }
+.steps li::before, .qbtn .no, .qlist .n { background: var(--brand-soft); color: var(--brand); }
+
+/* 사이드바(웹) */
+.side { background: #0A0D26; border-right: 1px solid var(--line); }
+.side .brand .logo, .logo-lg { background: var(--accent); color: #fff; border-radius: 14px; }
+.side .nav-link { border-radius: 999px; }
+.side .nav-link[aria-current="page"] { background: var(--btn); color: #fff; }
+
+/* 모바일 하단 탭: 떠 있는 둥근 바 + 가운데 원형 버튼 */
+.tabs { left: 12px; right: 12px; bottom: calc(10px + env(safe-area-inset-bottom)); border: 0; border-radius: 28px; background: #151943; box-shadow: 0 10px 30px rgba(0,0,0,.45); padding-bottom: 0; }
+.tab { min-height: 62px; color: var(--ink-2); }
+.tab[aria-current="page"] { color: #fff; }
+.tab.center { position: relative; overflow: visible; color: #fff; justify-content: flex-end; padding-bottom: 8px; }
+.tab.center .ic { box-sizing: content-box; width: 24px; height: 24px; padding: 11px; border-radius: 50%; background: var(--accent); margin-top: -30px; box-shadow: 0 8px 20px rgba(139,123,255,.55); }
+.qfab { background: var(--btn); bottom: calc(var(--tab-h) + 28px + env(safe-area-inset-bottom, 0px)); }
+#toast { bottom: calc(var(--tab-h) + 36px + env(safe-area-inset-bottom)); }
+#toast .t { background: #fff; color: #0E1230; }
+
+/* 사진 히어로 (홈·가이드·시작 화면) */
+.hero { position: relative; overflow: hidden; border-radius: 28px; padding: 28px 22px 22px; min-height: 230px; display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; color: #fff;
+  background: linear-gradient(180deg, rgba(14,18,48,.05) 0%, rgba(14,18,48,.92) 100%), var(--hero-img, none) center/cover, var(--surface); }
+.hero.pills { --hero-img: url("../img/hero-pills.jpg"); }
+.hero.drive { --hero-img: url("../img/hero-drive.jpg"); min-height: 200px; }
+.hero h1 { font-size: 1.625rem; }
+.hero p { color: #E6E4FF; font-size: .9375rem; }
+.hero .hi { font-size: .875rem; font-weight: 700; color: #D9D4FF; }
+.hero .emoji { font-size: 2rem; line-height: 1.2; }
+.pillrow { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.pillrow span { font-size: .8125rem; font-weight: 700; padding: 5px 12px; border-radius: 999px; background: rgba(255,255,255,.18); color: #fff; }
+
+/* 벤토 타일: 사진 배경 + 어두운 반투명 막 */
+.bento { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; }
+.bento .tile { grid-column: span 2; }
+.bento .tile:nth-child(4) { grid-column: 2 / span 2; } /* 두 번째 줄 2개는 가운데 정렬, 크기는 동일 */
+.bento .tile { position: relative; overflow: hidden; border: 0; cursor: pointer; font: inherit; text-align: left; color: #fff; text-decoration: none;
+  border-radius: 22px; padding: 14px; min-height: 104px; display: flex; flex-direction: column; justify-content: space-between; font-weight: 800; font-size: .9375rem;
+  background: linear-gradient(180deg, rgba(14,18,48,.18) 0%, rgba(14,18,48,.72) 100%), var(--img, none) center/cover, var(--surface-2);
+  text-shadow: 0 1px 6px rgba(0,0,0,.45); transition: transform .15s; }
+.bento .tile:hover { transform: translateY(-2px); }
+.bento .tile .ic { align-self: flex-end; width: 28px; height: 28px; color: #fff; filter: drop-shadow(0 1px 4px rgba(0,0,0,.5)); }
+.bento .tile.shoot { box-shadow: 0 8px 22px rgba(108,92,255,.4);
+  background: linear-gradient(180deg, rgba(40,30,120,.78) 0%, rgba(108,92,255,.45) 100%), var(--img, none) center/cover, var(--surface-2); }
+@media (min-width: 900px) { .bento { grid-template-columns: repeat(5, 1fr); } .bento .tile, .bento .tile:nth-child(4) { grid-column: auto; } }
+.pulse { animation: pulse 0.9s ease-in-out 2; }
+@keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(185,177,255,.0); } 50% { box-shadow: 0 0 0 10px rgba(185,177,255,.45); } }
+
+/* 홈 히어로: 글씨가 아래로 처지지 않게 작게, 위쪽 정렬 */
+.hero.compact { min-height: 0; justify-content: flex-start; padding: 22px 20px; gap: 8px;
+  background: linear-gradient(90deg, rgba(14,18,48,.88) 0%, rgba(14,18,48,.45) 100%), var(--hero-img, none) center/cover, var(--surface); }
+.hero.compact h1 { font-size: 1.375rem; }
+
+/* 카드 배경을 살짝 투명하게 */
+.card, .qpane-edit, .points, .qhist, .item { background: rgba(23,27,69,.74); }
+/* 블러는 큰 카드에만 (목록 전체에 걸면 오래된 폰에서 버벅임) */
+.card { backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+
+/* 시작 화면: 사진을 화면 전체 배경으로, 큰 로고 글씨는 위쪽에 */
+body.bare { background: linear-gradient(180deg, rgba(14,18,48,.25) 0%, rgba(14,18,48,.55) 45%, rgba(14,18,48,.92) 100%), url("../img/landing-lake.jpg") center/cover no-repeat fixed, var(--bg); }
+body.bare #view { padding-top: 0; }
+.landing { justify-content: flex-start; gap: 20px; padding-top: 7vh; }
+.landing-hero { gap: 6px; }
+.landing .logo-lg { width: 64px; height: 64px; background: var(--accent); box-shadow: 0 10px 30px rgba(139,123,255,.5); }
+.landing-hero h1 { font-size: clamp(3.5rem, 18vw, 5rem); font-weight: 800; letter-spacing: -.04em; line-height: 1.05;
+  background: linear-gradient(180deg, #fff 30%, #D9D4FF 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 0 18px rgba(185,177,255,.65)) drop-shadow(0 4px 14px rgba(0,0,0,.45)); animation: rise .9s ease-out both; }
+.landing .tagline { color: #fff; text-shadow: 0 2px 12px rgba(0,0,0,.6); font-weight: 500; animation: rise 1.1s ease-out both; }
+@keyframes rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+.landing .points { background: rgba(14,18,48,.55); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+
+/* --brand가 밝은 라벤더라서, 배경으로 쓰던 곳은 그라데이션으로 교체 */
+.qcard.cover, .qcand .plus, .skip { background: var(--btn); color: #fff; }
+.qcard { background: var(--surface); border: 0; }
+.qcard.cover { background: linear-gradient(135deg, #6C5CFF, #A06BFF); }
+.cchip { color: #3B2FA0; }
+.qchip em, .qchip .em { background: var(--surface-2); }
+.qcand { background: var(--surface-2); }
+.qfab-n { border-color: var(--bg); }
+
+
+/* 터치 영역 확대 (레이아웃은 그대로) */
+.stack > a.small, .stack > a.back { display: flex; align-items: center; min-height: 44px; }
+.muted a:not(.btn), p a:not(.btn) { padding: 12px 6px; margin: -12px -6px; }
+.demo-banner button { min-height: 44px; padding: 4px 14px; }
+.qfab { width: 48px; height: 48px; opacity: .94; }
+.qfab .ic { width: 22px; height: 22px; }
+.bento .tile.locked { filter: saturate(.7); }
+.bento .tile small { display: block; font-size: .75rem; font-weight: 500; opacity: .9; margin-top: 2px; }

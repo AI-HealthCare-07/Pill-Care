@@ -176,9 +176,6 @@ mark { background: color-mix(in srgb, var(--dw2) 28%, transparent); color: inher
 .qchip em { font-style: normal; font-size: .7rem; background: var(--surface); color: var(--ink-2); border-radius: 6px; padding: 1px 6px; }
 .qchip button { display: grid; place-items: center; width: 24px; height: 24px; border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; }
 .qchip button .ic { width: 14px; height: 14px; }
-.qsug { display: flex; gap: 8px; align-items: flex-start; text-align: left; border: 1px dashed var(--line); background: var(--surface); border-radius: 12px; padding: 10px 12px; cursor: pointer; font: inherit; font-size: .9rem; color: var(--ink); }
-.qsug:hover { border-color: var(--brand); }
-.qsug .ic { flex: none; margin-top: 3px; color: var(--brand); }
 .qtrack { display: flex; gap: 16px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 4px 2px 12px; }
 .qcard { flex: 0 0 min(86vw, 340px); min-height: 420px; scroll-snap-align: center; background: var(--surface); border: 1px solid var(--line); border-radius: 24px; box-shadow: var(--shadow); padding: 24px; display: flex; flex-direction: column; gap: 14px; }
 .qcard .no { font-size: .78rem; font-weight: 700; color: var(--ink-2); }
@@ -246,13 +243,6 @@ body.bare .qfab { display: none; }
 .qchip em { font-size: .8rem; padding: 2px 8px; font-weight: 700; background: var(--surface); }
 .qchip button { width: 30px; height: 30px; }
 .qchip button .ic { width: 16px; height: 16px; }
-.qrows { display: flex; flex-direction: column; gap: 8px; }
-.qrow { display: flex; align-items: center; gap: 10px; justify-content: space-between; padding: 10px 8px 10px 14px; border-radius: 12px; background: var(--surface-2); font-size: 1rem; line-height: 1.5; }
-.qrow button { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--ink-2); cursor: pointer; }
-.qrow button:hover { background: var(--line); }
-.qrow em { font-style: normal; font-size: .8rem; font-weight: 700; margin-right: 6px; color: var(--ink-2); }
-.qsug { font-size: 1rem; padding: 12px 14px; line-height: 1.5; border-style: solid; }
-.qsug .ic { margin-top: 5px; }
 /* 카드: 글자 키우고 대비 높임 */
 .qcard { min-height: 460px; padding: 26px; gap: 16px; }
 .qcard .no { font-size: .875rem; }

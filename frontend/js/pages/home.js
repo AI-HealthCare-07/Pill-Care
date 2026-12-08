@@ -7,6 +7,7 @@ const MAX_MB = 10;
 const OK_TYPES = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
 
 export default function home() {
+  const hasGuide = !!(state.guide && state.guide.guide_id);
   let files = [];
   let docType = "PRESCRIPTION";
   const status = h("div", { "aria-live": "polite" });
@@ -80,35 +81,36 @@ export default function home() {
     }
   });
 
-  const searchForm = h("form", { class: "row", role: "search", onsubmit: (e) => {
-    e.preventDefault();
-    const q = e.target.q.value.trim();
-    location.hash = q ? `#/search/${encodeURIComponent(q)}` : "#/search";
-  } },
-    h("div", { class: "field", style: "flex:1;min-width:200px" },
-      h("label", { class: "sr", for: "q" }, "약 이름으로 검색"),
-      h("input", { id: "q", name: "q", class: "input", type: "search", placeholder: "약 이름으로 직접 검색", autocomplete: "off" })),
-    h("button", { class: "btn secondary", type: "submit" }, icon("search"), "검색"));
+  // 촬영하기 타일: 아래 업로드 카드로 부드럽게 내려가서 촬영 버튼을 강조합니다.
+  function goShoot() {
+    const box = document.getElementById("upload");
+    box.scrollIntoView({ behavior: "smooth", block: "center" });
+    const btn = box.querySelector('label[for="cam"]');
+    btn.classList.add("pulse");
+    setTimeout(() => { btn.focus?.(); btn.classList.remove("pulse"); }, 1800);
+  }
 
   paint();
   return h("div", { class: "stack" },
-    h("header", { class: "page-head" },
-      h("div", null, h("h1", null, "복용 중인 약, 운전에 영향이 있을까요?"),
-        h("p", { class: "sub" }, "처방전이나 약봉투를 올리면 공식 자료에서 운전 관련 주의사항을 찾아 드려요."))),
+    h("header", { class: "hero pills compact" },
+      h("h1", null, "복용 중인 약, 운전에 영향이 있을까요?"),
+      h("p", null, "처방전이나 약봉투를 올리면 공식 자료에서 운전 관련 주의사항을 찾아 드려요.")),
+    h("nav", { class: "bento", "aria-label": "바로가기" },
+      h("a", { class: "tile", style: "--img:url(../img/tile-search.jpg)", href: "#/search" }, "약 검색", icon("search")),
+      h("a", { class: "tile", style: "--img:url(../img/tile-meds.jpg)", href: "#/meds" }, "내 약", icon("pill")),
+      h("a", { class: "tile", style: "--img:url(../img/tile-questions.jpg)", href: "#/questions" }, "질문지", icon("doc")),
+      h("a", { class: hasGuide ? "tile" : "tile locked", style: "--img:url(../img/tile-ai.jpg)", href: "#/chat" }, h("span", null, "AI에게 물어보기", hasGuide ? null : h("small", null, "처방전 확인 후")), icon("chat")),
+      h("button", { class: "tile shoot", style: "--img:url(../img/tile-shoot.jpg)", type: "button", onclick: goShoot }, "촬영하기", icon("camera"))),
     h("section", { class: "card how", "aria-labelledby": "how-h" },
       h("h2", { id: "how-h" }, "이렇게 확인해요"),
       h("ol", { class: "steps" },
         h("li", null, "처방전·약봉투 사진을 올려요"),
         h("li", null, "인식된 약 이름과 복용법을 확인하고, 틀린 곳은 고쳐서 제출해요"),
         h("li", null, "공식 자료에서 찾은 운전 관련 주의사항을 원문과 함께 확인해요"))),
-    h("section", { class: "card stack", "aria-labelledby": "up-h" },
+    h("section", { class: "card stack", id: "upload", "aria-labelledby": "up-h" },
       h("h2", { id: "up-h" }, "1. 문서 종류"), seg,
       h("h2", null, "2. 사진 올리기"),
       camera, album, drop, thumbs, next, status),
-    h("section", { class: "card stack", "aria-labelledby": "sr-h" },
-      h("h2", { id: "sr-h" }, "사진이 잘 안 찍혔다면"),
-      h("p", { class: "muted small" }, "사진 인식이 어려울 때는 약 이름으로 바로 찾을 수 있어요."),
-      searchForm),
     h("div", { class: "notice drive", role: "note" }, icon("car"),
       h("div", null, h("b", null, "운전 중에는 사용하지 마세요"), "안전한 곳에 정차한 뒤 사진을 올리고 결과를 확인해 주세요.")),
     h("p", { class: "disclaimer" }, DISCLAIMER),

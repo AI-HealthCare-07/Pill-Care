@@ -30,6 +30,7 @@ const NAV = [
   { href: "#/questions", key: "questions", label: "질문지", icon: "doc", sideOnly: true }, // 웹(사이드바)에만. 모바일은 플로팅 버튼
   { href: "#/me", key: "me", label: "내 정보", icon: "user" },
 ];
+const TITLES = { "": "필케어", scan: "1차 확인", guide: "운전 주의정보", drug: "약 상세", meds: "내 약", search: "약 검색", chat: "AI 상담", consult: "의료진 상담 질문지", questions: "진료 질문지", me: "내 정보", login: "로그인", signup: "회원가입" };
 const SECTION = { scan: "", guide: "meds", drug: "meds", consult: "chat", login: "me", signup: "me" }; // 하위 화면이 속한 메뉴
 
 const view = document.getElementById("view");
@@ -55,20 +56,21 @@ function renderNav() {
     h("p", { class: "foot" }, "운전 중에는 사용하지 마세요. 안전한 곳에 정차한 뒤 확인해 주세요."),
   );
   document.getElementById("tabs").replaceChildren(
-    ...NAV.filter((n) => !n.sideOnly).map((n) => h("a", { class: "tab", href: n.href, "aria-current": n.key === active ? "page" : null }, icon(n.icon), n.label)),
+    ...NAV.filter((n) => !n.sideOnly).map((n) => h("a", { class: n.key === "search" ? "tab center" : "tab", href: n.href, "aria-current": n.key === active ? "page" : null }, icon(n.icon), n.label)),
   );
 }
 
 // 모바일 플로팅 질문지 버튼(오른쪽 아래). CSS에서 900px 이상·질문지 화면·시작 화면에서는 숨깁니다.
 const fab = h("a", { class: "qfab", href: "#/questions", "aria-label": "진료 질문지 열기" }, icon("doc"), h("span", { class: "qfab-n", "aria-hidden": "true" }));
 document.body.append(fab);
+const FAB_HIDDEN = ["questions", "scan", "me", "chat", "login", "signup"];
 function paintFab() {
   const n = cardCount();
   const badge = fab.querySelector(".qfab-n");
   badge.textContent = n > 99 ? "99+" : String(n);
   badge.hidden = n === 0;
   fab.setAttribute("aria-label", n ? `진료 질문지 열기, 담긴 항목 ${n}개` : "진료 질문지 열기");
-  fab.hidden = parse().name === "questions";
+  fab.hidden = FAB_HIDDEN.includes(parse().name); // 입력창·버튼과 겹치는 화면에서는 숨김
 }
 window.addEventListener("card-change", paintFab);
 
@@ -79,6 +81,7 @@ async function render() {
   const page = Object.hasOwn(ROUTES, name) ? ROUTES[name] : ROUTES[""];
   // 시작 전(시작·로그인·가입 화면)에는 메뉴를 숨겨 깔끔하게 보여줍니다
   document.body.classList.toggle("bare", !auth.entered && ["", "login", "signup"].includes(name));
+  document.title = TITLES[name] && name ? `${TITLES[name]} · 필케어` : "필케어";
   renderNav();
   paintFab();
   const banner = demoHook.enabled() && demoHook.banner ? demoHook.banner(render) : null;

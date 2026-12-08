@@ -158,6 +158,18 @@ export default function scan() {
           h("input", { id: "pdate", class: "input", type: "date", value: o.prescribed_date, oninput: (e) => { o.prescribed_date = e.target.value; } })))),
     itemsBox,
     h("button", { class: "btn secondary", type: "button", onclick: () => { o.items.push(blankItem()); paintItems(); } }, "+ 약 추가하기"),
+    h("section", { class: "card stack", "aria-labelledby": "sr-h" },
+      h("h2", { id: "sr-h" }, "사진이 잘 안 찍혔다면"),
+      h("p", { class: "muted small" }, "사진 인식이 어려울 때는 약 이름으로 바로 찾을 수 있어요."),
+      h("form", { class: "row", role: "search", onsubmit: (e) => {
+        e.preventDefault();
+        const t = e.target.q.value.trim();
+        location.hash = t ? `#/search/${encodeURIComponent(t)}` : "#/search";
+      } },
+        h("div", { class: "field", style: "flex:1;min-width:200px" },
+          h("label", { class: "sr", for: "q" }, "약 이름으로 검색"),
+          h("input", { id: "q", name: "q", class: "input", type: "search", placeholder: "약 이름으로 직접 검색", autocomplete: "off" })),
+        h("button", { class: "btn secondary", type: "submit" }, icon("search"), "검색"))),
     submitBtn, result,
     h("a", { class: "btn ghost", href: "#/" }, "처음으로 돌아가기"),
   );
