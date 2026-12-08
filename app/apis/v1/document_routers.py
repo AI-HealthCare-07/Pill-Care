@@ -24,11 +24,12 @@ async def upload_documents(
     files: Annotated[list[UploadFile], File(description="jpg·png·webp·pdf, 최대 5장, 파일당 10MB")],
     doc_type: Annotated[DocType, Form()],
 ) -> DocumentUploadResponse:
-    """처방전·약봉투 이미지 업로드. 저장 후 바로 202를 반환하고 OCR은 백그라운드에서 처리한다.
+    """처방전·약봉투 이미지 업로드. 바로 202를 반환하고 OCR은 백그라운드에서 처리한다 (원본 이미지 미보관).
     결과는 GET /documents/{id}의 status(PENDING→PROCESSING→DONE/FAILED)로 확인하고,
     인식된 약 목록은 GET /medications?document_id={id}로 조회."""
-    upload_group_id, documents = await service.upload(user, files, doc_type)
-    background_tasks.add_task(process_documents, [d.id for d in documents], ocr_client, parser)
+    upload_group_id, documents, contents = await service.upload(user, files, doc_type)
+    # 이미지는 저장하지 않고 메모리로만 OCR 단계에 전달 → 처리 후 파기 (NFR-004)
+    background_tasks.add_task(process_documents, contents, ocr_client, parser)
     return DocumentUploadResponse(upload_group_id=upload_group_id, documents=await service.to_responses(documents))
 
 

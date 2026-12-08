@@ -27,8 +27,7 @@ class Document(models.Model):
     # 한 번에 올린 여러 장(처방전 앞뒤, 포장지 여러 면)을 묶는 ID
     upload_group_id = fields.UUIDField(db_index=True)
     doc_type = fields.CharEnumField(enum_type=DocType, max_length=20)
-    # MEDIA_DIR 기준 상대 경로 (예: documents/12/3f2a....jpg)
-    file_path = fields.CharField(max_length=500)
+    # 원본 이미지는 저장하지 않음 (즉시 파기, NFR-004). 형식·크기만 기록
     mime_type = fields.CharField(max_length=50)
     file_size = fields.IntField()
     # 처방 의료기관명·처방일: OCR/LLM 추출 후 사용자가 확인·수정
@@ -52,8 +51,9 @@ class OcrResult(models.Model):
         "models.Document", related_name="ocr_results", on_delete=fields.CASCADE, db_index=True
     )
     engine = fields.CharField(max_length=30)
+    # CLOVA 원본 응답은 개인정보가 섞여 있어 저장하지 않음 (항상 null). 필요 시 개인정보 없는 요약만
     raw_response: fields.JSONField[Any] = fields.JSONField(null=True)
-    full_text = fields.TextField(null=True)
+    full_text = fields.TextField(null=True)  # 주민번호·전화번호·환자명 가린 텍스트 (app/services/privacy.py)
     avg_confidence = fields.DecimalField(max_digits=4, decimal_places=3, null=True)
     # LLM이 정리한 결과 (약 이름·용법 등). 파싱 단계 구현 전까지는 null
     parsed_json: fields.JSONField[Any] = fields.JSONField(null=True)

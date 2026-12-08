@@ -1,10 +1,6 @@
-import shutil
-import tempfile
-
 from httpx import ASGITransport, AsyncClient
 from tortoise.contrib.test import TestCase
 
-from app.core import config
 from app.main import app
 from app.models.medications import MedicationCorrection
 from app.tests.helpers import demo_headers, seed_sample, upload_prescription
@@ -14,13 +10,6 @@ class TestCoreFlow(TestCase):
     async def asyncSetUp(self) -> None:
         await super().asyncSetUp()
         await seed_sample()
-        self._media = config.MEDIA_DIR
-        config.MEDIA_DIR = tempfile.mkdtemp()
-
-    async def asyncTearDown(self) -> None:
-        shutil.rmtree(config.MEDIA_DIR, ignore_errors=True)
-        config.MEDIA_DIR = self._media
-        await super().asyncTearDown()
 
     async def test_ocr_to_medications_and_confirm(self):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -75,7 +64,7 @@ class TestCoreFlow(TestCase):
             # 운전 문구 없는 약은 '안전'이 아니라 DW-04 확인 필요 (SAF-003)
             tylenol = (await client.get("/api/v1/drugs/SAMPLE0005", headers=headers)).json()
             assert tylenol["driving"]["caution_code"] == "DW-04"
-            assert tylenol["driving"]["display_label"] == "확인 필요"
+            assert tylenol["driving"]["display_label"] == "확인된 운전 관련 문구 없음"
             amlo = (await client.get("/api/v1/drugs/SAMPLE0001", headers=headers)).json()
             assert amlo["driving"]["caution_code"] == "DW-03"
             missing = await client.get("/api/v1/drugs/NOPE", headers=headers)

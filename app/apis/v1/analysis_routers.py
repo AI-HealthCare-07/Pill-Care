@@ -8,7 +8,7 @@ from app.dependencies.security import get_request_user
 from app.models.drugs import Drug
 from app.models.medications import Medication
 from app.models.users import User
-from app.services.driving_warning import DW_LABEL, SAFETY_NOTICE, drug_driving_summary, overall_code
+from app.services.driving_warning import DW_LABEL, NO_WARNING_NOTICE, SAFETY_NOTICE, drug_driving_summary, overall_code
 
 analysis_router = APIRouter(prefix="/analysis", tags=["analysis"])
 
@@ -51,7 +51,7 @@ async def analyze_driving_cautions(
     summary = (
         f"복용 중인 {len(analyses)}개 약 중 {', '.join(map(str, flagged))}에 운전 관련 주의문구가 있습니다."
         if flagged
-        else "공식 허가사항에서 운전 관련 주의문구가 확인되지 않았습니다. 이상 증상이 있으면 운전을 피하세요."
+        else NO_WARNING_NOTICE
     )
     return {
         "overall_caution_code": overall,

@@ -77,9 +77,12 @@ class GuideSource(models.Model):
 
 
 class GuideFeedback(models.Model):
+    """가이드 피드백. 탈퇴·가이드 삭제 후에도 품질 평가 근거로 보관 (논의 안건 3):
+    guide·user 연결만 끊기고(SET NULL) 행은 남는다. 어떤 생성 설정에 대한 평가였는지 model·prompt_version을 복사해 둔다."""
+
     id = fields.BigIntField(primary_key=True)
-    guide: fields.ForeignKeyRelation[Guide] = fields.ForeignKeyField(
-        "models.Guide", related_name="feedbacks", on_delete=fields.CASCADE, db_index=True
+    guide: fields.ForeignKeyNullableRelation[Guide] = fields.ForeignKeyField(
+        "models.Guide", related_name="feedbacks", on_delete=fields.SET_NULL, null=True, db_index=True
     )
     # 탈퇴해도 피드백은 보관 (논의 안건 3)
     user: fields.ForeignKeyNullableRelation[User] = fields.ForeignKeyField(
@@ -87,7 +90,9 @@ class GuideFeedback(models.Model):
     )
     rating = fields.CharEnumField(enum_type=RatingType, max_length=10)
     reason = fields.CharEnumField(enum_type=FeedbackReason, max_length=30, null=True)
-    comment = fields.TextField(null=True)
+    comment = fields.TextField(null=True)  # 탈퇴 시 삭제 배치에서 비움 (자유 입력이라 개인정보 가능)
+    model = fields.CharField(max_length=50, null=True)
+    prompt_version = fields.CharField(max_length=20, null=True)
     created_at = fields.DatetimeField(auto_now_add=True)
 
     class Meta:

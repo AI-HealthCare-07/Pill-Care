@@ -256,7 +256,15 @@ class GuideService:
         self, user: User, guide_id: int, rating: RatingType, reason: FeedbackReason | None, comment: str | None
     ) -> GuideFeedback:
         guide = await self.get(user, guide_id)
-        return await GuideFeedback.create(guide=guide, user=user, rating=rating, reason=reason, comment=comment)
+        return await GuideFeedback.create(
+            guide=guide,
+            user=user,
+            rating=rating,
+            reason=reason,
+            comment=comment,
+            model=guide.model,
+            prompt_version=guide.prompt_version,
+        )
 
 
 _SOURCE_FIELD = {

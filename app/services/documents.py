@@ -5,7 +5,7 @@ from fastapi import HTTPException, UploadFile, status
 from tortoise.transactions import in_transaction
 
 from app.core import config, default_logger
-from app.core.storage import ALLOWED_MIME_TYPES, delete_file, detect_file_type, read_file, save_file
+from app.core.storage import ALLOWED_MIME_TYPES, detect_file_type
 from app.dtos.documents import DocumentResponse, OcrResultSummary
 from app.models.documents import DocType, Document, OcrResult, QualityStatus
 from app.models.enums import JobStatus
@@ -14,6 +14,7 @@ from app.repositories.document_repository import DocumentRepository
 from app.services.medications import create_from_parsed
 from app.services.ocr_client import OcrClient
 from app.services.prescription_parser import PrescriptionParser, get_prescription_parser
+from app.services.privacy import mask_pii
 
 # 임시 기준값: OCR 평균 신뢰도가 이보다 낮으면 재촬영 권장. OCR 테스트 후 조정 (논의 안건 보류 항목)
 LOW_QUALITY_CONFIDENCE = 0.7
@@ -24,7 +25,10 @@ class DocumentService:
     def __init__(self):
         self.repo = DocumentRepository()
 
-    async def upload(self, user: User, files: list[UploadFile], doc_type: DocType) -> tuple[UUID, list[Document]]:
+    async def upload(
+        self, user: User, files: list[UploadFile], doc_type: DocType
+    ) -> tuple[UUID, list[Document], dict[int, bytes]]:
+        """검증 후 문서 행만 만들고, 이미지 바이트는 디스크에 쓰지 않고 OCR 단계로 넘긴다 (즉시 파기)."""
         if not files:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="업로드된 파일이 없습니다.")
         if len(files) > config.UPLOAD_MAX_FILES:
@@ -33,34 +37,23 @@ class DocumentService:
                 detail=f"한 번에 최대 {config.UPLOAD_MAX_FILES}장까지 업로드할 수 있습니다.",
             )
 
-        # 1) 전부 검증한 뒤에 저장 (일부만 저장되는 상황 방지)
+        # 전부 검증한 뒤에 기록 (일부만 등록되는 상황 방지)
         validated = [await self._read_and_validate(f) for f in files]
-
-        # 2) 파일 저장 + DB 기록. DB 실패 시 저장한 파일 정리
         upload_group_id = uuid4()
-        saved_paths: list[str] = []
-        try:
-            async with in_transaction():
-                documents = []
-                for content, mime, ext in validated:
-                    rel_path = f"documents/{user.id}/{uuid4().hex}.{ext}"
-                    await save_file(rel_path, content)
-                    saved_paths.append(rel_path)
-                    documents.append(
-                        await self.repo.create(
-                            user=user,
-                            upload_group_id=upload_group_id,
-                            doc_type=doc_type,
-                            file_path=rel_path,
-                            mime_type=mime,
-                            file_size=len(content),
-                        )
-                    )
-        except Exception:
-            for path in saved_paths:
-                await delete_file(path)
-            raise
-        return upload_group_id, documents
+        documents: list[Document] = []
+        contents: dict[int, bytes] = {}
+        async with in_transaction():
+            for content, mime, _ext in validated:
+                document = await self.repo.create(
+                    user=user,
+                    upload_group_id=upload_group_id,
+                    doc_type=doc_type,
+                    mime_type=mime,
+                    file_size=len(content),
+                )
+                documents.append(document)
+                contents[document.id] = content
+        return upload_group_id, documents, contents
 
     async def _read_and_validate(self, file: UploadFile) -> tuple[bytes, str, str]:
         max_bytes = config.UPLOAD_MAX_FILE_SIZE_MB * 1024 * 1024
@@ -99,7 +92,6 @@ class DocumentService:
     async def delete_document(self, user: User, document_id: int) -> None:
         document = await self.get_document(user, document_id)
         await self.repo.soft_delete(document)
-        await delete_file(document.file_path)
 
     async def to_response(self, document: Document) -> DocumentResponse:
         ocr = await self.repo.latest_ocr_result(document.id)
@@ -117,14 +109,18 @@ class DocumentService:
 
 
 async def process_documents(
-    document_ids: list[int], ocr_client: OcrClient, parser: PrescriptionParser | None = None
+    contents: dict[int, bytes], ocr_client: OcrClient, parser: PrescriptionParser | None = None
 ) -> None:
-    """업로드 응답 후 백그라운드에서 실행: 문서별 OCR → 처방 항목 정리 → 약 매칭 → 상태 갱신."""
-    for document_id in document_ids:
-        await process_document(document_id, ocr_client, parser or get_prescription_parser())
+    """업로드 응답 후 백그라운드에서 실행: 문서별 OCR → 처방 항목 정리 → 약 매칭 → 상태 갱신.
+    이미지 바이트는 이 함수가 끝나면 메모리에서 사라진다 (서버 미보관)."""
+    try:
+        for document_id, content in contents.items():
+            await process_document(document_id, content, ocr_client, parser or get_prescription_parser())
+    finally:
+        contents.clear()
 
 
-async def process_document(document_id: int, ocr_client: OcrClient, parser: PrescriptionParser) -> None:
+async def process_document(document_id: int, content: bytes, ocr_client: OcrClient, parser: PrescriptionParser) -> None:
     repo = DocumentRepository()
     document = await repo.get(document_id)
     if document is None or document.status != JobStatus.PENDING:
@@ -135,22 +131,23 @@ async def process_document(document_id: int, ocr_client: OcrClient, parser: Pres
 
     started = time.perf_counter()
     try:
-        content = await read_file(document.file_path)
         output = await ocr_client.recognize(content, document.mime_type)
         ocr_ms = int((time.perf_counter() - started) * 1000)
 
+        # 개인정보(주민번호·전화번호·환자명) 가린 텍스트만 저장, CLOVA 원본 응답은 저장하지 않음
+        masked_text = mask_pii(output.full_text) or ""
         ocr_result = await OcrResult.create(
             document=document,
             engine=output.engine,
-            raw_response=output.raw_response,
-            full_text=output.full_text,
+            raw_response=None,
+            full_text=masked_text,
             avg_confidence=output.avg_confidence,
             ocr_ms=ocr_ms,
         )
 
         # OCR 텍스트 → 처방 항목 정리 (규칙 기반 / LLM 교체 가능) → 약 매칭 → medications 생성
         parse_started = time.perf_counter()
-        parsed = await parser.parse(output.full_text)
+        parsed = await parser.parse(masked_text)
         ocr_result.parsed_json = parsed.to_json()
         ocr_result.parse_model = parser.model
         ocr_result.prompt_version = parser.prompt_version

@@ -141,7 +141,7 @@ class RuleBasedChatResponder:
             d = ctx.driving()
             if d["caution_code"] == "DW-04":
                 return (
-                    "공식 정보에서 운전 관련 주의문구가 확인되지 않았어요. 이상 증상이 있으면 운전을 피하세요.",
+                    "공식 정보에서 확인된 운전 관련 문구가 없어요. 운전 전에 의사·약사와 상담하세요.",
                     [_source(ctx, "운전 주의")],
                 )
             text = f"{DW_LABEL[d['caution_code']][1]}: " + " ".join(d["sentences"][:2])
@@ -269,7 +269,9 @@ class ChatService:
         message = await self.get_message(user, message_id)
         if message.role != ChatRole.ASSISTANT:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="AI 답변에만 피드백할 수 있습니다.")
-        return await MessageFeedback.create(message=message, user=user, rating=rating, reason=reason, comment=comment)
+        return await MessageFeedback.create(
+            message=message, user=user, rating=rating, reason=reason, comment=comment, model=message.model
+        )
 
     async def presets(self) -> list[ChatPresetQuestion]:
         return await ChatPresetQuestion.filter(is_active=True).order_by("order_no")

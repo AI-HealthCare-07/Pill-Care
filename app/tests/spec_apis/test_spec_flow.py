@@ -1,10 +1,6 @@
-import shutil
-import tempfile
-
 from httpx import ASGITransport, AsyncClient
 from tortoise.contrib.test import TestCase
 
-from app.core import config
 from app.main import app
 from app.models.guides import GuideSource
 from app.models.users import User, UserRole
@@ -23,13 +19,6 @@ class TestSpecFlow(TestCase):
     async def asyncSetUp(self) -> None:
         await super().asyncSetUp()
         await seed_sample()
-        self._media = config.MEDIA_DIR
-        config.MEDIA_DIR = tempfile.mkdtemp()
-
-    async def asyncTearDown(self) -> None:
-        shutil.rmtree(config.MEDIA_DIR, ignore_errors=True)
-        config.MEDIA_DIR = self._media
-        await super().asyncTearDown()
 
     async def test_driving_analysis(self):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:

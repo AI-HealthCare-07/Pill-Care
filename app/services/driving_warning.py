@@ -1,7 +1,7 @@
 """운전 관련 주의문구 탐지 (DW-01~04). 규칙 기반이라 같은 원문이면 항상 같은 결과.
 
 SAF-002: 운전 가능/불가를 확정하지 않고 공식 문구와 의료진 확인 필요성만 안내
-SAF-003: 문구가 없으면 '안전'이 아니라 DW-04(확인 필요)
+SAF-003: 문구가 없으면 '안전'이 아니라 DW-04(확인된 운전 관련 문구 없음, 의사·약사 상담 안내)
 """
 
 import re
@@ -34,12 +34,14 @@ DW_LABEL = {
     "DW-01": ("운전 회피 관련 명시적 경고", "공식 문구에 따른 운전 회피 안내"),
     "DW-02": ("졸음·진정 관련 주의", "졸음 주의"),
     "DW-03": ("어지러움·시각·인지기능 관련 주의", "운전 관련 증상 주의"),
-    "DW-04": ("운전 관련 정보 미확인", "확인 필요"),
+    "DW-04": ("운전 관련 정보 미확인", "확인된 운전 관련 문구 없음"),
 }
 SAFETY_NOTICE = (
     "본 정보는 공식 허가사항 기반 참고 안내이며, 개인의 운전 가능 여부를 확정하지 않습니다. "
     "복용 지속 여부는 의사·약사와 확인하세요."
 )
+# 멘토 피드백: '안전하다' 대신 사실 그대로 + 상담 안내
+NO_WARNING_NOTICE = "공식 허가사항에서 확인된 운전 관련 문구가 없습니다. 운전 전에 의사·약사와 상담하세요."
 DRIVING_SAFETY_NOTICE = "운전 중에는 화면 조작을 하지 말고, 안전한 곳에 정차한 뒤 이용하세요."
 _SUMMARY = {
     DrivingWarningType.AVOID_DRIVING: "복용 중 운전이나 위험한 기계 조작에 주의하라는 공식 안내가 있습니다.",
@@ -126,10 +128,7 @@ async def drug_driving_summary(drug: Drug) -> dict[str, object]:
     code = overall_code(codes)
     type_label, display_label = DW_LABEL[code]
     if code == "DW-04":
-        summary = (
-            "공식 허가사항에서 운전 관련 주의문구가 확인되지 않았습니다. "
-            "이상 증상이 있으면 운전을 피하고 의사·약사에게 확인하세요."
-        )
+        summary = NO_WARNING_NOTICE
     else:
         top = next(w for w in warnings if DW_CODE[w.warning_type] == code)
         summary = top.summary or ""

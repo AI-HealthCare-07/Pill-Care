@@ -1,7 +1,8 @@
-import asyncio
-from pathlib import Path
+"""업로드 파일 형식 판별.
 
-from app.core import config
+원본 이미지는 즉시 파기·서버 미보관(NFR-004)이라 디스크에 저장하지 않는다.
+업로드 바이트는 메모리에서 OCR로 바로 넘기고 처리가 끝나면 버린다.
+"""
 
 # 확장자·Content-Type은 클라이언트가 바꿀 수 있으므로 파일 앞부분(매직 넘버)으로 형식을 판별
 _SIGNATURES: list[tuple[bytes, int, str, str]] = [
@@ -22,28 +23,3 @@ def detect_file_type(head: bytes) -> tuple[str, str] | None:
     if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
         return "image/webp", "webp"
     return None
-
-
-def _abs_path(rel_path: str) -> Path:
-    base = Path(config.MEDIA_DIR).resolve()
-    path = (base / rel_path).resolve()
-    if base not in path.parents:
-        raise ValueError("잘못된 파일 경로입니다.")
-    return path
-
-
-def _write(path: Path, content: bytes) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(content)
-
-
-async def save_file(rel_path: str, content: bytes) -> None:
-    await asyncio.to_thread(_write, _abs_path(rel_path), content)
-
-
-async def read_file(rel_path: str) -> bytes:
-    return await asyncio.to_thread(_abs_path(rel_path).read_bytes)
-
-
-async def delete_file(rel_path: str) -> None:
-    await asyncio.to_thread(_abs_path(rel_path).unlink, missing_ok=True)

@@ -85,9 +85,11 @@ class ChatMessage(models.Model):
 
 
 class MessageFeedback(models.Model):
+    """챗봇 답변 피드백. 대화·회원이 지워져도 연결만 끊기고 보관 (논의 안건 3). 답변 모델을 복사해 둔다."""
+
     id = fields.BigIntField(primary_key=True)
-    message: fields.ForeignKeyRelation[ChatMessage] = fields.ForeignKeyField(
-        "models.ChatMessage", related_name="feedbacks", on_delete=fields.CASCADE, db_index=True
+    message: fields.ForeignKeyNullableRelation[ChatMessage] = fields.ForeignKeyField(
+        "models.ChatMessage", related_name="feedbacks", on_delete=fields.SET_NULL, null=True, db_index=True
     )
     user: fields.ForeignKeyNullableRelation[User] = fields.ForeignKeyField(
         "models.User", related_name=False, on_delete=fields.SET_NULL, null=True
@@ -95,6 +97,7 @@ class MessageFeedback(models.Model):
     rating = fields.CharEnumField(enum_type=RatingType, max_length=10)
     reason = fields.CharEnumField(enum_type=FeedbackReason, max_length=30, null=True)
     comment = fields.TextField(null=True)
+    model = fields.CharField(max_length=50, null=True)
     created_at = fields.DatetimeField(auto_now_add=True)
 
     class Meta:

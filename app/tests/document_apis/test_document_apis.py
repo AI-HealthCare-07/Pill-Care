@@ -1,14 +1,9 @@
-import shutil
-import tempfile
-from pathlib import Path
-
 from httpx import ASGITransport, AsyncClient
 from starlette import status
 from tortoise.contrib.test import TestCase
 
-from app.core import config
 from app.main import app
-from app.models.documents import Document
+from app.models.documents import Document, OcrResult
 from app.services.ocr_client import OcrOutput, get_ocr_client
 from app.tests.helpers import auth_header, signup_and_login
 
@@ -31,15 +26,7 @@ class LowConfidenceOcrClient:
 
 
 class TestDocumentApis(TestCase):
-    def setUp(self) -> None:
-        super().setUp()
-        self._original_media_dir = config.MEDIA_DIR
-        self.media_dir = tempfile.mkdtemp()
-        config.MEDIA_DIR = self.media_dir
-
     def tearDown(self) -> None:
-        config.MEDIA_DIR = self._original_media_dir
-        shutil.rmtree(self.media_dir, ignore_errors=True)
         app.dependency_overrides.clear()
         super().tearDown()
 
@@ -72,9 +59,9 @@ class TestDocumentApis(TestCase):
         assert detail.json()["quality_status"] == "OK"
         assert detail.json()["ocr_result"]["engine"] == "STUB"
         assert len(listed.json()) == 2
-        # 파일은 MEDIA_DIR 아래 실제 저장
+        # 원본 이미지는 저장하지 않음 (형식·크기만 기록)
         doc = await Document.get(id=body["documents"][0]["id"])
-        assert (Path(self.media_dir) / doc.file_path).exists()
+        assert not hasattr(doc, "file_path")
         assert doc.mime_type == "image/png"
 
     async def test_ocr_failure_marks_failed(self):
@@ -131,7 +118,6 @@ class TestDocumentApis(TestCase):
         assert got.status_code == status.HTTP_404_NOT_FOUND
         doc = await Document.get(id=doc_id)
         assert doc.deleted_at is not None
-        assert not (Path(self.media_dir) / doc.file_path).exists()
 
     async def test_upload_requires_login(self):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -141,3 +127,39 @@ class TestDocumentApis(TestCase):
                 files=[("files", ("a.png", PNG, "image/png"))],
             )
         assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+
+class PiiOcrClient:
+    engine = "PII"
+
+    async def recognize(self, content: bytes, mime_type: str) -> OcrOutput:
+        return OcrOutput(
+            engine=self.engine,
+            full_text="처방전\n환자명 김지민 주민등록번호 900101-1234567 연락처 010-1234-5678\n코메키나캡슐 1일 3회 1캡슐 3일분",
+            avg_confidence=0.95,
+            raw_response={"images": [{"fields": [{"inferText": "900101-1234567"}]}]},
+        )
+
+
+class TestDocumentPrivacy(TestCase):
+    def tearDown(self) -> None:
+        app.dependency_overrides.clear()
+        super().tearDown()
+
+    async def test_ocr_text_masked_and_raw_not_saved(self):
+        app.dependency_overrides[get_ocr_client] = PiiOcrClient
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            headers = auth_header(await signup_and_login(client, "pii@example.com"))
+            response = await client.post(
+                "/api/v1/documents",
+                headers=headers,
+                data={"doc_type": "PRESCRIPTION"},
+                files=[("files", ("a.png", PNG, "image/png"))],
+            )
+            detail = await client.get(f"/api/v1/documents/{response.json()['documents'][0]['id']}", headers=headers)
+        text = detail.json()["ocr_result"]["full_text"]
+        assert "1234567" not in text and "900101-1******" in text
+        assert "010-****-5678" in text
+        assert "김**" in text and "김지민" not in text
+        ocr = await OcrResult.get(document_id=response.json()["documents"][0]["id"])
+        assert ocr.raw_response is None

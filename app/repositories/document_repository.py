@@ -16,7 +16,6 @@ class DocumentRepository:
         user: User,
         upload_group_id: UUID,
         doc_type: DocType,
-        file_path: str,
         mime_type: str,
         file_size: int,
     ) -> Document:
@@ -24,7 +23,6 @@ class DocumentRepository:
             user=user,
             upload_group_id=upload_group_id,
             doc_type=doc_type,
-            file_path=file_path,
             mime_type=mime_type,
             file_size=file_size,
         )

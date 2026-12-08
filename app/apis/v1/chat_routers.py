@@ -7,7 +7,7 @@ from app.dependencies.security import get_request_user
 from app.models.chat import ChatInputType, ChatMessage, ChatPresetQuestion, ChatSession
 from app.models.guides import FeedbackReason, RatingType
 from app.models.users import User
-from app.services.chatbot import DISCLAIMER, DRIVING_SAFETY_NOTICE, ChatService
+from app.services.chat_service import DISCLAIMER, DRIVING_SAFETY_NOTICE, ChatService
 
 chat_router = APIRouter(prefix="/chat", tags=["chat"])
 
