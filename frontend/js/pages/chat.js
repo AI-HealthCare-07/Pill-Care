@@ -1,5 +1,5 @@
 import { ApiError, NotReadyError, getGuide, getPresets, sendMessage, sendMessageFeedback } from "../api.js";
-import { CARD_KINDS, addToCard, state } from "../state.js";
+import { CARD_KINDS, addToCard, cardCount, state } from "../state.js";
 import { DISCLAIMER, errorNotice, h, icon, prepNotice, srcLabel, toast } from "../ui.js";
 
 const REASONS = [["HARD_TO_UNDERSTAND", "이해하기 어려워요"], ["WRONG_INFO", "내용이 달라요"], ["NOT_HELPFUL", "도움이 안 돼요"]];
@@ -83,7 +83,7 @@ export default async function chat({ args }) {
         ...Object.entries(CARD_KINDS).map(([k, l]) => h("button", { class: "chip", type: "button", style: "border:0;cursor:pointer;min-height:32px", onclick: () => {
           paint(addToCard(k, text, "chat") ? `${l}에 담았어요.` : "이미 담겨 있어요.");
         } }, `+ ${l}`)),
-        h("a", { class: "small", href: "#/questions" }, `질문지 보기 (${Object.keys(CARD_KINDS).reduce((n, k) => n + state.card[k].length, 0)})`)),
+        h("a", { class: "small", href: "#/questions" }, `질문지 보기 (${cardCount()})`)),
       msg ? h("div", { class: "small", role: "status", style: "margin-top:4px;color:var(--brand)" }, msg) : null);
     paint("");
     return text ? box : null;

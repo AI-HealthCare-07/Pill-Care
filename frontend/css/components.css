@@ -207,3 +207,18 @@ mark { background: color-mix(in srgb, var(--dw2) 28%, transparent); color: inher
   .qcard { break-inside: avoid; box-shadow: none; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
 .qedit .row .btn { flex: none; white-space: nowrap; padding: 0 16px; }
+
+/* ===== 모바일 플로팅 질문지 버튼 ===== */
+.qfab {
+  position: fixed; right: 16px; z-index: 20;
+  bottom: calc(var(--tab-h) + 16px + env(safe-area-inset-bottom, 0px));
+  width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--brand); color: var(--brand-ink); box-shadow: 0 4px 16px rgba(15, 42, 44, .28); text-decoration: none;
+}
+.qfab .ic { width: 26px; height: 26px; }
+.qfab[hidden] { display: none; }
+.qfab-n { position: absolute; top: -4px; right: -4px; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: var(--dw1); color: #fff; font-size: .75rem; font-weight: 800; display: grid; place-items: center; border: 2px solid var(--bg); }
+.qfab-n[hidden] { display: none; }
+@media (min-width: 900px) { .qfab { display: none; } }
+body.bare .qfab { display: none; }
+@media print { .qfab { display: none !important; } }

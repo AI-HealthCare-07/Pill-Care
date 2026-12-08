@@ -1,5 +1,6 @@
 import "./demo.js"; // [임시] 데모. 지우려면 이 줄과 js/demo.js 파일을 삭제하세요.
 import { auth, demoHook } from "./api.js";
+import { cardCount } from "./state.js";
 import { h, icon } from "./ui.js";
 
 import home from "./pages/home.js";
@@ -26,9 +27,10 @@ const NAV = [
   { href: "#/meds", key: "meds", label: "내 약", icon: "pill" },
   { href: "#/search", key: "search", label: "검색", icon: "search" },
   { href: "#/chat", key: "chat", label: "상담", icon: "chat" },
+  { href: "#/questions", key: "questions", label: "질문지", icon: "doc", sideOnly: true }, // 웹(사이드바)에만. 모바일은 플로팅 버튼
   { href: "#/me", key: "me", label: "내 정보", icon: "user" },
 ];
-const SECTION = { scan: "", guide: "meds", drug: "meds", consult: "chat", questions: "chat", login: "me", signup: "me" }; // 하위 화면이 속한 메뉴
+const SECTION = { scan: "", guide: "meds", drug: "meds", consult: "chat", login: "me", signup: "me" }; // 하위 화면이 속한 메뉴
 
 const view = document.getElementById("view");
 
@@ -53,9 +55,22 @@ function renderNav() {
     h("p", { class: "foot" }, "운전 중에는 사용하지 마세요. 안전한 곳에 정차한 뒤 확인해 주세요."),
   );
   document.getElementById("tabs").replaceChildren(
-    ...NAV.map((n) => h("a", { class: "tab", href: n.href, "aria-current": n.key === active ? "page" : null }, icon(n.icon), n.label)),
+    ...NAV.filter((n) => !n.sideOnly).map((n) => h("a", { class: "tab", href: n.href, "aria-current": n.key === active ? "page" : null }, icon(n.icon), n.label)),
   );
 }
+
+// 모바일 플로팅 질문지 버튼(오른쪽 아래). CSS에서 900px 이상·질문지 화면·시작 화면에서는 숨깁니다.
+const fab = h("a", { class: "qfab", href: "#/questions", "aria-label": "진료 질문지 열기" }, icon("doc"), h("span", { class: "qfab-n", "aria-hidden": "true" }));
+document.body.append(fab);
+function paintFab() {
+  const n = cardCount();
+  const badge = fab.querySelector(".qfab-n");
+  badge.textContent = n > 99 ? "99+" : String(n);
+  badge.hidden = n === 0;
+  fab.setAttribute("aria-label", n ? `진료 질문지 열기, 담긴 항목 ${n}개` : "진료 질문지 열기");
+  fab.hidden = parse().name === "questions";
+}
+window.addEventListener("card-change", paintFab);
 
 let renderId = 0;
 async function render() {
@@ -65,6 +80,7 @@ async function render() {
   // 시작 전(시작·로그인·가입 화면)에는 메뉴를 숨겨 깔끔하게 보여줍니다
   document.body.classList.toggle("bare", !auth.entered && ["", "login", "signup"].includes(name));
   renderNav();
+  paintFab();
   const banner = demoHook.enabled() && demoHook.banner ? demoHook.banner(render) : null;
   let node;
   try {

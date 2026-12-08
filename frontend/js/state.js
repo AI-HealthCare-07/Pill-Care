@@ -5,7 +5,7 @@ export const state = {
   guide: null,      // POST /guides/generate 응답
   chatSessionId: null,
   chatGuideId: null, // chatSessionId가 속한 가이드. 가이드가 바뀌면 새 대화로 시작합니다.
-  card: { name: "", role: "doctor", meds: [], allergies: [], symptoms: [], questions: [], prefilled: false }, // 진료 질문지 카드
+  card: { name: "", meds: [], allergies: [], symptoms: [], questions: [], prefilled: false }, // 진료 질문지 카드
 };
 
 // 진료 질문지(#/questions)에 항목 추가. 챗봇·가이드·내 정보·직접 입력 어디서든 같은 함수를 씁니다.
@@ -17,8 +17,13 @@ export function addToCard(kind, text, from = "user") {
   if (!t || !list) return false;
   if (list.some((x) => x.text === t)) return false; // 중복 방지
   list.push({ text: t, from });
+  cardChanged();
   return true;
 }
+
+// 질문지 항목 수가 바뀌면 알립니다. (모바일 플로팅 버튼의 개수 표시를 갱신)
+export const cardCount = () => Object.keys(CARD_KINDS).reduce((n, k) => n + state.card[k].length, 0);
+export const cardChanged = () => window.dispatchEvent(new Event("card-change"));
 
 export const DOC_TYPES = [
   ["PRESCRIPTION", "처방전"],
