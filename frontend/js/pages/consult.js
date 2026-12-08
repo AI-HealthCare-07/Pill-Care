@@ -21,7 +21,7 @@ export default async function consult({ args }) {
       h("h2", null, "먼저 처방전을 제출해 주세요"), h("p", { class: "muted" }, "질문지는 확인한 약 정보를 바탕으로 만들어요."), h("a", { class: "btn", href: "#/" }, "처방전 올리러 가기")));
   }
 
-  // 질문지는 생활정보(직업·근무시간 등)가 필요합니다
+  // 질문지는 생활정보(직업·운전 습관 등)가 필요합니다
   let profile = null, profileNote = null;
   try { profile = await getProfile(); }
   catch (e) {
@@ -33,7 +33,7 @@ export default async function consult({ args }) {
   if (!profileId) {
     return h("div", { class: "stack" }, head, profileNote,
       h("div", { class: "card stack" }, h("h2", null, "생활정보를 먼저 입력해 주세요"),
-        h("p", { class: "muted" }, "직업, 근무시간, 불편한 증상을 입력하면 상황에 맞는 질문을 만들 수 있어요. 입력하지 않은 내용은 질문에 넣지 않아요."),
+        h("p", { class: "muted" }, "직업, 운전 습관, 불편한 증상을 입력하면 상황에 맞는 질문을 만들 수 있어요. 입력하지 않은 내용은 질문에 넣지 않아요."),
         h("a", { class: "btn", href: "#/me" }, "생활정보 입력하러 가기")));
   }
 
