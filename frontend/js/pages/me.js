@@ -1,11 +1,11 @@
 import { ApiError, NotReadyError, auth, getProfile, putProfile } from "../api.js";
-import { errorNotice, field, h, icon, prepNotice, selectField, toast } from "../ui.js";
+import { errorNotice, field, h, prepNotice, selectField, toast } from "../ui.js";
 
 const DRIVING_FREQ = [["RARELY", "거의 안 해요"], ["SOMETIMES", "가끔"], ["WEEKLY_3_PLUS", "주 3회 이상"], ["DAILY", "매일"]];
 const ALCOHOL_FREQ = [["NONE", "마시지 않아요"], ["MONTHLY_1_2", "월 1~2회"], ["WEEKLY_1_2", "주 1~2회"], ["WEEKLY_3_PLUS", "주 3회 이상"]];
 const toList = (s) => String(s || "").split(/[,\n]/).map((t) => t.trim()).filter(Boolean);
 
-// 내 정보: 계정 상태 + 생활정보(직업·근무시간 등) 등록·수정. 로그인/비로그인 모두 사용 가능.
+// 내 정보: 계정 상태 + 생활정보(직업·운전 습관 등) 등록·수정. 로그인/비로그인 모두 사용 가능.
 export default async function me() {
   const head = h("header", { class: "page-head" }, h("div", null, h("h1", null, "내 정보")));
 
@@ -33,10 +33,8 @@ export default async function me() {
     h("p", { class: "muted small" }, "상담 질문지를 만들 때만 사용해요. 입력은 모두 선택이고, 입력하지 않은 내용은 사용하지 않아요."),
     h("div", { class: "form-grid two" },
       field({ id: "occupation", label: "직업·운전 형태", value: p.occupation || "", placeholder: "예: 야간 택시 운전기사" }),
-      field({ id: "daily_driving_hours", label: "하루 운전 시간", type: "number", min: "0", max: "24", step: "0.5", value: p.daily_driving_hours ?? "", hint: "시간 단위" }),
-      field({ id: "work_start_time", label: "근무 시작", type: "time", value: p.work_start_time || "" }),
-      field({ id: "work_end_time", label: "근무 종료", type: "time", value: p.work_end_time || "" }),
       selectField({ id: "driving_frequency", label: "운전 빈도", options: DRIVING_FREQ, value: p.driving_frequency, placeholder: "선택 안 함" }),
+      field({ id: "daily_driving_hours", label: "평균 운전 시간", type: "number", min: "0", max: "24", step: "0.5", value: p.daily_driving_hours ?? "", hint: "하루 평균, 시간 단위" }),
       selectField({ id: "alcohol_frequency", label: "음주 빈도", options: ALCOHOL_FREQ, value: p.alcohol_frequency, placeholder: "선택 안 함" })),
     field({ id: "discomfort_symptoms", label: "불편한 증상", tag: "textarea", value: (p.discomfort_symptoms || []).join("\n"), hint: "한 줄에 하나씩 적어 주세요. 예: 감기약 먹고 졸음이 와요" }),
     field({ id: "allergies", label: "알러지", tag: "textarea", value: (p.allergies || []).join("\n"), hint: "약·음식 알러지를 한 줄에 하나씩 적어 주세요. 진료 질문지에 자동으로 들어가요. 예: 페니실린" }),
@@ -54,8 +52,7 @@ export default async function me() {
     btn.disabled = true;
     try {
       await putProfile({
-        occupation: s("occupation") || undefined, work_start_time: s("work_start_time") || undefined, work_end_time: s("work_end_time") || undefined,
-        daily_driving_hours: hours === "" ? undefined : Number(hours), driving_frequency: s("driving_frequency") || undefined, alcohol_frequency: s("alcohol_frequency") || undefined,
+        occupation: s("occupation") || undefined, daily_driving_hours: hours === "" ? undefined : Number(hours), driving_frequency: s("driving_frequency") || undefined, alcohol_frequency: s("alcohol_frequency") || undefined,
         discomfort_symptoms: toList(s("discomfort_symptoms")), supplements: toList(s("supplements")), allergies: toList(s("allergies")), consent_to_use: true,
       });
       toast("저장했어요");
