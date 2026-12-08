@@ -115,13 +115,6 @@ class TestSpecFlow(TestCase):
             assert r.json()["segments"] == ["하루 2번 드세요.", "자몽은 피하세요."]
 
     async def test_admin(self):
-        csv_text = (
-            "itemSeq,itemName,entpName,efcyQesitm,useMethodQesitm,atpnWarnQesitm,atpnQesitm,intrcQesitm,seQesitm,"
-            "depositMethodQesitm,updateDe,itemImage\n"
-            "TEST001,테스트정,테스트제약,두통에 사용합니다.,성인 1회 1정 1일 3회 복용합니다.,,"
-            "졸음이 올 수 있으니 운전을 하지 마십시오.,,졸음,실온 보관,20261001,\n"
-            ",이름만,,,,,,,,,,\n"
-        )
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             login = await signup_and_login(client, "admin@example.com")
             headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
@@ -130,11 +123,5 @@ class TestSpecFlow(TestCase):
             await User.filter(email="admin@example.com").update(role=UserRole.ADMIN)
             health = await client.get("/api/v1/admin/health", headers=headers)
             assert health.status_code == 200 and "stages_p95_ms" in health.json()
-            sync = await client.post(
-                "/api/v1/admin/drugs/sync", headers=headers, files={"file": ("e.csv", csv_text.encode(), "text/csv")}
-            )
-            assert sync.json()["status"] == "PARTIAL"
-            assert sync.json()["rows_upserted"] == 1 and sync.json()["rows_failed"] == 1
-            detail = (await client.get("/api/v1/drugs/TEST001", headers=headers)).json()
-            assert detail["driving"]["caution_code"] == "DW-01"
-            assert detail["source_metadata"]["source_updated_at"] == "2026-10-01"
+            logs = await client.get("/api/v1/admin/drugs/sync-logs", headers=headers)
+            assert logs.status_code == 200

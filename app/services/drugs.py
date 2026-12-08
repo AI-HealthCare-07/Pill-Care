@@ -7,12 +7,13 @@ from app.models.drugs import Drug, DrugAlias, DrugDosage
 from app.services.driving_warning import drug_driving_summary, source_citation
 from app.services.drug_text import (
     SECTION_CAUTION,
+    SECTION_DOSAGE,
+    SECTION_EFFICACY,
     SECTION_INTERACTION,
     SECTION_SIDE_EFFECT,
-    SECTION_STORAGE,
     SECTION_WARNING,
+    load_sections,
     normalize_name,
-    split_sections,
 )
 
 
@@ -20,27 +21,31 @@ def drug_brief(drug: Drug) -> dict[str, Any]:
     return {
         "drug_id": drug.id,
         "item_seq": drug.item_seq,
-        "item_name": drug.product_name,
-        "entp_name": drug.company,
+        "item_name": drug.item_name,
+        "entp_name": drug.entp_name,
         "main_ingredient": drug.ingredient_name,
         "class_name": drug.class_name,
         "dosage_form": drug.dosage_form,
         "is_prescription": drug.is_prescription,
         "driving_check_status": drug.driving_check_status,
+        "dw_code_strict": drug.dw_code_strict,
+        "dw_code_broad": drug.dw_code_broad,
     }
 
 
 class DrugService:
     async def search(self, keyword: str, page: int, size: int) -> tuple[int, list[Drug]]:
         normalized = normalize_name(keyword)
+        compact = "".join(keyword.split()).lower()  # drugs.item_name_normalized 기준 (공백 제거·소문자)
         alias_ids = await DrugAlias.filter(alias_normalized__contains=normalized).values_list("drug_id", flat=True)
         query = Drug.filter(
-            Q(product_name__icontains=keyword.strip())
+            Q(item_name__icontains=keyword.strip())
+            | Q(item_name_normalized__contains=compact)
             | Q(ingredient_name__icontains=keyword.strip())
             | Q(id__in=list(alias_ids))
         )
         total = await query.count()
-        drugs = await query.order_by("product_name").offset((page - 1) * size).limit(size)
+        drugs = await query.order_by("item_name").offset((page - 1) * size).limit(size)
         return total, drugs
 
     async def get_by_item_seq(self, item_seq: str) -> Drug:
@@ -57,22 +62,23 @@ class DrugService:
         return drug
 
     async def detail(self, drug: Drug) -> dict[str, Any]:
-        sections = split_sections(drug.precautions)
-        dosages = await DrugDosage.filter(drug=drug).order_by("id")
+        sections = await load_sections(drug.id)
+        dosages = await DrugDosage.filter(drug=drug).order_by("seq", "id")
         return {
             **drug_brief(drug),
-            "efficacy": drug.efficacy,
+            "efficacy": sections.get(SECTION_EFFICACY),
             "easy_summary": drug.easy_summary,
-            "official_dosage_raw": drug.dosage,
+            "symptom_tags": drug.symptom_tags,
+            "official_dosage_raw": sections.get(SECTION_DOSAGE),
             "official_warning_raw": sections.get(SECTION_WARNING),
             "official_caution_raw": sections.get(SECTION_CAUTION),
             "official_interaction_raw": sections.get(SECTION_INTERACTION),
             "official_side_effects_raw": sections.get(SECTION_SIDE_EFFECT),
-            "storage_raw": sections.get(SECTION_STORAGE),
             "pill_image_url": drug.pill_image_url,
             "structured_dosages": [
                 {
                     "dosage_id": d.id,
+                    "kind": d.kind,
                     "target_text": d.target_text,
                     "dose_min": float(d.dose_min) if d.dose_min is not None else None,
                     "dose_max": float(d.dose_max) if d.dose_max is not None else None,
@@ -80,6 +86,9 @@ class DrugService:
                     "times_min": d.times_min,
                     "times_max": d.times_max,
                     "route": d.route,
+                    "timing": d.timing,
+                    "dose_raw": d.dose_raw,
+                    "guide_text": d.guide_text,
                     "extracted_by": d.extracted_by,
                     "verified": d.verified,
                 }
@@ -103,4 +112,4 @@ class DrugService:
             conditions |= Q(class_name=drug.class_name)
         if not conditions.children and not conditions.filters:
             return []
-        return await Drug.filter(conditions).exclude(id=drug.id).order_by("product_name").limit(limit)
+        return await Drug.filter(conditions).exclude(id=drug.id).order_by("item_name").limit(limit)

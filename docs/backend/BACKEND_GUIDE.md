@@ -9,13 +9,15 @@
 docker compose up -d postgres          # DB 실행
 uv sync --group app                    # Python 3.13 (.python-version)
 uv run aerich upgrade                  # 테이블 생성 (마이그레이션 전체 적용)
-uv run python -m app.scripts.seed      # 샘플 의약품 5종·건강정보·추천 질문 적재
+uv run --with openpyxl python scripts/load_e_yak.py --file <e약은요 엑셀>  # 실제 의약품 (의약품 DB 파트)
+uv run python -m app.scripts.seed      # 엑셀이 없을 때: 샘플 의약품 5종 + 건강정보(생활 가이드 근거)
 uv run uvicorn app.main:app --reload   # http://localhost:8000/api/docs 에서 전체 API 확인·호출
 uv run pytest app                      # 테스트
 ```
 
 - 로그인 없이 확인: `POST /api/v1/auth/demo` → `access_token`을 Swagger 우측 상단 Authorize에 입력
-- 실제 의약품 데이터: e약은요 엑셀을 'CSV UTF-8'로 저장 후 `uv run python -m app.scripts.load_edrug_csv 파일.csv`
+- `uv sync`는 `--all-groups`를 붙여 실행 (안 붙이면 앱 패키지가 지워짐)
+- 건강정보(health_contents)는 seed로만 들어가므로 엑셀로 적재한 경우에도 seed를 한 번 실행하면 생활 가이드 근거가 채워짐
 - 관리자 지정: `uv run python -m app.scripts.create_admin 이메일` (회원가입 후)
 
 ## 시연 흐름 (처방전 사진 1장으로 전체 확인)
@@ -30,7 +32,7 @@ uv run pytest app                      # 테스트
 6. `POST /analysis/driving-cautions` → DW-01~04
 7. `PUT /users/me/profile` → `POST /guides` (202) → `GET /guides/{id}`
 8. `POST /consultations` → `GET /consultations/{id}/export` (인쇄용 HTML)
-9. `POST /chat/sessions` → `POST /chat/sessions/{id}/messages` · `/voice-commands` · `POST /tts/synthesize`
+9. `POST /chatbot/messages` (챗봇 파트) · `POST /chatbot/voice-commands` · `POST /tts/synthesize`
 
 ## API 목록 (모두 /api/v1, 데모 포함 로그인 필요)
 
@@ -44,9 +46,10 @@ uv run pytest app                      # 테스트
 | 운전 분석 | `POST /analysis/driving-cautions` |
 | 가이드 | `POST /guides` `GET /guides` `GET /guides/{id}` `POST /guides/{id}/feedback` |
 | 상담 질문지 | `POST /consultations` `GET /consultations/{id}` `GET /consultations/{id}/export` |
-| 챗봇 | `GET /chat/presets` `POST·GET /chat/sessions` `GET·POST /chat/sessions/{id}/messages` `POST /chat/sessions/{id}/voice-commands` `POST /chat/messages/{id}/feedback` |
+| 챗봇 (챗봇 파트) | `GET /chatbot/presets` `GET /chatbot/drugs` `POST /chatbot/messages` `GET /chatbot/sessions/{id}/messages` `POST /chatbot/messages/{id}/feedback` |
+| 음성 명령 (백엔드) | `POST /chatbot/voice-commands` ('3번' → 챗봇 추천 질문, voice_command_logs 기록) |
 | 음성 | `POST /tts/synthesize` (문장 분할, 재생은 브라우저 speechSynthesis) |
-| 관리자 | `GET /admin/health` `POST /admin/drugs/sync` `GET /admin/drugs/sync-logs` |
+| 관리자 | `GET /admin/health` `GET /admin/drugs/sync-logs` |
 
 ### 첫 주 명세서와 달라진 점
 
@@ -64,8 +67,8 @@ uv run pytest app                      # 테스트
 | OCR | `app/services/ocr_client.py` | `get_ocr_client()` → `recognize(content, mime_type)` | 고정 예시 텍스트 (StubOcrClient) |
 | OCR·LLM | `app/services/prescription_parser.py` | `get_prescription_parser()` → `parse(full_text)` | 규칙 기반 파싱 |
 | LLM | `app/services/guides.py` | `get_guide_generator()` → `generate(contexts, profile)` | 템플릿 가이드 |
-| 챗봇 | `app/services/chatbot.py` | `get_chat_responder()` → `respond(question, contexts)` | 공식 문장 검색 + 규칙 답변 |
-| 의약품DB | `app/services/drug_import.py` | `upsert_drug(DrugRecord)` / CSV 적재 | 샘플 5종 + e약은요 CSV |
+| 챗봇 | `app/services/chatbot/` (챗봇 파트) | `ChatbotService` | 챗봇 파트 구현 사용 (LLM 키 없으면 규칙 모드) |
+| 의약품DB | `app/models/drugs.py`, `scripts/load_e_yak.py` (DB 파트) | e약은요 엑셀 적재 | 운전주의 분류는 `dw_code_broad` 사용 (`driving_warning.DRIVING_CODE_BASIS`) |
 
 ## 안전 규칙 반영
 
@@ -83,3 +86,11 @@ uv run pytest app                      # 테스트
 - OCR·가이드·챗봇은 규칙 기반 (LLM·CLOVA 미연동), 처리는 FastAPI 백그라운드 작업이라 서버 재시작 시 진행 중 작업 유실
 - 상담 질문지 내보내기는 인쇄용 HTML (서버 PDF·PNG 변환 미구현, 의존성 추가 필요)
 - 평가용 eval_* 테이블은 미구현
+
+## 팀 브랜치 병합 메모 (develop: #11 의약품 → #10 챗봇 → #13 의약품 정렬 위에 백엔드)
+
+- 다른 파트 코드는 수정하지 않음: `app/models/drugs.py`, `app/services/chatbot/`, `app/apis/v1/chatbot_routers.py`, `scripts/load_e_yak.py`, 챗봇 테스트 등
+- `app/models/chat.py`, `app/models/guides.py`: 백엔드 파일 기준 + `[챗봇]` 칸(state, extracted, text, excerpt, DRUG_TEXT) 반영, `[백엔드 머지 때]` 칸(document, guide, health_content) 복원
+- 백엔드 쪽 변경: 의약품 이름 `item_name`·`entp_name`, 원문은 `drug_texts`에서 읽음, 운전 근거 문장은 `drug_driving_warnings`가 비어 있으면 원문에서 찾아 채움(drugs 값은 수정 안 함), `HealthContent`는 `guides.py`로 이동
+- 제거: 백엔드 `/chat` 라우터·규칙 챗봇(챗봇 파트 `/chatbot` 사용), e약은요 CSV 적재(DB 파트 스크립트로 통일)
+- 마이그레이션: develop 0~3번 유지, 백엔드 테이블은 `4_backend` 하나로 생성

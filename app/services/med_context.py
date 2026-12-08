@@ -7,8 +7,8 @@ from typing import Any
 from app.models.drugs import Drug, DrugDosage, DrugDrivingWarning
 from app.models.medications import Medication
 from app.models.users import UserLifeProfile
-from app.services.driving_warning import DW_CODE, DW_LABEL, overall_code, source_citation
-from app.services.drug_text import split_sections
+from app.services.driving_warning import DW_LABEL, drug_code, ensure_warnings, source_citation
+from app.services.drug_text import SECTION_DOSAGE, SECTION_EFFICACY, load_sections
 
 _UNIT_WORD = {"정": "정", "캡슐": "캡슐", "포": "포", "ml": "mL", "mL": "mL", "g": "g"}
 
@@ -46,11 +46,19 @@ class DrugContext:
 
     @property
     def name(self) -> str:
-        return self.drug.product_name if self.drug else self.medication.raw_name
+        return self.drug.item_name if self.drug else self.medication.raw_name
 
     @property
     def driving_code(self) -> str:
-        return overall_code([DW_CODE[w.warning_type] for w in self.warnings])
+        return drug_code(self.drug, self.warnings) if self.drug else "DW-04"
+
+    @property
+    def efficacy(self) -> str | None:
+        return self.sections.get(SECTION_EFFICACY)
+
+    @property
+    def official_dosage(self) -> str | None:
+        return self.sections.get(SECTION_DOSAGE)
 
     def driving(self) -> dict[str, Any]:
         code = self.driving_code
@@ -90,9 +98,9 @@ async def build_contexts(meds: list[Medication]) -> list[DrugContext]:
         drug = med.drug
         ctx = DrugContext(medication=med, drug=drug)
         if drug:
-            ctx.sections = split_sections(drug.precautions)
-            ctx.dosages = await DrugDosage.filter(drug=drug).order_by("id")
-            ctx.warnings = await DrugDrivingWarning.filter(drug=drug).order_by("id")
+            ctx.sections = await load_sections(drug.id)
+            ctx.dosages = await DrugDosage.filter(drug=drug).order_by("seq", "id")
+            ctx.warnings = await ensure_warnings(drug)
         contexts.append(ctx)
     return contexts
 

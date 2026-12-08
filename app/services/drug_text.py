@@ -1,34 +1,39 @@
-"""의약품 원문 텍스트 공통 처리: 섹션 구분, 이름 정규화, 문장 분리."""
+"""의약품 원문 텍스트 공통 처리: 섹션별 원문 읽기, 이름 정규화, 문장 분리."""
 
 import re
 
-SECTION_WARNING = "경고"
-SECTION_CAUTION = "주의사항"
-SECTION_INTERACTION = "상호작용"
-SECTION_SIDE_EFFECT = "부작용"
-SECTION_STORAGE = "보관법"
-SECTIONS = (SECTION_WARNING, SECTION_CAUTION, SECTION_INTERACTION, SECTION_SIDE_EFFECT, SECTION_STORAGE)
+from app.models.drugs import DrugText, TextSection
 
-_SECTION_HEADER = re.compile(r"^\[(" + "|".join(SECTIONS) + r")\]\s*$", re.MULTILINE)
+# 원문은 의약품 DB 파트의 drug_texts 테이블(섹션별 한 행)에 있다. 섹션 값은 TextSection을 그대로 쓴다.
+SECTION_EFFICACY = TextSection.EFFICACY
+SECTION_DOSAGE = TextSection.DOSAGE
+SECTION_WARNING = TextSection.WARNING
+SECTION_CAUTION = TextSection.CAUTION
+SECTION_INTERACTION = TextSection.INTERACTION
+SECTION_SIDE_EFFECT = TextSection.SIDE_EFFECT
+SECTION_LABEL = {
+    TextSection.EFFICACY: "효능",
+    TextSection.DOSAGE: "용법·용량",
+    TextSection.WARNING: "경고",
+    TextSection.CAUTION: "주의사항",
+    TextSection.INTERACTION: "상호작용",
+    TextSection.SIDE_EFFECT: "부작용",
+}
 
 
-def build_precautions(sections: dict[str, str | None]) -> str | None:
-    """섹션별 원문을 drugs.precautions 한 컬럼에 [섹션명] 머리말로 합친다."""
-    parts = [f"[{name}]\n{text.strip()}" for name in SECTIONS if (text := sections.get(name)) and text.strip()]
-    return "\n\n".join(parts) or None
-
-
-def split_sections(precautions: str | None) -> dict[str, str]:
-    if not precautions:
-        return {}
-    matches = list(_SECTION_HEADER.finditer(precautions))
-    if not matches:
-        return {SECTION_CAUTION: precautions.strip()}
+async def load_sections(drug_id: int) -> dict[str, str]:
+    """약 하나의 원문을 {섹션: 원문} 으로 (출처가 여러 개면 먼저 들어온 것)."""
     result: dict[str, str] = {}
-    for i, m in enumerate(matches):
-        end = matches[i + 1].start() if i + 1 < len(matches) else len(precautions)
-        result[m.group(1)] = precautions[m.end() : end].strip()
+    for text in await DrugText.filter(drug_id=drug_id).order_by("id"):
+        result.setdefault(text.section, text.raw_text)
     return result
+
+
+async def load_section_rows(drug_id: int) -> dict[str, DrugText]:
+    rows: dict[str, DrugText] = {}
+    for text in await DrugText.filter(drug_id=drug_id).order_by("id"):
+        rows.setdefault(text.section, text)
+    return rows
 
 
 _UNIT_MAP = [

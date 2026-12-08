@@ -9,7 +9,7 @@ def medication_response(med: Medication) -> MedicationResponse:
     return MedicationResponse(
         id=med.id,
         document_id=med.document_id,  # type: ignore[attr-defined]
-        drug=DrugBrief(drug_id=drug.id, item_seq=drug.item_seq, item_name=drug.product_name, entp_name=drug.company)
+        drug=DrugBrief(drug_id=drug.id, item_seq=drug.item_seq, item_name=drug.item_name, entp_name=drug.entp_name)
         if drug
         else None,
         raw_name=med.raw_name,

@@ -1,11 +1,20 @@
+"""챗봇 테이블 6개. 백엔드(feat/backend) app/models/chat.py 구조를 그대로 따른다.
+
+[챗봇] 표시: 백엔드 원본에 더한 칸
+- chat_sessions.state: 대화 흐름 기억 (고른 약, 증상, 운전 계획 등)
+- chat_messages.extracted: 질문에서 뽑은 약·의도, 요약·요점, 답변 범위 여부
+- message_sources.text, excerpt: 근거 원문(drug_texts) id와 답변에 쓴 문장. 엑셀을 다시 적재해도 그때 근거가 남는다
+[백엔드 머지 때] 칸(document·guide·health_content)은 백엔드 병합 때 되살림
+"""
+
 from enum import StrEnum
 from typing import Any
 
 from tortoise import fields, models
 
 from app.models.documents import Document
-from app.models.drugs import Drug, DrugDosage, DrugDrivingWarning, HealthContent
-from app.models.guides import FeedbackReason, Guide, RatingType, SourceType
+from app.models.drugs import Drug, DrugDosage, DrugDrivingWarning, DrugText
+from app.models.guides import FeedbackReason, Guide, HealthContent, RatingType, SourceType
 from app.models.users import User
 
 
@@ -54,6 +63,7 @@ class ChatSession(models.Model):
     )
     title = fields.CharField(max_length=100, null=True)
     summary = fields.TextField(null=True)
+    state: fields.JSONField[dict[str, Any]] = fields.JSONField(default=dict)  # [챗봇]
     created_at = fields.DatetimeField(auto_now_add=True)
     updated_at = fields.DatetimeField(auto_now=True)
 
@@ -74,6 +84,7 @@ class ChatMessage(models.Model):
     content = fields.TextField()
     sources: fields.JSONField[list[dict[str, Any]]] = fields.JSONField(null=True)
     safety_flag = fields.CharEnumField(enum_type=SafetyFlag, max_length=20, null=True)
+    extracted: fields.JSONField[dict[str, Any] | None] = fields.JSONField(null=True)  # [챗봇]
     model = fields.CharField(max_length=50, null=True)
     input_tokens = fields.IntField(null=True)
     output_tokens = fields.IntField(null=True)
@@ -122,6 +133,10 @@ class MessageSource(models.Model):
     health_content: fields.ForeignKeyNullableRelation[HealthContent] = fields.ForeignKeyField(
         "models.HealthContent", related_name=False, on_delete=fields.SET_NULL, null=True
     )
+    text: fields.ForeignKeyNullableRelation[DrugText] = fields.ForeignKeyField(  # [챗봇]
+        "models.DrugText", related_name=False, on_delete=fields.SET_NULL, null=True
+    )
+    excerpt = fields.TextField(null=True)  # [챗봇] 답변에 쓴 문장 그대로
 
     class Meta:
         table = "message_sources"

@@ -50,14 +50,14 @@ def _candidate(drug: Drug, score: float) -> dict[str, object]:
     return {
         "drug_id": drug.id,
         "item_seq": drug.item_seq,
-        "item_name": drug.product_name,
-        "entp_name": drug.company,
+        "item_name": drug.item_name,
+        "entp_name": drug.entp_name,
         "similarity_score": round(score, 3),
     }
 
 
 def _ranked(raw_name: str, drugs: list[Drug], min_score: float) -> list[dict[str, object]]:
-    scored = sorted(((similarity(raw_name, d.product_name), d) for d in drugs), key=lambda x: (-x[0], x[1].id))
+    scored = sorted(((similarity(raw_name, d.item_name), d) for d in drugs), key=lambda x: (-x[0], x[1].id))
     return [_candidate(d, s) for s, d in scored if s >= min_score][:MAX_CANDIDATES]
 
 
@@ -67,7 +67,7 @@ async def find_candidates(raw_name: str, limit: int = 200) -> list[Drug]:
         return []
     alias_ids = await DrugAlias.filter(alias_normalized__contains=key[:3]).values_list("drug_id", flat=True)
     query = Drug.filter(
-        Q(product_name__contains=key[:2]) | Q(ingredient_name__contains=key[:3]) | Q(id__in=list(alias_ids))
+        Q(item_name__contains=key[:2]) | Q(ingredient_name__contains=key[:3]) | Q(id__in=list(alias_ids))
     )
     return await query.limit(limit)
 
@@ -90,8 +90,8 @@ async def match_drug_name(raw_name: str) -> MatchResult:
     exact = [
         d
         for d in drugs
-        if normalize_name(d.product_name) == normalized
-        or (d.id in alias_hits and raw_strength == strength_of(d.product_name))
+        if normalize_name(d.item_name) == normalized
+        or (d.id in alias_hits and raw_strength == strength_of(d.item_name))
     ]
     if len(exact) == 1:
         return MatchResult(MatchStatus.AUTO_MATCHED, 1.0, exact[0], [_candidate(exact[0], 1.0)], "정확 일치")
@@ -105,7 +105,7 @@ async def match_drug_name(raw_name: str) -> MatchResult:
         )
 
     # 2단계: 이름은 같고 함량이 다르거나 OCR에 함량이 없음 → 자동 연결 금지
-    same_base = [d for d in drugs if strip_strength(d.product_name) == base]
+    same_base = [d for d in drugs if strip_strength(d.item_name) == base]
     if same_base:
         reason = "함량 불일치" if raw_strength else "함량 미확인"
         return MatchResult(MatchStatus.NEEDS_CONFIRM, None, None, _ranked(raw_name, same_base, 0), reason)
@@ -118,7 +118,7 @@ async def match_drug_name(raw_name: str) -> MatchResult:
             return MatchResult(MatchStatus.NEEDS_CONFIRM, None, None, cands, "성분명만 인식")
 
     # 4단계: 앞글자 일치 (이름 앞부분만 인식)
-    prefix = [d for d in drugs if len(base) >= 2 and strip_strength(d.product_name).startswith(base)]
+    prefix = [d for d in drugs if len(base) >= 2 and strip_strength(d.item_name).startswith(base)]
     if prefix:
         return MatchResult(MatchStatus.NEEDS_CONFIRM, None, None, _ranked(raw_name, prefix, 0), "앞글자 일치")
 

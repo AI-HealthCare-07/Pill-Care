@@ -40,6 +40,12 @@ class Config(BaseSettings):
     CLOVA_OCR_URL: str | None = None
     CLOVA_OCR_SECRET: str | None = None
 
+    # LLM (비우면 규칙 기반 모드)
+    ANTHROPIC_API_KEY: str | None = None
+    LLM_MODEL: str = "claude-opus-5-5"
+    LLM_EFFORT: str = "low"
+    LLM_TIMEOUT_SECONDS: float = 30.0
+
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
     REFRESH_TOKEN_EXPIRE_MINUTES: int = 14 * 24 * 60

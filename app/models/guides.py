@@ -1,9 +1,14 @@
+"""가이드·근거·피드백·상담 질문지 테이블과 공용 enum.
+
+[챗봇] 표시는 챗봇 파트가 백엔드 원본에 더한 값이다.
+"""
+
 from enum import StrEnum
 from typing import Any
 
 from tortoise import fields, models
 
-from app.models.drugs import Drug, DrugDosage, DrugDrivingWarning, HealthContent
+from app.models.drugs import Drug, DrugDosage, DrugDrivingWarning
 from app.models.enums import JobStatus
 from app.models.users import User
 
@@ -13,6 +18,7 @@ class SourceType(StrEnum):
     DOSAGE = "DOSAGE"
     DRIVING_WARNING = "DRIVING_WARNING"
     HEALTH_INFO = "HEALTH_INFO"
+    DRUG_TEXT = "DRUG_TEXT"  # [챗봇] 의약품 원문 문장 (drug_texts)
 
 
 class RatingType(StrEnum):
@@ -24,6 +30,21 @@ class FeedbackReason(StrEnum):
     HARD_TO_UNDERSTAND = "HARD_TO_UNDERSTAND"
     WRONG_INFO = "WRONG_INFO"
     NOT_HELPFUL = "NOT_HELPFUL"
+
+
+class HealthContent(models.Model):
+    """생활 가이드 근거로 쓰는 건강정보 (의약품 DB에 없는 테이블이라 가이드 쪽에 둠)."""
+
+    id = fields.BigIntField(primary_key=True)
+    title = fields.CharField(max_length=200)
+    body = fields.TextField()
+    source_name = fields.CharField(max_length=100)
+    source_url = fields.CharField(max_length=500, null=True)
+    license = fields.CharField(max_length=30, null=True)
+    fetched_at = fields.DatetimeField(null=True)
+
+    class Meta:
+        table = "health_contents"
 
 
 class Guide(models.Model):

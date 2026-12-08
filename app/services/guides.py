@@ -15,9 +15,8 @@ from fastapi import HTTPException, status
 from tortoise.transactions import in_transaction
 
 from app.core import default_logger
-from app.models.drugs import HealthContent
 from app.models.enums import JobStatus
-from app.models.guides import FeedbackReason, Guide, GuideFeedback, GuideSource, RatingType, SourceType
+from app.models.guides import FeedbackReason, Guide, GuideFeedback, GuideSource, HealthContent, RatingType, SourceType
 from app.models.medications import Medication
 from app.models.users import AlcoholFrequency, DrivingFrequency, User, UserLifeProfile
 from app.services.driving_warning import DW_LABEL, SAFETY_NOTICE, overall_code
@@ -105,7 +104,7 @@ class TemplateGuideGenerator:
                     "medication_id": med.id,
                     "item_seq": ctx.drug.item_seq if ctx.drug else None,
                     "item_name": ctx.name,
-                    "easy_summary": (ctx.drug.easy_summary or ctx.drug.efficacy) if ctx.drug else None,
+                    "easy_summary": (ctx.drug.easy_summary or ctx.efficacy) if ctx.drug else None,
                     # SAF-005/NFR-011: 수치·단위·횟수는 처방 원문 값을 그대로 사용
                     "dosage_card": {
                         "dose_per_intake": dose_text(med),
@@ -114,7 +113,7 @@ class TemplateGuideGenerator:
                         "duration_days": med.total_days,
                         "conditional_note": med.condition_text,
                         "prescribed_dosage_raw": med.prescription_text,
-                        "official_dosage_raw": ctx.drug.dosage if ctx.drug else None,
+                        "official_dosage_raw": ctx.official_dosage,
                         "dosage_basis": "PERSONAL_PRESCRIPTION" if med.dose_per_time else "OFFICIAL_LABEL",
                     },
                     "driving": ctx.driving(),

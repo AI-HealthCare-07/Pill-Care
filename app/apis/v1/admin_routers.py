@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, File, UploadFile, status
+from fastapi import APIRouter, Depends
 
 from app.core import config
 from app.dependencies.security import get_admin_user
@@ -10,7 +10,6 @@ from app.models.documents import OcrResult
 from app.models.guides import Guide
 from app.models.logs import DataSyncLog, ExternalApiLog
 from app.models.users import User
-from app.services.drug_import import import_edrug_csv
 
 admin_router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -58,24 +57,9 @@ async def health(_: Annotated[User, Depends(get_admin_user)]) -> dict[str, Any]:
     }
 
 
-@admin_router.post("/drugs/sync", status_code=status.HTTP_201_CREATED)
-async def sync_drugs(
-    _: Annotated[User, Depends(get_admin_user)],
-    file: Annotated[UploadFile, File(description="e약은요 CSV (UTF-8)")],
-) -> dict[str, Any]:
-    """e약은요 CSV로 의약품 데이터 갱신 (upsert + 운전 주의 재분석). 결과는 data_sync_logs에 기록."""
-    log = await import_edrug_csv(await file.read(), source_name=file.filename or "upload.csv")
-    return {
-        "sync_log_id": log.id,
-        "status": log.status,
-        "rows_upserted": log.rows_upserted,
-        "rows_failed": log.rows_failed,
-        "error_message": log.error_message,
-    }
-
-
 @admin_router.get("/drugs/sync-logs")
 async def sync_logs(_: Annotated[User, Depends(get_admin_user)]) -> list[dict[str, Any]]:
+    """의약품 데이터 적재 이력 (적재는 의약품 DB 파트의 scripts/load_e_yak.py로 실행)."""
     logs = await DataSyncLog.all().order_by("-id").limit(20)
     return [
         {

@@ -97,7 +97,7 @@ class MedicationService:
     async def create_manual(self, user: User, data: dict[str, Any]) -> Medication:
         drug_id = data.pop("drug_id", None)
         drug = await self._get_drug(drug_id) if drug_id else None
-        raw_name = data.pop("raw_name", None) or (drug.product_name if drug else None)
+        raw_name = data.pop("raw_name", None) or (drug.item_name if drug else None)
         if not raw_name:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="drug_id 또는 raw_name이 필요합니다.")
         start = data.pop("start_date", None) or today()
@@ -176,7 +176,7 @@ class MedicationService:
         if med.drug_id and med.input_method == InputMethod.OCR:  # type: ignore[attr-defined]
             normalized = normalize_name(med.raw_name)
             drug = await Drug.get(id=med.drug_id)  # type: ignore[attr-defined]
-            if normalized != normalize_name(drug.product_name):
+            if normalized != normalize_name(drug.item_name):
                 await DrugAlias.get_or_create(
                     drug=drug,
                     alias_normalized=normalized[:200],

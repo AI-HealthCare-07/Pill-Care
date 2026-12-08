@@ -2,6 +2,7 @@ from httpx import ASGITransport, AsyncClient
 from tortoise.contrib.test import TestCase
 
 from app.main import app
+from app.models.chat import VoiceCommandLog
 from app.models.medications import MedicationCorrection
 from app.tests.helpers import demo_headers, seed_sample, upload_prescription
 
@@ -64,7 +65,8 @@ class TestCoreFlow(TestCase):
             # 운전 문구 없는 약은 '안전'이 아니라 DW-04 확인 필요 (SAF-003)
             tylenol = (await client.get("/api/v1/drugs/SAMPLE0005", headers=headers)).json()
             assert tylenol["driving"]["caution_code"] == "DW-04"
-            assert tylenol["driving"]["display_label"] == "확인된 운전 관련 문구 없음"
+            assert tylenol["driving"]["display_label"] == "확인 필요"  # 의약품 DB 파트 DRIVING_CODE_INFO
+            assert "의사·약사와 상담" in tylenol["driving"]["summary_plain_korean"]
             amlo = (await client.get("/api/v1/drugs/SAMPLE0001", headers=headers)).json()
             assert amlo["driving"]["caution_code"] == "DW-03"
             missing = await client.get("/api/v1/drugs/NOPE", headers=headers)
@@ -72,82 +74,39 @@ class TestCoreFlow(TestCase):
             similar = (await client.get("/api/v1/drugs/SAMPLE0004/similar", headers=headers)).json()
             assert "notice" in similar
 
-    async def test_manual_medication_and_chat(self):
+    async def test_manual_medication_and_voice_command(self):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             headers = await demo_headers(client)
-            drug = (await client.get("/api/v1/drugs/SAMPLE0001", headers=headers)).json()
+            drug = (await client.get("/api/v1/drugs/SAMPLE0003", headers=headers)).json()
             created = await client.post(
                 "/api/v1/medications",
                 headers=headers,
-                json={
-                    "drug_id": drug["drug_id"],
-                    "dose_per_time": 1,
-                    "dose_unit": "정",
-                    "times_per_day": 1,
-                    "total_days": 30,
-                },
+                json={"drug_id": drug["drug_id"], "dose_per_time": 1, "dose_unit": "캡슐", "times_per_day": 3},
             )
             assert created.status_code == 201
             assert created.json()["input_method"] == "SEARCH"
 
-            presets = (await client.get("/api/v1/chat/presets", headers=headers)).json()
-            assert len(presets) == 6
-            session = (await client.post("/api/v1/chat/sessions", headers=headers, json={})).json()
-            sid = session["chat_session_id"]
-
-            r = (
-                await client.post(
-                    f"/api/v1/chat/sessions/{sid}/messages", headers=headers, json={"content": "자몽 주스 마셔도 돼요?"}
-                )
-            ).json()
-            assert "자몽" in r["answer"]["content"]
-            assert r["answer"]["sources"][0]["item_name"] == "아모디핀정5밀리그램"
-            assert r["disclaimer"]
-
-            r2 = (
-                await client.post(
-                    f"/api/v1/chat/sessions/{sid}/messages",
-                    headers=headers,
-                    json={"preset_question_id": presets[1]["preset_question_id"]},
-                )
-            ).json()
-            assert r2["question"]["input_type"] == "BUTTON"
-            assert "운전" in r2["answer"]["content"] or "어지러" in r2["answer"]["content"]
-
-            refused = (
-                await client.post(
-                    f"/api/v1/chat/sessions/{sid}/messages", headers=headers, json={"content": "이 약 끊어도 돼요?"}
-                )
-            ).json()
-            assert refused["answer"]["safety_flag"] == "REFUSED"
-            urgent = (
-                await client.post(
-                    f"/api/v1/chat/sessions/{sid}/messages", headers=headers, json={"content": "숨을 못 쉬겠어요"}
-                )
-            ).json()
-            assert urgent["answer"]["safety_flag"] == "ESCALATED"
-
-            voice = (
-                await client.post(
-                    f"/api/v1/chat/sessions/{sid}/voice-commands", headers=headers, json={"recognized_text": "4번"}
-                )
-            ).json()
-            assert voice["result"] == "MATCHED"
-            assert "두 번 분량" in voice["answer"]["content"]
-            bad = (
-                await client.post(
-                    f"/api/v1/chat/sessions/{sid}/voice-commands", headers=headers, json={"recognized_text": "9번"}
-                )
-            ).json()
-            assert bad["result"] == "INVALID_NUMBER"
-
-            fb = await client.post(
-                f"/api/v1/chat/messages/{r['answer']['message_id']}/feedback", headers=headers, json={"rating": "UP"}
+            # 음성 번호 명령 → 챗봇 파트 추천 질문(PRESETS)으로 연결해 챗봇 서비스가 답변
+            voice = await client.post(
+                "/api/v1/chatbot/voice-commands",
+                headers=headers,
+                json={"recognized_text": "2번", "item_seqs": ["SAMPLE0003"]},
             )
-            assert fb.status_code == 201
-            history = (await client.get(f"/api/v1/chat/sessions/{sid}/messages", headers=headers)).json()
-            assert len(history["messages"]) == 10
-            assert history["title"] == "자몽 주스 마셔도 돼요?"
+            body = voice.json()
+            assert body["result"] == "MATCHED" and body["preset_id"] == "Q2"
+            assert body["answer"]["chat_session_id"]
+            assert body["driving_safety_notice"]
+            korean = await client.post(
+                "/api/v1/chatbot/voice-commands", headers=headers, json={"recognized_text": "세 번째"}
+            )
+            assert korean.json()["parsed_number"] == 3
+            bad = await client.post("/api/v1/chatbot/voice-commands", headers=headers, json={"recognized_text": "9번"})
+            assert bad.json()["result"] == "INVALID_NUMBER"
+            unknown = await client.post(
+                "/api/v1/chatbot/voice-commands", headers=headers, json={"recognized_text": "음"}
+            )
+            assert unknown.json()["result"] == "NOT_RECOGNIZED"
+        assert await VoiceCommandLog.all().count() == 4
 
     async def test_life_profile_requires_consent(self):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
