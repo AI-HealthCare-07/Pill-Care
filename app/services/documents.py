@@ -1,0 +1,176 @@
+import time
+from uuid import UUID, uuid4
+
+from fastapi import HTTPException, UploadFile, status
+from tortoise.transactions import in_transaction
+
+from app.core import config, default_logger
+from app.core.storage import ALLOWED_MIME_TYPES, detect_file_type
+from app.dtos.documents import DocumentResponse, OcrResultSummary
+from app.models.documents import DocType, Document, OcrResult, QualityStatus
+from app.models.enums import JobStatus
+from app.models.users import User
+from app.repositories.document_repository import DocumentRepository
+from app.services.medications import create_from_parsed
+from app.services.ocr_client import OcrClient
+from app.services.prescription_parser import PrescriptionParser, get_prescription_parser
+from app.services.privacy import mask_pii
+
+# 임시 기준값: OCR 평균 신뢰도가 이보다 낮으면 재촬영 권장. OCR 테스트 후 조정 (논의 안건 보류 항목)
+LOW_QUALITY_CONFIDENCE = 0.7
+_READ_CHUNK = 1024 * 1024
+
+
+class DocumentService:
+    def __init__(self):
+        self.repo = DocumentRepository()
+
+    async def upload(
+        self, user: User, files: list[UploadFile], doc_type: DocType
+    ) -> tuple[UUID, list[Document], dict[int, bytes]]:
+        """검증 후 문서 행만 만들고, 이미지 바이트는 디스크에 쓰지 않고 OCR 단계로 넘긴다 (즉시 파기)."""
+        if not files:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="업로드된 파일이 없습니다.")
+        if len(files) > config.UPLOAD_MAX_FILES:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"한 번에 최대 {config.UPLOAD_MAX_FILES}장까지 업로드할 수 있습니다.",
+            )
+
+        # 전부 검증한 뒤에 기록 (일부만 등록되는 상황 방지)
+        validated = [await self._read_and_validate(f) for f in files]
+        upload_group_id = uuid4()
+        documents: list[Document] = []
+        contents: dict[int, bytes] = {}
+        async with in_transaction():
+            for content, mime, _ext in validated:
+                document = await self.repo.create(
+                    user=user,
+                    upload_group_id=upload_group_id,
+                    doc_type=doc_type,
+                    mime_type=mime,
+                    file_size=len(content),
+                )
+                documents.append(document)
+                contents[document.id] = content
+        return upload_group_id, documents, contents
+
+    async def _read_and_validate(self, file: UploadFile) -> tuple[bytes, str, str]:
+        max_bytes = config.UPLOAD_MAX_FILE_SIZE_MB * 1024 * 1024
+        chunks: list[bytes] = []
+        size = 0
+        while chunk := await file.read(_READ_CHUNK):
+            size += len(chunk)
+            if size > max_bytes:
+                raise HTTPException(
+                    status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                    detail=f"파일당 최대 {config.UPLOAD_MAX_FILE_SIZE_MB}MB까지 업로드할 수 있습니다.",
+                )
+            chunks.append(chunk)
+        content = b"".join(chunks)
+        if not content:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="빈 파일은 업로드할 수 없습니다.")
+
+        detected = detect_file_type(content[:16])
+        if detected is None:
+            raise HTTPException(
+                status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+                detail=f"지원하지 않는 파일 형식입니다. 허용: {', '.join(ALLOWED_MIME_TYPES)}",
+            )
+        mime, ext = detected
+        return content, mime, ext
+
+    async def get_document(self, user: User, document_id: int) -> Document:
+        document = await self.repo.get_for_user(user.id, document_id)
+        if document is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="문서를 찾을 수 없습니다.")
+        return document
+
+    async def list_documents(self, user: User, upload_group_id: UUID | None, limit: int) -> list[Document]:
+        return await self.repo.list_for_user(user.id, upload_group_id, limit)
+
+    async def delete_document(self, user: User, document_id: int) -> None:
+        document = await self.get_document(user, document_id)
+        await self.repo.soft_delete(document)
+
+    async def to_response(self, document: Document) -> DocumentResponse:
+        ocr = await self.repo.latest_ocr_result(document.id)
+        return self._build_response(document, ocr)
+
+    async def to_responses(self, documents: list[Document]) -> list[DocumentResponse]:
+        ocr_map = await self.repo.latest_ocr_results([d.id for d in documents])
+        return [self._build_response(d, ocr_map.get(d.id)) for d in documents]
+
+    @staticmethod
+    def _build_response(document: Document, ocr: OcrResult | None) -> DocumentResponse:
+        response = DocumentResponse.model_validate(document)
+        response.ocr_result = OcrResultSummary.model_validate(ocr) if ocr else None
+        return response
+
+
+async def process_documents(
+    contents: dict[int, bytes], ocr_client: OcrClient, parser: PrescriptionParser | None = None
+) -> None:
+    """업로드 응답 후 백그라운드에서 실행: 문서별 OCR → 처방 항목 정리 → 약 매칭 → 상태 갱신.
+    이미지 바이트는 이 함수가 끝나면 메모리에서 사라진다 (서버 미보관)."""
+    try:
+        for document_id, content in contents.items():
+            await process_document(document_id, content, ocr_client, parser or get_prescription_parser())
+    finally:
+        contents.clear()
+
+
+async def process_document(document_id: int, content: bytes, ocr_client: OcrClient, parser: PrescriptionParser) -> None:
+    repo = DocumentRepository()
+    document = await repo.get(document_id)
+    if document is None or document.status != JobStatus.PENDING:
+        return
+
+    document.status = JobStatus.PROCESSING
+    await document.save(update_fields=["status"])
+
+    started = time.perf_counter()
+    try:
+        output = await ocr_client.recognize(content, document.mime_type)
+        ocr_ms = int((time.perf_counter() - started) * 1000)
+
+        # 개인정보(주민번호·전화번호·환자명) 가린 텍스트만 저장, CLOVA 원본 응답은 저장하지 않음
+        masked_text = mask_pii(output.full_text) or ""
+        ocr_result = await OcrResult.create(
+            document=document,
+            engine=output.engine,
+            raw_response=None,
+            full_text=masked_text,
+            avg_confidence=output.avg_confidence,
+            ocr_ms=ocr_ms,
+        )
+
+        # OCR 텍스트 → 처방 항목 정리 (규칙 기반 / LLM 교체 가능) → 약 매칭 → medications 생성
+        parse_started = time.perf_counter()
+        parsed = await parser.parse(masked_text)
+        ocr_result.parsed_json = parsed.to_json()
+        ocr_result.parse_model = parser.model
+        ocr_result.prompt_version = parser.prompt_version
+        ocr_result.parse_ms = int((time.perf_counter() - parse_started) * 1000)
+        await ocr_result.save()
+
+        async with in_transaction():
+            document.institution_name = parsed.institution_name  # type: ignore[assignment]
+            document.issued_date = parsed.issued_date  # type: ignore[assignment]
+            for item in parsed.items:
+                await create_from_parsed(document.user_id, document, item)  # type: ignore[attr-defined]
+
+        low_quality = output.avg_confidence is not None and output.avg_confidence < LOW_QUALITY_CONFIDENCE
+        document.quality_status = QualityStatus.LOW_QUALITY if low_quality else QualityStatus.OK
+        document.status = JobStatus.DONE
+        await document.save(update_fields=["institution_name", "issued_date", "quality_status", "status"])
+    except Exception as exc:
+        default_logger.exception("OCR 처리 실패 (document_id=%s)", document_id)
+        await OcrResult.create(
+            document=document,
+            engine=ocr_client.engine,
+            error_message=f"{type(exc).__name__}: {exc}",
+            ocr_ms=int((time.perf_counter() - started) * 1000),
+        )
+        document.status = JobStatus.FAILED
+        await document.save(update_fields=["status"])

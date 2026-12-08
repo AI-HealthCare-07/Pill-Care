@@ -7,8 +7,12 @@ from app.core import config
 TORTOISE_APP_MODELS = [
     "aerich.models",
     "app.models.users",
-    "app.models.drugs",
-    "app.models.chat",
+    "app.models.drugs",  # 의약품 (DB 파트)
+    "app.models.chat",  # 채팅 (챗봇 파트 + 백엔드)
+    "app.models.documents",
+    "app.models.medications",
+    "app.models.guides",
+    "app.models.logs",
 ]
 
 TORTOISE_ORM = {

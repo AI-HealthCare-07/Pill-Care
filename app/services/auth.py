@@ -1,74 +1,108 @@
+from dataclasses import dataclass
+from datetime import datetime
+
 from fastapi.exceptions import HTTPException
-from pydantic import EmailStr
 from starlette import status
 from tortoise.transactions import in_transaction
 
-from app.core.jwt.tokens import AccessToken, RefreshToken
-from app.core.utils.common import normalize_phone_number
-from app.core.utils.security import hash_password, verify_password
+from app.core import config
+from app.core.utils.security import hash_password, hash_token, verify_password
 from app.dtos.auth import LoginRequest, SignUpRequest
 from app.models.users import User
+from app.repositories.refresh_token_repository import RefreshTokenRepository
 from app.repositories.user_repository import UserRepository
 from app.services.jwt import JwtService
+
+INVALID_CREDENTIALS = "이메일 또는 비밀번호가 올바르지 않습니다."
+INVALID_REFRESH_TOKEN = "유효하지 않은 refresh token입니다. 다시 로그인해 주세요."
+
+
+@dataclass(frozen=True)
+class TokenPair:
+    access_token: str
+    refresh_token: str
+    refresh_expires_at: datetime
 
 
 class AuthService:
     def __init__(self):
         self.user_repo = UserRepository()
+        self.token_repo = RefreshTokenRepository()
         self.jwt_service = JwtService()
 
     async def signup(self, data: SignUpRequest) -> User:
-        # 이메일 중복 체크
-        await self.check_email_exists(data.email)
+        email = str(data.email).lower()
+        if await self.user_repo.exists_by_email(email):
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="이미 사용 중인 이메일입니다.")
 
-        # 입력받은 휴대폰 번호를 노말라이즈
-        normalized_phone_number = normalize_phone_number(data.phone_number)
-
-        # 휴대폰 번호 중복 체크
-        await self.check_phone_number_exists(normalized_phone_number)
-
-        # 유저 생성
         async with in_transaction():
             user = await self.user_repo.create_user(
-                email=data.email,
-                hashed_password=hash_password(data.password),  # 해시화된 비밀번호를 사용
+                email=email,
+                password_hash=hash_password(data.password),
                 name=data.name,
-                phone_number=normalized_phone_number,
+                birth_year=data.birth_year,
                 gender=data.gender,
-                birthday=data.birth_date,
             )
-
-            return user
-
-    async def authenticate(self, data: LoginRequest) -> User:
-        # 이메일로 사용자 조회
-        email = str(data.email)
-        user = await self.user_repo.get_user_by_email(email)
-        if not user:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST, detail="이메일 또는 비밀번호가 올바르지 않습니다."
-            )
-
-        # 비밀번호 검증
-        if not verify_password(data.password, user.hashed_password):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST, detail="이메일 또는 비밀번호가 올바르지 않습니다."
-            )
-
-        # 활성 사용자 체크
-        if not user.is_active:
-            raise HTTPException(status_code=status.HTTP_423_LOCKED, detail="비활성화된 계정입니다.")
-
+            await self.user_repo.create_consents(user, [(c.consent_type, c.agreed) for c in data.consents])
         return user
 
-    async def login(self, user: User) -> dict[str, AccessToken | RefreshToken]:
-        await self.user_repo.update_last_login(user.id)
-        return self.jwt_service.issue_jwt_pair(user)
+    async def authenticate(self, data: LoginRequest) -> User:
+        user = await self.user_repo.get_user_by_email(str(data.email).lower())
+        # 존재 여부를 노출하지 않도록 모든 실패를 같은 메시지로 응답
+        if (
+            user is None
+            or user.is_deleted
+            or user.password_hash is None
+            or not verify_password(data.password, user.password_hash)
+        ):
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=INVALID_CREDENTIALS)
+        return user
 
-    async def check_email_exists(self, email: str | EmailStr) -> None:
-        if await self.user_repo.exists_by_email(email):
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="이미 사용중인 이메일입니다.")
+    async def create_demo_user(self) -> User:
+        return await self.user_repo.create_demo_user()
 
-    async def check_phone_number_exists(self, phone_number: str) -> None:
-        if await self.user_repo.exists_by_phone_number(phone_number):
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="이미 사용중인 휴대폰 번호입니다.")
+    async def issue_tokens(self, user: User) -> TokenPair:
+        pair = self.jwt_service.issue_jwt_pair(user)
+        refresh = pair["refresh_token"]
+        refresh_str = str(refresh)
+        expires_at = datetime.fromtimestamp(refresh["exp"], tz=config.TIMEZONE)
+        await self.token_repo.create(user=user, token_hash=hash_token(refresh_str), expires_at=expires_at)
+        return TokenPair(
+            access_token=str(pair["access_token"]),
+            refresh_token=refresh_str,
+            refresh_expires_at=expires_at,
+        )
+
+    async def rotate_refresh_token(self, raw_token: str) -> tuple[User, TokenPair]:
+        """refresh token을 검증하고 폐기한 뒤 새 토큰 쌍을 발급한다 (refresh token rotation)."""
+        self.jwt_service.verify_jwt(token=raw_token, token_type="refresh")
+
+        stored = await self.token_repo.get_by_hash(hash_token(raw_token))
+        if stored is None:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=INVALID_REFRESH_TOKEN)
+
+        if stored.revoked_at is not None:
+            # 이미 폐기된 토큰이 다시 쓰였다 = 탈취 가능성 → 해당 사용자의 모든 토큰 폐기
+            await self.token_repo.revoke_all_for_user(stored.user_id)
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=INVALID_REFRESH_TOKEN)
+
+        user = await self.user_repo.get_active_user(stored.user_id)
+        if user is None:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=INVALID_REFRESH_TOKEN)
+
+        async with in_transaction():
+            await self.token_repo.revoke(stored)
+            tokens = await self.issue_tokens(user)
+        return user, tokens
+
+    async def logout(self, raw_token: str | None) -> None:
+        if not raw_token:
+            return
+        stored = await self.token_repo.get_by_hash(hash_token(raw_token))
+        if stored is not None and stored.revoked_at is None:
+            await self.token_repo.revoke(stored)
+
+    async def withdraw(self, user: User) -> None:
+        async with in_transaction():
+            await self.user_repo.soft_delete(user)
+            await self.token_repo.revoke_all_for_user(user.id)

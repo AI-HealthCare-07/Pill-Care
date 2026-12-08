@@ -32,6 +32,14 @@ class Config(BaseSettings):
 
     COOKIE_DOMAIN: str = "localhost"
 
+    # 업로드 제한 (원본 이미지는 저장하지 않고 메모리에서 OCR 후 파기)
+    UPLOAD_MAX_FILES: int = 5
+    UPLOAD_MAX_FILE_SIZE_MB: int = 10
+
+    # CLOVA OCR (값이 없으면 개발용 StubOcrClient 사용)
+    CLOVA_OCR_URL: str | None = None
+    CLOVA_OCR_SECRET: str | None = None
+
     # LLM (비우면 규칙 기반 모드)
     ANTHROPIC_API_KEY: str | None = None
     LLM_MODEL: str = "claude-opus-5-5"

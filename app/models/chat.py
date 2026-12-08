@@ -4,7 +4,7 @@
 - chat_sessions.state: 대화 흐름 기억 (고른 약, 증상, 운전 계획 등)
 - chat_messages.extracted: 질문에서 뽑은 약·의도, 요약·요점, 답변 범위 여부
 - message_sources.text, excerpt: 근거 원문(drug_texts) id와 답변에 쓴 문장. 엑셀을 다시 적재해도 그때 근거가 남는다
-[백엔드 머지 때] 표시: documents·guides·health_contents 모델이 들어오면 되살릴 칸
+[백엔드 머지 때] 칸(document·guide·health_content)은 백엔드 병합 때 되살림
 """
 
 from enum import StrEnum
@@ -12,8 +12,9 @@ from typing import Any
 
 from tortoise import fields, models
 
+from app.models.documents import Document
 from app.models.drugs import Drug, DrugDosage, DrugDrivingWarning, DrugText
-from app.models.guides import FeedbackReason, RatingType, SourceType
+from app.models.guides import FeedbackReason, Guide, HealthContent, RatingType, SourceType
 from app.models.users import User
 
 
@@ -54,7 +55,12 @@ class ChatSession(models.Model):
     user: fields.ForeignKeyRelation[User] = fields.ForeignKeyField(
         "models.User", related_name="chat_sessions", on_delete=fields.CASCADE, db_index=True
     )
-    # [백엔드 머지 때] document(FK documents), guide(FK guides)
+    document: fields.ForeignKeyNullableRelation[Document] = fields.ForeignKeyField(
+        "models.Document", related_name=False, on_delete=fields.SET_NULL, null=True
+    )
+    guide: fields.ForeignKeyNullableRelation[Guide] = fields.ForeignKeyField(
+        "models.Guide", related_name=False, on_delete=fields.SET_NULL, null=True
+    )
     title = fields.CharField(max_length=100, null=True)
     summary = fields.TextField(null=True)
     state: fields.JSONField[dict[str, Any]] = fields.JSONField(default=dict)  # [챗봇]
@@ -90,9 +96,11 @@ class ChatMessage(models.Model):
 
 
 class MessageFeedback(models.Model):
+    """챗봇 답변 피드백. 대화·회원이 지워져도 연결만 끊기고 보관 (논의 안건 3). 답변 모델을 복사해 둔다."""
+
     id = fields.BigIntField(primary_key=True)
-    message: fields.ForeignKeyRelation[ChatMessage] = fields.ForeignKeyField(
-        "models.ChatMessage", related_name="feedbacks", on_delete=fields.CASCADE, db_index=True
+    message: fields.ForeignKeyNullableRelation[ChatMessage] = fields.ForeignKeyField(
+        "models.ChatMessage", related_name="feedbacks", on_delete=fields.SET_NULL, null=True, db_index=True
     )
     user: fields.ForeignKeyNullableRelation[User] = fields.ForeignKeyField(
         "models.User", related_name=False, on_delete=fields.SET_NULL, null=True
@@ -100,6 +108,7 @@ class MessageFeedback(models.Model):
     rating = fields.CharEnumField(enum_type=RatingType, max_length=10)
     reason = fields.CharEnumField(enum_type=FeedbackReason, max_length=30, null=True)
     comment = fields.TextField(null=True)
+    model = fields.CharField(max_length=50, null=True)
     created_at = fields.DatetimeField(auto_now_add=True)
 
     class Meta:
@@ -121,7 +130,9 @@ class MessageSource(models.Model):
     driving_warning: fields.ForeignKeyNullableRelation[DrugDrivingWarning] = fields.ForeignKeyField(
         "models.DrugDrivingWarning", related_name=False, on_delete=fields.SET_NULL, null=True
     )
-    # [백엔드 머지 때] health_content(FK health_contents)
+    health_content: fields.ForeignKeyNullableRelation[HealthContent] = fields.ForeignKeyField(
+        "models.HealthContent", related_name=False, on_delete=fields.SET_NULL, null=True
+    )
     text: fields.ForeignKeyNullableRelation[DrugText] = fields.ForeignKeyField(  # [챗봇]
         "models.DrugText", related_name=False, on_delete=fields.SET_NULL, null=True
     )
