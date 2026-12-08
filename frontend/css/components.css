@@ -222,3 +222,99 @@ mark { background: color-mix(in srgb, var(--dw2) 28%, transparent); color: inher
 @media (min-width: 900px) { .qfab { display: none; } }
 body.bare .qfab { display: none; }
 @media print { .qfab { display: none !important; } }
+
+/* ===== 질문지 가독성 개선 ===== */
+.qviews { width: 100%; }
+.qviews button { flex: 1; min-height: 44px; font-size: 1rem; }
+@media (min-width: 1100px) { .qviews { display: none; } }
+@media (max-width: 1099.98px) {
+  .qgrid[data-view="cards"] .qpane-edit, .qgrid[data-view="edit"] .qpane-cards { display: none; }
+}
+.qpane-edit { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 20px 20px; box-shadow: var(--shadow); }
+.qpane-h { font-size: 1.125rem; padding: 14px 0 4px; }
+@media (max-width: 1099.98px) { .qpane-h { display: none; } }
+.qedit { gap: 0; }
+.qsec { display: flex; flex-direction: column; gap: 10px; padding: 18px 0; border-bottom: 1px solid var(--line); }
+.qsec:last-child { border-bottom: 0; padding-bottom: 0; }
+.qsec-h { display: flex; align-items: center; gap: 8px; font-size: 1.0625rem; font-weight: 800; color: var(--ink); }
+.qsec-h .ic { width: 20px; height: 20px; color: var(--brand); }
+.qsec.allergies .qsec-h .ic { color: var(--dw1); }
+.qadd { display: flex; gap: 8px; }
+.qadd .input { flex: 1; min-width: 0; }
+.qadd .btn { flex: none; }
+.qchip { font-size: 1rem; padding: 6px 8px 6px 14px; min-height: 40px; }
+.qchip em { font-size: .8rem; padding: 2px 8px; font-weight: 700; background: var(--surface); }
+.qchip button { width: 30px; height: 30px; }
+.qchip button .ic { width: 16px; height: 16px; }
+.qrows { display: flex; flex-direction: column; gap: 8px; }
+.qrow { display: flex; align-items: center; gap: 10px; justify-content: space-between; padding: 10px 8px 10px 14px; border-radius: 12px; background: var(--surface-2); font-size: 1rem; line-height: 1.5; }
+.qrow button { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--ink-2); cursor: pointer; }
+.qrow button:hover { background: var(--line); }
+.qrow em { font-style: normal; font-size: .8rem; font-weight: 700; margin-right: 6px; color: var(--ink-2); }
+.qsug { font-size: 1rem; padding: 12px 14px; line-height: 1.5; border-style: solid; }
+.qsug .ic { margin-top: 5px; }
+/* 카드: 글자 키우고 대비 높임 */
+.qcard { min-height: 460px; padding: 26px; gap: 16px; }
+.qcard .no { font-size: .875rem; }
+.qcard .who b { font-size: 1.5rem; }
+.qcard .who span { font-size: .9375rem; }
+.qcard .blk { padding: 14px 16px; background: rgba(255,255,255,.18); }
+.qcard .lb { font-size: .9375rem; opacity: 1; }
+.qcard .lb .ic { width: 18px; height: 18px; }
+.cchip { font-size: 1rem; padding: 6px 14px; }
+.cnone { font-size: 1rem; opacity: .85; }
+.qcard.cover p { font-size: 1.0625rem; font-weight: 600; line-height: 1.55; }
+.qcard .foot { font-size: .875rem; opacity: .9; }
+.qcard .tag { font-size: .875rem; padding: 4px 12px; }
+.qlist { gap: 16px; }
+.qlist li { grid-template-columns: 32px 1fr; font-size: 1.1875rem; line-height: 1.55; font-weight: 600; }
+.qlist .n { width: 32px; height: 32px; font-size: 1rem; }
+.qcard .note { font-size: .9375rem; }
+
+/* 모바일: 카드를 옆으로 넘기지 않고 세로로 쌓습니다 */
+@media (max-width: 899.98px) {
+  .qtrack { flex-direction: column; overflow-x: visible; scroll-snap-type: none; padding: 4px 0 12px; }
+  .qcard { flex: none; width: 100%; min-height: 0; }
+}
+
+/* 웹에서도 "질문지 보기 / 질문지 만들기"를 탭으로 구분 (나란히 배치하지 않음) */
+@media (min-width: 1100px) {
+  .qviews { display: inline-flex; width: 360px; }
+  .qgrid { grid-template-columns: 1fr; }
+  .qgrid[data-view="cards"] .qpane-edit, .qgrid[data-view="edit"] .qpane-cards { display: none; }
+  .qpane-h { display: none; }
+  .qpane-edit { max-width: 640px; }
+}
+@media (min-width: 900px) and (max-width: 1099.98px) { .qviews { width: 360px; } }
+
+/* ===== 지난 질문지 ===== */
+.qviews { max-width: 520px; width: 100%; }
+@media (min-width: 900px) { .qviews { width: 520px; } }
+.qviews button { font-size: .9375rem; padding: 8px 10px; white-space: nowrap; }
+.qgrid[data-view="hist"] .qpane-edit, .qgrid[data-view="hist"] .qpane-cards { display: none; }
+.qgrid:not([data-view="hist"]) .qpane-hist { display: none; }
+.qpane-hist { max-width: 640px; }
+.qpane-h2 { font-size: 1.125rem; }
+.qhists { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.qhist { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; display: flex; flex-direction: column; gap: 6px; box-shadow: var(--shadow); }
+.qhist-top { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 1.0625rem; }
+.qhist-top .muted { font-size: .875rem; }
+.qhist-sum { font-size: .9375rem; color: var(--ink-2); }
+.qhist-peek { font-size: 1rem; font-weight: 500; }
+.qhist .row { margin-top: 6px; }
+
+.qmake { margin-top: 20px; }
+
+.qflow { font-size: .9375rem; color: var(--ink-2); background: var(--surface-2); border-radius: 10px; padding: 8px 12px; margin: 10px 0 0; }
+.qpane-cards > .qflow { margin: 0; }
+
+/* 복용약 후보 */
+.qcands { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px dashed var(--line); border-radius: 12px; background: var(--surface-2); }
+.qcands-h { font-size: .9375rem; font-weight: 700; color: var(--ink-2); }
+.qcand { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 12px 4px 8px; border: 1px solid var(--brand); border-radius: 999px; background: var(--surface); color: var(--brand); font: inherit; font-size: 1rem; font-weight: 700; cursor: pointer; }
+.qcand:hover { background: var(--brand-soft); }
+.qcand .plus { width: 22px; height: 22px; border-radius: 50%; background: var(--brand); color: var(--brand-ink); display: grid; place-items: center; line-height: 1; }
+.qcand em { font-style: normal; font-size: .8rem; font-weight: 700; color: var(--ink-2); background: var(--surface-2); border-radius: 6px; padding: 1px 7px; }
+.qcard.cover { min-height: 0; }
+
+.qcard .qh { font-size: 1.25rem; font-weight: 800; line-height: 1.4; }

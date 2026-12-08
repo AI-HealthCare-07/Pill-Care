@@ -39,6 +39,7 @@ export default async function me() {
       selectField({ id: "driving_frequency", label: "운전 빈도", options: DRIVING_FREQ, value: p.driving_frequency, placeholder: "선택 안 함" }),
       selectField({ id: "alcohol_frequency", label: "음주 빈도", options: ALCOHOL_FREQ, value: p.alcohol_frequency, placeholder: "선택 안 함" })),
     field({ id: "discomfort_symptoms", label: "불편한 증상", tag: "textarea", value: (p.discomfort_symptoms || []).join("\n"), hint: "한 줄에 하나씩 적어 주세요. 예: 감기약 먹고 졸음이 와요" }),
+    field({ id: "allergies", label: "알러지", tag: "textarea", value: (p.allergies || []).join("\n"), hint: "약·음식 알러지를 한 줄에 하나씩 적어 주세요. 진료 질문지에 자동으로 들어가요. 예: 페니실린" }),
     field({ id: "supplements", label: "함께 먹는 약·건강기능식품", tag: "textarea", value: (p.supplements || []).join("\n"), hint: "한 줄에 하나씩 적어 주세요." }),
     h("label", { class: "row", for: "consent", style: "gap:10px;align-items:flex-start" }, consent, h("span", null, "생활정보를 수집하고 상담 질문지 만들기에 활용하는 것에 동의해요 (필수)")),
     msg, btn);
@@ -55,7 +56,7 @@ export default async function me() {
       await putProfile({
         occupation: s("occupation") || undefined, work_start_time: s("work_start_time") || undefined, work_end_time: s("work_end_time") || undefined,
         daily_driving_hours: hours === "" ? undefined : Number(hours), driving_frequency: s("driving_frequency") || undefined, alcohol_frequency: s("alcohol_frequency") || undefined,
-        discomfort_symptoms: toList(s("discomfort_symptoms")), supplements: toList(s("supplements")), consent_to_use: true,
+        discomfort_symptoms: toList(s("discomfort_symptoms")), supplements: toList(s("supplements")), allergies: toList(s("allergies")), consent_to_use: true,
       });
       toast("저장했어요");
     } catch (err) {

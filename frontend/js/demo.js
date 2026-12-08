@@ -8,7 +8,7 @@
 // 이름과 내용은 전부 가상의 예시이며 실제 의약품 정보가 아닙니다.
 // ============================================================================
 import { ApiError, demoHook } from "./api.js";
-import { addToCard, state } from "./state.js";
+import { addCandidate, addToCard, state } from "./state.js";
 import { h } from "./ui.js";
 
 const KEY = "pc-demo";
@@ -76,6 +76,7 @@ const DRIVING_NOTICE = "운전 중에는 사용하지 마세요. 안전한 곳�
 
 /* ---------- 샘플 상태(메모리) ---------- */
 let profile = null;
+let cards = []; // 데모용 저장한 질문지
 const records = [{
   record_id: "rec_sample1", guide_id: "guide_sample", hospital_name: "예시내과의원", prescribed_date: "2026-11-18", max_duration_days: 3,
   record_title: "예시 처방 기록", drug_names: ["예시감기약정 (샘플)", "예시혈압약정 5mg (샘플)"], overall_caution_code: "DW-03", saved_at: "2026-11-18T14:30:00Z",
@@ -221,18 +222,35 @@ const handlers = {
     if (!profile) throw new ApiError("저장된 생활정보가 없습니다.", 404);
     return profile;
   },
+  // 진료 질문지 저장(메모리). 새로고침하면 사라지며, 실제 서버가 연결되면 이 부분은 쓰이지 않습니다.
+  async listQuestionCards() { await wait(200); return { items: [...cards], total: cards.length }; },
+  async createQuestionCard(body) {
+    await wait(250);
+    const c = { card_id: "qc_" + Date.now(), ...body, created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
+    cards.unshift(c);
+    return c;
+  },
+  async updateQuestionCard(id, body) {
+    await wait(250);
+    const i = cards.findIndex((c) => c.card_id === id);
+    if (i < 0) throw new ApiError("저장한 질문지를 찾을 수 없어요.", 404);
+    cards[i] = { ...cards[i], ...body, updated_at: new Date().toISOString() };
+    cards.unshift(...cards.splice(i, 1));
+    return cards[0];
+  },
+  async deleteQuestionCard(id) { await wait(200); cards = cards.filter((c) => c.card_id !== id); return null; },
+  async deleteAllQuestionCards() { await wait(200); cards = []; return null; },
   async putProfile(body) { await wait(300); profile = { profile_id: "prof_sample", ...body }; return profile; },
 };
 
 /* ---------- 진료 질문지(#/questions) 샘플 ---------- */
 // 데모에서는 질문지가 비어 보이지 않도록 샘플 값을 한 번 채워 둡니다. (약은 샘플 처방 가이드에서 가져옵니다)
 if (on()) {
-  Object.assign(state.card, { name: "김필케", prefilled: false });
-  guideOf().medication_guides.forEach((m) => addToCard("meds", m.item_name, "guide"));
-  addToCard("allergies", "페니실린", "user");
+  Object.assign(state.card, { prefilled: false });
+  guideOf().medication_guides.forEach((m) => addCandidate(m.item_name, "chat"));
+  addCandidate("오메가3", "me");
+  addToCard("allergies", "페니실린", "me");
   addToCard("symptoms", "낮에 졸리고 어지러워요", "user");
-  addToCard("questions", "졸음이 약 때문일 수 있나요?", "user");
-  addToCard("questions", "운전해도 되는지 알고 싶어요", "user");
 }
 
 /* ---------- 등록 ---------- */

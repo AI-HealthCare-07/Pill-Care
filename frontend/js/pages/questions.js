@@ -1,118 +1,213 @@
-import { getProfile } from "../api.js";
-import { CARD_KINDS, addToCard, cardChanged, state } from "../state.js";
-import { DISCLAIMER, h, icon, toast } from "../ui.js";
+import { ApiError, NotReadyError, auth, createQuestionCard, deleteAllQuestionCards, deleteQuestionCard, getProfile, listQuestionCards, updateQuestionCard } from "../api.js";
+import { CARD_KINDS, addCandidate, addToCard, cardChanged, cardCount, state } from "../state.js";
+import { DISCLAIMER, errorNotice, h, icon, prepNotice, toast } from "../ui.js";
 
-const TARGET = "의사·약사";
-const FROM_LABEL = { chat: "챗봇", guide: "처방", me: "내 정보" };
-const PER_CARD = 3;
-
-// 입력된 정보로 만든 추천 질문(규칙 기반). 사용자가 "추가"를 눌러야 카드에 들어갑니다.
-function suggestions(card) {
-  const out = [];
-  const first = (l) => l[0] && l[0].text;
-  if (card.symptoms.length) out.push(`${first(card.symptoms)} 증상이 먹는 약 때문일 수 있나요?`);
-  if (card.meds.length > 1) out.push("지금 먹는 약들을 함께 먹어도 괜찮은가요?");
-  if (card.meds.length) out.push("이 약을 먹을 때 피해야 할 음식이나 약이 있나요?");
-  if (card.allergies.length) out.push(`${first(card.allergies)} 알러지와 겹치는 성분이 있나요?`);
-  out.push("복용 중 이상 반응이 생기면 어떻게 해야 하나요?");
-  return out.filter((q) => !card.questions.some((x) => x.text === q)).slice(0, 5).map((q) => ({ q }));
+const FROM_LABEL = { chat: "챗봇", guide: "처방", me: "내 정보", search: "검색" };
+const KIND_ICON = { meds: "pill", allergies: "alert", symptoms: "info" };
+const KINDS = Object.keys(CARD_KINDS); // meds, allergies, symptoms
+// 화면 ↔ API 필드 대응 (자세한 형식은 API_QUESTION_CARDS.md)
+const API_FIELD = { meds: "medications", allergies: "allergies", symptoms: "symptoms" };
+const FOOTER = "필케어에서 만든 질문지입니다. 진단이 아니며, 정확한 판단은 의사·약사와 상담해 주세요.";
+const fmtWhen = (t) => (t ? new Date(t).toLocaleString("ko-KR", { month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "");
+// 입력한 정보로 만드는 추천 질문(규칙 기반, 최대 3개). 증상·알러지·약이 있는 만큼만 만들고, 공통 질문으로 채우지 않습니다.
+function recommend(card) {
+  const meds = card.meds.map((x) => x.text), first = (l) => l[0] && l[0].text;
+  const list = [];
+  if (card.symptoms.length) list.push(meds.length ? `"${first(card.symptoms)}" 증상이 지금 먹는 약 때문일 수 있나요?` : `"${first(card.symptoms)}" 증상의 원인이 무엇일까요?`);
+  if (card.allergies.length) list.push(`${first(card.allergies)} 알러지가 있는데, 먹는 약에 같은 성분이나 계열이 있나요?`);
+  if (meds.length > 1) list.push("지금 먹는 약들을 함께 먹어도 괜찮은가요?");
+  else if (meds.length === 1) list.push(`${meds[0]}을(를) 먹는 동안 피해야 할 음식이나 약이 있나요?`);
+  return [...new Set(list)].slice(0, 3);
 }
+const today = () => new Date().toISOString().slice(0, 10).replaceAll("-", ".");
 
 export default async function questions() {
   const card = state.card;
 
-  // 처음 열 때 한 번만 처방 가이드의 약, 내 정보(함께 먹는 약·불편 증상)를 채웁니다. 이후에는 사용자가 지운 것을 되살리지 않습니다.
+  // 처음 열 때 한 번만 채웁니다. 이후에는 사용자가 지운 것을 되살리지 않습니다.
+  //  - 내 정보: 알러지·불편한 증상은 질문지에 바로 넣고, 함께 먹는 약은 "복용약 후보"로 올립니다.
+  //  - 처방 가이드의 약도 후보로 올립니다. (검색·챗봇에서 본 약은 해당 화면에서 이미 후보로 올라와 있습니다)
   if (!card.prefilled) {
     card.prefilled = true;
-    ((state.guide && state.guide.medication_guides) || []).forEach((m) => addToCard("meds", m.item_name, "guide"));
+    ((state.guide && state.guide.medication_guides) || []).forEach((m) => addCandidate(m.item_name, "guide"));
     try {
       const p = await getProfile();
-      (p.supplements || []).forEach((t) => addToCard("meds", t, "me"));
+      (p.allergies || []).forEach((t) => addToCard("allergies", t, "me"));
       (p.discomfort_symptoms || []).forEach((t) => addToCard("symptoms", t, "me"));
+      (p.supplements || []).forEach((t) => addCandidate(t, "me"));
     } catch { /* 내 정보가 없거나 서버가 준비되지 않아도 직접 입력할 수 있습니다 */ }
   }
 
   const preview = h("div", { class: "qpreview" });
   const editor = h("div", { class: "stack qedit" });
 
-  /* ---------- 편집 영역 ---------- */
-  function listEditor(kind, placeholder) {
+  /* ---------- 질문지 만들기 ---------- */
+  function listEditor(kind, placeholder, note) {
     const chips = h("div", { class: "qchips" });
-    const input = h("input", { class: "input", id: `add-${kind}`, placeholder, maxlength: kind === "questions" ? 200 : 60, autocomplete: "off" });
-    const paint = () => chips.replaceChildren(...card[kind].map((it, i) =>
-      h("span", { class: "qchip" + (kind === "allergies" ? " warn" : "") },
-        it.from !== "user" ? h("em", null, FROM_LABEL[it.from]) : null, it.text,
-        h("button", { type: "button", "aria-label": `${it.text} 지우기`, onclick: () => { card[kind].splice(i, 1); cardChanged(); paint(); renderPreview(); } }, icon("x")))));
+    const cands = kind === "meds" ? h("div", { class: "qcands" }) : null;
+    const input = h("input", { class: "input", id: `add-${kind}`, placeholder, maxlength: 60, autocomplete: "off" });
+    const paint = () => {
+      chips.replaceChildren(...card[kind].map((it, i) =>
+        h("span", { class: "qchip" + (kind === "allergies" ? " warn" : "") },
+          it.from !== "user" ? h("em", null, FROM_LABEL[it.from]) : null, it.text,
+          h("button", { type: "button", "aria-label": `${it.text} 지우기`, onclick: () => { card[kind].splice(i, 1); cardChanged(); paint(); renderPreview(); } }, icon("x")))));
+      if (cands) {
+        cands.replaceChildren(...(card.candidates.length ? [
+          h("div", { class: "qcands-h" }, "후보 약 (눌러서 추가)"),
+          h("div", { class: "qchips" }, card.candidates.map((c, i) =>
+            h("button", { class: "qcand", type: "button", onclick: () => {
+              card.candidates.splice(i, 1); addToCard("meds", c.text, c.from); paint(); renderPreview();
+            } }, h("span", { class: "plus", "aria-hidden": "true" }, "+"), c.text, h("em", null, FROM_LABEL[c.from])))),
+        ] : [h("p", { class: "muted small" }, "내 정보·검색·AI 상담에서 알게 된 약이 여기에 후보로 올라와요.")]));
+      }
+    };
     const add = () => {
       if (addToCard(kind, input.value, "user")) { input.value = ""; paint(); renderPreview(); }
       else if (input.value.trim()) toast("이미 있는 항목이에요.");
     };
     input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); add(); } });
     paint();
-    return h("div", { class: "field" }, h("label", { for: `add-${kind}` }, CARD_KINDS[kind]), chips,
-      h("div", { class: "row", style: "gap:8px;flex-wrap:nowrap" }, input, h("button", { class: "btn secondary", type: "button", onclick: add }, "추가")));
+    return h("section", { class: `qsec ${kind}` },
+      h("label", { class: "qsec-h", for: `add-${kind}` }, icon(KIND_ICON[kind]), CARD_KINDS[kind]),
+      note ? h("p", { class: "muted small" }, note) : null,
+      chips, cands,
+      h("div", { class: "qadd" }, input, h("button", { class: "btn secondary", type: "button", onclick: add }, "추가")));
   }
 
-  const nameInput = h("input", { class: "input", id: "qname", placeholder: "이름", maxlength: 20, value: card.name, autocomplete: "name",
-    oninput: (e) => { card.name = e.target.value; renderPreview(); } });
-  const sugBox = h("div", { class: "field" });
-  function paintSuggest() {
-    const list = suggestions(card);
-    sugBox.replaceChildren(h("span", { class: "lbl" }, "추천 질문"),
-      ...list.map(({ q }) => h("button", { class: "qsug", type: "button", onclick: () => { addToCard("questions", q, "user"); refresh(); } }, icon("chevron"), q)));
+  function refresh() {
+    editor.replaceChildren(
+      listEditor("meds", "약 이름을 직접 입력"),
+      listEditor("allergies", "예: 페니실린, 갑각류", "내 정보에 적어 둔 알러지가 자동으로 들어와요."),
+      listEditor("symptoms", "예: 낮에 졸려요"));
+    renderPreview();
   }
 
-  function refresh() { editor.replaceChildren(...build()); paintSuggest(); renderPreview(); }
-  function build() {
-    return [
-      h("div", { class: "field" }, h("label", { for: "qname" }, "이름"), nameInput),
-      listEditor("meds", "약 이름을 입력하고 추가"),
-      listEditor("allergies", "예: 페니실린, 갑각류"),
-      listEditor("symptoms", "예: 낮에 졸려요"),
-      listEditor("questions", "직접 묻고 싶은 질문"),
-      sugBox,
-    ];
-  }
-
-  /* ---------- 카드뉴스 미리보기 ---------- */
+  /* ---------- 질문지 보기 ---------- */
   function renderPreview() {
-    paintSuggest();
-    const qs = card.questions.map((q) => q.text);
-    const pages = [];
-    for (let i = 0; i < qs.length; i += PER_CARD) pages.push(qs.slice(i, i + PER_CARD));
-    const total = 1 + pages.length;
     const chipsOf = (list, cls) => list.length
       ? h("div", { class: "cchips" }, list.map((x) => h("span", { class: "cchip " + (cls || "") }, x.text)))
       : h("p", { class: "cnone" }, "없음");
-    const cover = h("section", { class: "qcard cover", role: "listitem" },
-      h("div", { class: "no" }, `1 / ${total} · 내 정보`),
-      h("div", { class: "who" }, h("div", { class: "avatar" }, (card.name.trim() || "?")[0]),
-        h("div", null, h("b", null, card.name.trim() || "이름 미입력"), h("span", null, `${TARGET}에게 · ${new Date().toISOString().slice(0, 10).replaceAll("-", ".")}`))),
-      h("div", { class: "blk" }, h("div", { class: "lb" }, icon("pill"), "복용 중인 약"), chipsOf(card.meds)),
-      h("div", { class: "blk" }, h("div", { class: "lb" }, icon("alert"), "알러지"), chipsOf(card.allergies, "warn")),
-      h("div", { class: "blk" }, h("div", { class: "lb" }, icon("info"), "증상"),
-        card.symptoms.length ? h("p", null, card.symptoms.map((x) => x.text).join(", ")) : h("p", { class: "cnone" }, "없음")),
-      h("div", { class: "foot" }, "필케어에서 만든 카드 · 진단이 아니에요"));
-    const qcards = pages.map((p, i) => h("section", { class: "qcard", role: "listitem" },
-      h("div", { class: "no" }, `${i + 2} / ${total} · 질문`),
-      h("span", { class: "tag" }, `${TARGET}에게 묻기`),
-      h("ol", { class: "qlist" }, p.map((q, j) => h("li", null, h("span", { class: "n" }, i * PER_CARD + j + 1), q))),
-      h("div", { class: "note" }, "이 질문은 약을 바꾸거나 복용 시간을 정해 주지 않아요.")));
-    preview.replaceChildren(
-      h("div", { class: "qtrack", role: "list", "aria-label": "질문지 카드뉴스" }, cover, ...qcards),
-      qcards.length ? null : h("p", { class: "muted small" }, "질문을 추가하면 질문 카드가 만들어져요."));
+    const recs = recommend(card);
+    const name = auth.displayName || (auth.loggedIn ? "" : "내 질문지");
+    preview.replaceChildren(h("div", { class: "qtrack", role: "list", "aria-label": "진료 질문지" },
+      h("section", { class: "qcard cover", role: "listitem" },
+        h("div", { class: "who" }, h("div", { class: "avatar" }, (name || "?")[0]),
+          h("div", null, h("b", null, name || "사용자"), h("span", null, today()))),
+        h("div", { class: "blk" }, h("div", { class: "lb" }, icon("pill"), "복용 중인 약"), chipsOf(card.meds)),
+        h("div", { class: "blk" }, h("div", { class: "lb" }, icon("alert"), "알러지"), chipsOf(card.allergies, "warn")),
+        h("div", { class: "blk" }, h("div", { class: "lb" }, icon("info"), "증상"),
+          card.symptoms.length ? h("p", null, card.symptoms.map((x) => x.text).join(", ")) : h("p", { class: "cnone" }, "없음")),
+        h("div", { class: "foot" }, FOOTER)),
+      recs.length ? h("section", { class: "qcard", role: "listitem" },
+        h("span", { class: "tag" }, "추천 질문"),
+        h("h2", { class: "qh" }, "진료받을 때 이렇게 물어보세요"),
+        h("ol", { class: "qlist" }, recs.map((q, i) => h("li", null, h("span", { class: "n" }, i + 1), q)))) : null));
   }
 
   refresh();
 
+  // 화면: 질문지 보기 / 질문지 만들기 / 지난 질문지 (한 번에 하나만 보여 줍니다)
+  const hist = { status: "loading", items: [], error: null }; // 지난 질문지(서버 목록). status: loading | ready | error
+  let view = cardCount() > 0 ? "cards" : "edit";
+  const grid = h("div", { class: "qgrid", "data-view": view });
+  const viewSeg = h("div", { class: "seg qviews", role: "group", "aria-label": "화면 전환" });
+  const paintView = () => {
+    grid.dataset.view = view;
+    const n = hist.status === "ready" && hist.items.length ? ` ${hist.items.length}` : "";
+    viewSeg.replaceChildren(...[["cards", "질문지 보기"], ["edit", "질문지 만들기"], ["hist", `지난 질문지${n}`]].map(([k, l]) =>
+      h("button", { type: "button", "aria-pressed": String(view === k), onclick: () => { view = k; paintView(); window.scrollTo(0, 0); } }, l)));
+  };
+  const failNotice = (e) => (e instanceof NotReadyError ? prepNotice(e) : errorNotice(e instanceof ApiError ? e.message : "처리하지 못했어요."));
+
+  /* ---------- 지난 질문지 (서버 DB) ---------- */
+  const histBox = h("div", { class: "stack" });
+  function paintHist() {
+    if (hist.status === "loading") { histBox.replaceChildren(h("p", { class: "muted", role: "status", style: "font-size:1rem" }, "지난 질문지를 불러오는 중이에요…")); return; }
+    if (hist.status === "error") {
+      histBox.replaceChildren(failNotice(hist.error), h("button", { class: "btn secondary", type: "button", onclick: reloadHist }, "다시 불러오기"));
+      return;
+    }
+    const items = hist.items.map((it) => {
+      const n = (k) => (it[API_FIELD[k]] || []).length;
+      const peek = [(it.medications || []).slice(0, 3).join(", "), (it.symptoms || [])[0]].filter(Boolean).join(" · ");
+      return h("li", { class: "qhist" },
+        h("div", { class: "qhist-top" }, h("b", null, fmtWhen(it.updated_at || it.created_at) || "저장한 질문지")),
+        h("p", { class: "qhist-sum" }, `약 ${n("meds")} · 알러지 ${n("allergies")} · 증상 ${n("symptoms")}`),
+        peek ? h("p", { class: "qhist-peek" }, peek) : null,
+        h("div", { class: "row", style: "gap:8px" },
+          h("button", { class: "btn", type: "button", onclick: () => {
+            card.savedId = it.card_id;
+            KINDS.forEach((k) => { card[k] = (it[API_FIELD[k]] || []).map((text) => ({ text, from: "user" })); });
+            cardChanged(); refresh(); view = "cards"; paintView(); window.scrollTo(0, 0);
+          } }, "불러오기"),
+          h("button", { class: "btn ghost", type: "button", onclick: async (e) => {
+            if (!confirm("이 질문지를 삭제할까요? 되돌릴 수 없어요.")) return;
+            e.currentTarget.disabled = true;
+            try { await deleteQuestionCard(it.card_id); if (card.savedId === it.card_id) card.savedId = null; await reloadHist(); }
+            catch (err) { e.currentTarget.disabled = false; toast(err instanceof NotReadyError ? `준비중입니다. (${err.reason})` : (err.message || "삭제하지 못했어요.")); }
+          } }, "삭제")));
+    });
+    histBox.replaceChildren(
+      h("div", { class: "row", style: "justify-content:space-between" },
+        h("h2", { class: "qpane-h2" }, "지난 질문지"),
+        h("button", { class: "btn secondary", type: "button", onclick: () => {
+          card.savedId = null; KINDS.forEach((k) => { card[k] = []; });
+          cardChanged(); refresh(); view = "edit"; paintView(); window.scrollTo(0, 0);
+        } }, "새로 작성")),
+      items.length ? h("ul", { class: "qhists" }, items) : h("p", { class: "muted", style: "font-size:1rem" }, "저장한 질문지가 없어요. 질문지 보기에서 \"저장하기\"를 누르면 여기에 남아요."),
+      items.length ? h("button", { class: "btn ghost", type: "button", onclick: async () => {
+        if (!confirm("저장한 질문지를 모두 삭제할까요? 되돌릴 수 없어요.")) return;
+        try { await deleteAllQuestionCards(); card.savedId = null; await reloadHist(); }
+        catch (err) { toast(err instanceof NotReadyError ? `준비중입니다. (${err.reason})` : (err.message || "삭제하지 못했어요.")); }
+      } }, "저장한 질문지 모두 삭제") : null,
+      h("p", { class: "muted small" }, "서버(DB)에 저장돼요. 로그인한 상태로 저장하면 다시 로그인해도 볼 수 있어요."));
+  }
+  async function reloadHist() {
+    hist.status = "loading"; paintHist(); paintView();
+    try { const r = await listQuestionCards(); hist.items = (r && r.items) || []; hist.status = "ready"; }
+    catch (e) { hist.error = e; hist.status = "error"; }
+    paintHist(); paintView();
+  }
+
+  let saving = false;
+  async function saveCurrent(e) {
+    if (saving) return;
+    if (!cardCount()) { toast("저장할 내용이 없어요."); return; }
+    const body = {};
+    KINDS.forEach((k) => { body[API_FIELD[k]] = card[k].map((x) => x.text); });
+    saving = true;
+    const btn = e && e.currentTarget; if (btn) btn.disabled = true;
+    try {
+      const updating = !!card.savedId;
+      const saved = updating ? await updateQuestionCard(card.savedId, body) : await createQuestionCard(body);
+      card.savedId = (saved && saved.card_id) || card.savedId;
+      toast(updating ? "저장한 질문지를 업데이트했어요. '지난 질문지'에서 확인하세요." : "질문지를 저장했어요. '지난 질문지'에서 확인하세요.");
+      reloadHist();
+    } catch (err) {
+      toast(err instanceof NotReadyError ? `준비중입니다. (${err.reason})` : (err.message || "저장하지 못했어요."));
+    } finally { saving = false; if (btn) btn.disabled = false; }
+  }
+
+  paintHist();
+  paintView();
+  reloadHist(); // 화면은 먼저 그리고, 지난 질문지는 뒤에서 불러옵니다
+
+  grid.append(
+    h("section", { class: "qpane qpane-edit" }, h("h2", { class: "qpane-h" }, "질문지 만들기"),
+      h("p", { class: "qflow" }, "① 작성하면 \"질문지 보기\"에서 바로 확인할 수 있어요."), editor,
+      h("button", { class: "btn lg block qmake", type: "button", onclick: () => { view = "cards"; paintView(); window.scrollTo(0, 0); } }, icon("doc"), "질문지로 만들기")),
+    h("div", { class: "qpane qpane-cards stack" },
+      h("p", { class: "qflow" }, "② 마음에 들면 \"저장하기\"를 눌러 두세요. \"지난 질문지\"에서 다시 볼 수 있어요."), preview,
+      h("div", { class: "row qactions" },
+        h("button", { class: "btn", type: "button", onclick: saveCurrent }, icon("doc"), "저장하기"),
+        h("button", { class: "btn secondary", type: "button", onclick: () => window.print() }, icon("upload"), "인쇄·PDF로 저장"),
+        h("a", { class: "btn secondary", href: state.guide ? `#/chat/${encodeURIComponent(state.guide.guide_id)}` : "#/chat" }, icon("chat"), "AI 상담에서 더 담기"))),
+    h("section", { class: "qpane qpane-hist" }, histBox));
+
   return h("div", { class: "stack" },
     h("header", { class: "page-head" }, h("div", null, h("h1", null, "진료 질문지"),
-      h("p", { class: "sub" }, "병원·약국에서 보여 드릴 카드예요. AI 상담에서 담은 내용도 여기에 모여요."))),
-    h("div", { class: "qgrid" },
-      h("section", { class: "card stack" }, h("h2", null, "내용 채우기"), editor),
-      h("div", { class: "stack" }, preview,
-        h("div", { class: "row qactions" },
-          h("button", { class: "btn", type: "button", onclick: () => window.print() }, icon("upload"), "인쇄·PDF로 저장"),
-          h("a", { class: "btn secondary", href: state.guide ? `#/chat/${encodeURIComponent(state.guide.guide_id)}` : "#/chat" }, icon("chat"), "AI 상담에서 더 담기")))),
-    h("p", { class: "disclaimer" }, "입력한 내용은 이 기기의 화면에만 있고, 새로고침하면 사라져요. " + DISCLAIMER));
+      h("p", { class: "sub" }, "병원·약국에서 보여 드릴 질문지예요. AI 상담에서 담은 내용도 여기에 모여요."))),
+    viewSeg,
+    grid,
+    h("p", { class: "disclaimer" }, "입력한 내용은 \"저장하기\"를 누르기 전에는 화면에만 있고, 새로고침하면 사라져요. " + DISCLAIMER));
 }

@@ -1,5 +1,5 @@
 import { ApiError, NotReadyError, getGuide, getPresets, sendMessage, sendMessageFeedback } from "../api.js";
-import { CARD_KINDS, addToCard, cardCount, state } from "../state.js";
+import { CARD_KINDS, addCandidate, addToCard, cardCount, state } from "../state.js";
 import { DISCLAIMER, errorNotice, h, icon, prepNotice, srcLabel, toast } from "../ui.js";
 
 const REASONS = [["HARD_TO_UNDERSTAND", "이해하기 어려워요"], ["WRONG_INFO", "내용이 달라요"], ["NOT_HELPFUL", "도움이 안 돼요"]];
@@ -27,6 +27,8 @@ export default async function chat({ args }) {
   // 가이드의 약 목록(item_seq)을 질문과 함께 보내, 챗봇이 처방받은 약 기준으로 답하게 합니다.
   const g = guideRes.status === "fulfilled" ? guideRes.value : null;
   const itemSeqs = [...new Set(((g && g.medication_guides) || []).map((m) => m.item_seq).filter(Boolean))];
+  // 상담 중 나온 약(처방받은 약, 답변 근거의 약)은 진료 질문지의 복용약 후보로 올려 둡니다.
+  ((g && g.medication_guides) || []).forEach((m) => addCandidate(m.item_name, "chat"));
   const noItemsNote = itemSeqs.length ? null
     : h("p", { class: "muted small", role: "status" }, "처방받은 약 목록을 불러오지 못했어요. 질문할 때 약 이름을 함께 적어 주세요.");
 
@@ -36,6 +38,7 @@ export default async function chat({ args }) {
 
   /* ---- 답변 말풍선 ---- */
   function answerBubble(a, asked) {
+    (a.citations || []).forEach((c) => addCandidate(c.item_name, "chat"));
     const fb = h("div", { class: "row small", style: "margin-top:8px" });
     const mk = (label, aria, fn) => h("button", { class: "btn ghost", type: "button", style: "min-height:36px;padding:0 12px", "aria-label": aria, onclick: fn }, label);
     const paintFb = (done) => {

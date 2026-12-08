@@ -5,18 +5,28 @@ export const state = {
   guide: null,      // POST /guides/generate 응답
   chatSessionId: null,
   chatGuideId: null, // chatSessionId가 속한 가이드. 가이드가 바뀌면 새 대화로 시작합니다.
-  card: { name: "", meds: [], allergies: [], symptoms: [], questions: [], prefilled: false }, // 진료 질문지 카드
+  card: { meds: [], allergies: [], symptoms: [], candidates: [], savedId: null, prefilled: false }, // 진료 질문지. candidates = 복용약 후보(내 정보·검색·챗봇)
 };
 
 // 진료 질문지(#/questions)에 항목 추가. 챗봇·가이드·내 정보·직접 입력 어디서든 같은 함수를 씁니다.
-// kind: meds | allergies | symptoms | questions, from: user | chat | guide | me
-export const CARD_KINDS = { meds: "복용 중인 약", allergies: "알러지", symptoms: "증상", questions: "질문" };
+// kind: meds | allergies | symptoms, from: user | chat | guide | me | search
+export const CARD_KINDS = { meds: "복용 중인 약", allergies: "알러지", symptoms: "증상" };
 export function addToCard(kind, text, from = "user") {
-  const t = String(text || "").replace(/\s+/g, " ").trim().slice(0, kind === "questions" ? 200 : 60);
+  const t = String(text || "").replace(/\s+/g, " ").trim().slice(0, 60);
   const list = state.card[kind];
   if (!t || !list) return false;
   if (list.some((x) => x.text === t)) return false; // 중복 방지
   list.push({ text: t, from });
+  cardChanged();
+  return true;
+}
+
+// 복용약 후보: 내 정보·검색·챗봇에서 알게 된 약 이름. 질문지에는 사용자가 골라서 넣습니다.
+export function addCandidate(text, from) {
+  const t = String(text || "").replace(/\s+/g, " ").trim().slice(0, 60);
+  const c = state.card;
+  if (!t || c.candidates.some((x) => x.text === t) || c.meds.some((x) => x.text === t)) return false;
+  c.candidates.push({ text: t, from });
   cardChanged();
   return true;
 }

@@ -1,5 +1,5 @@
 import { ApiError, NotReadyError, getDrug } from "../api.js";
-import { state } from "../state.js";
+import { addCandidate, state } from "../state.js";
 import { DISCLAIMER, DW, dwBadge, errorNotice, fmtDate, h, highlight, icon, prepNotice, srcLabel } from "../ui.js";
 
 const val = (v) => (v ? h("div", { class: "v" }, v) : h("div", { class: "v unknown" }, "미확인"));
@@ -74,6 +74,7 @@ export default async function drug({ args }) {
     (info.dur_info || []).length ? h("div", null, h("div", { class: "small muted" }, "병용·주의(DUR)"), h("ul", { style: "margin:4px 0 0;padding-left:20px" }, info.dur_info.map((t) => h("li", null, t)))) : null,
   ) : null;
 
+  if (name) addCandidate(name, "search"); // 찾아본 약은 진료 질문지의 복용약 후보로 올라갑니다
   const ingredients = (info && info.main_ingredients && info.main_ingredients.join(", ")) || "";
   return h("div", { class: "stack" }, back,
     h("header", null, h("h1", null, name), h("p", { class: "sub muted" }, [info && info.entp_name, ingredients].filter(Boolean).join(" · "))),

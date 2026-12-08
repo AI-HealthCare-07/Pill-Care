@@ -64,6 +64,8 @@ function sessionToken() {
 
 export const auth = {
   get loggedIn() { return !!accessToken; },
+  // 질문지에 표시하는 사용자 이름(로그인 아이디). 로그인 응답의 닉네임, 없으면 이메일 아이디 부분.
+  get displayName() { return store.get("sessionStorage", "pc-name") || ""; },
   get guest() { return store.get("sessionStorage", "pc-guest") === "1"; },
   get entered() { return this.loggedIn || this.guest || demoHook.enabled(); },
   onChange(fn) { listeners.add(fn); },
@@ -72,6 +74,7 @@ export const auth = {
     accessToken = null;
     accessExp = 0;
     store.del("sessionStorage", "pc-token");
+    store.del("sessionStorage", "pc-name");
     store.del("sessionStorage", "pc-guest");
     store.del("sessionStorage", "pc-profile-id");
     notify();
@@ -150,6 +153,7 @@ export async function login(email, password) {
   accessToken = data.access_token;
   accessExp = Date.now() + (data.expires_in || 3600) * 1000;
   store.set("sessionStorage", "pc-token", JSON.stringify({ token: accessToken, exp: accessExp }));
+  store.set("sessionStorage", "pc-name", String(data.nickname || (data.user && data.user.nickname) || String(email).split("@")[0]));
   store.del("sessionStorage", "pc-guest");
   notify();
 }
@@ -202,6 +206,20 @@ export const generateQuestions = (body) => run("generateQuestions", [body], () =
   request("/consultations/questions/generate", { method: "POST", body, what: "상담 질문지 생성(AI)" }));
 export const exportQuestions = (id, format) => run("exportQuestions", [id, format], () =>
   request(`/consultations/questions/${encodeURIComponent(id)}/export`, { query: { format }, blob: true, what: "질문지 저장" }));
+
+/* ================= 진료 질문지 카드 (내가 만든 질문지 저장 · DB) =================
+   서버가 준비되면 바로 동작하도록 만든 연결부입니다. 요청/응답 형식은 frontend/API_QUESTION_CARDS.md 참고.
+   로그인(JWT)·비로그인(X-Session-Token) 모두 request()가 알아서 헤더를 붙입니다. */
+export const listQuestionCards = (page = 1, size = 20) => run("listQuestionCards", [page, size], () =>
+  request("/question-cards", { query: { page, size }, what: "지난 질문지 목록" }));
+export const createQuestionCard = (body) => run("createQuestionCard", [body], () =>
+  request("/question-cards", { method: "POST", body, what: "질문지 저장" }));
+export const updateQuestionCard = (id, body) => run("updateQuestionCard", [id, body], () =>
+  request(`/question-cards/${encodeURIComponent(id)}`, { method: "PUT", body, what: "질문지 수정" }));
+export const deleteQuestionCard = (id) => run("deleteQuestionCard", [id], () =>
+  request(`/question-cards/${encodeURIComponent(id)}`, { method: "DELETE", what: "질문지 삭제" }));
+export const deleteAllQuestionCards = () => run("deleteAllQuestionCards", [], () =>
+  request("/question-cards", { method: "DELETE", what: "질문지 전체 삭제" }));
 
 /* ================= 복약 기록 ================= */
 export const listRecords = (page = 1, size = 10) => run("listRecords", [page, size], () =>
