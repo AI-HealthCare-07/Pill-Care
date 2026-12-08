@@ -98,7 +98,7 @@ a.item:hover { background: var(--surface-2); }
 .card { backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
 
 /* 시작 화면: 사진을 화면 전체 배경으로, 큰 로고 글씨는 위쪽에 */
-body.bare { background: linear-gradient(180deg, rgba(14,18,48,.25) 0%, rgba(14,18,48,.55) 45%, rgba(14,18,48,.92) 100%), url("../img/landing-lake.jpg") center/cover no-repeat fixed, var(--bg); }
+body.bare { background: linear-gradient(180deg, rgba(14,18,48,.55) 0%, rgba(14,18,48,.62) 45%, rgba(14,18,48,.88) 100%), url("../img/landing-drive.jpg") 45% center/cover no-repeat fixed, var(--bg); }
 body.bare #view { padding-top: 0; }
 .landing { justify-content: flex-start; gap: 20px; padding-top: 7vh; }
 .landing-hero { gap: 6px; }
