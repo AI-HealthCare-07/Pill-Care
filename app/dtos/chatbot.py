@@ -1,0 +1,118 @@
+from datetime import datetime
+from typing import Annotated
+
+from pydantic import BaseModel, Field, computed_field
+
+from app.models.chat import ChatInputType, ChatRole, SafetyFlag
+from app.models.guides import FeedbackReason, RatingType
+from app.services.chatbot.validate import DRIVING_LABELS
+
+
+class ChatMessageRequest(BaseModel):
+    chat_session_id: int | None = None
+    guide_id: str | None = None
+    document_id: str | None = None
+    question: Annotated[str, Field(min_length=1, max_length=500)]
+    preset_id: str | None = None
+    input_mode: ChatInputType = ChatInputType.TEXT
+    item_seqs: list[Annotated[str, Field(max_length=20)]] | None = Field(
+        default=None, description="화면에서 고른 상담할 약 (주면 세션의 약 목록을 이것으로 맞춤)"
+    )
+
+
+class Citation(BaseModel):
+    item_name: str
+    source_name: str
+    excerpt: str
+
+
+class DrugItem(BaseModel):
+    item_seq: str
+    item_name: str
+    driving_class: str
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def driving_label(self) -> str:
+        return DRIVING_LABELS.get(self.driving_class, "확인 필요")
+
+
+class NumberedDrug(DrugItem):
+    number: int
+
+
+class Extracted(BaseModel):
+    symptoms: list[str]
+    driving_planned: bool | None
+    driving_time: str | None
+    drug_names: list[str]
+    intent: str
+
+
+class ChatMessageResponse(BaseModel):
+    chat_session_id: int
+    message_id: int
+    answer: str
+    summary: str
+    points: list[str]
+    selected_drugs: list[DrugItem]
+    is_within_scope: bool
+    safety_flag: SafetyFlag | None
+    citations: list[Citation]
+    suggested_followups: list[str]
+    medical_consult_recommended: bool
+    driving_safety_notice: str
+    latency_ms: int
+    extracted: Extracted
+    drug_candidates: list[NumberedDrug]
+
+
+class Preset(BaseModel):
+    button_number: int
+    preset_id: str
+    question_text: str
+    voice_trigger_phrases: list[str]
+
+
+class PresetsResponse(BaseModel):
+    driving_safety_notice: str
+    presets: list[Preset]
+
+
+class DrugSearchResponse(BaseModel):
+    items: list[DrugItem]
+
+
+class HistoryMessage(BaseModel):
+    message_id: int
+    role: ChatRole
+    input_type: ChatInputType | None
+    content: str
+    summary: str | None = None
+    points: list[str] = Field(default_factory=list)
+    safety_flag: SafetyFlag | None
+    citations: list[Citation]
+    created_at: datetime
+
+
+class HistoryResponse(BaseModel):
+    chat_session_id: int
+    guide_id: str | None
+    title: str | None
+    summary: str | None
+    selected_drugs: list[DrugItem]
+    messages: list[HistoryMessage]
+
+
+class FeedbackRequest(BaseModel):
+    rating: RatingType
+    reason: FeedbackReason | None = None
+    comment: Annotated[str | None, Field(default=None, max_length=1000)]
+
+
+class FeedbackResponse(BaseModel):
+    feedback_id: int
+    message_id: int
+    rating: RatingType
+    reason: FeedbackReason | None
+    created_at: datetime

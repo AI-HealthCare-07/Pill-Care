@@ -1,0 +1,137 @@
+# 💬 LLM 복약 상담 챗봇
+
+식약처 의약품개요정보(e약은요, 4,730품목) 원문만 근거로, 사용자가 고른 약의 운전·졸음·복용·음식 관련 주의사항을 안내하는 챗봇입니다.
+데이터: 데이터 담당이 만든 의약품 테이블(`drugs`, `drug_texts`, `drug_dosages`, `drug_side_effects`, `drug_actions`, `drug_symptoms`)을 그대로 읽습니다.
+챗봇은 `app/repositories/drug_repository.py`의 `get_drug_bundles()`(품목 묶음)로만 약 데이터를 가져옵니다.
+설계: [`docs/superpowers/specs/2026-11-30-llm-chatbot-design.md`](../superpowers/specs/2026-11-30-llm-chatbot-design.md)
+
+## 실행 방법
+
+```bash
+# 1. DB 실행 + 테이블 생성
+docker compose up -d postgres
+uv sync --group app --group dev
+uv run aerich upgrade
+
+# 2. 의약품 데이터 적재 (약 25초, 기존 약 데이터를 모두 지우고 새로 넣음)
+uv run python scripts/load_e_yak.py --file "<저장소 밖 경로>/e약은요_항목별정리.xlsx"   # 엑셀은 커밋하지 않음
+
+# 3. API 서버 (:8000, 문서는 /api/docs)
+uv run uvicorn app.main:app --port 8000
+
+# 4. 챗봇 단독 확인 화면 (:5174, /api는 :8000으로 프록시)
+cd chatbot-ui && npm install && npm run dev
+# 회원 전용: /api/docs에서 회원가입·로그인 후 받은 access_token으로
+# http://localhost:5174/?token=<access_token> 을 한 번 열면 저장됩니다
+```
+
+이전 구조(UUID·session_token)의 chat 테이블이 이미 있는 개발 DB는 chat 마이그레이션을 다시 적용해야 합니다(아래 '개발 DB 옮기기' 참고).
+
+`.env`에 아래 항목을 넣으면 Claude가 질문 분석과 답변을 맡습니다. 비워 두면 **규칙 기반 모드**로 동작합니다(시연 중 네트워크가 끊겨도 멈추지 않음).
+
+```
+ANTHROPIC_API_KEY=
+LLM_MODEL=claude-opus-5-5
+LLM_EFFORT=low
+LLM_TIMEOUT_SECONDS=30
+```
+
+## 운전주의 분류 (팀 주의정보 분류체계)
+
+`drugs.dw_code_broad`(넓게)를 안내에 씁니다. 경고를 놓치지 않는 쪽을 택했고, `dw_code_strict`(엄격)는 팀 결정에 따라 바꿀 수 있습니다.
+
+| 코드 | 유형 | 화면 표시(`driving_label`) |
+|---|---|---|
+| DW-01 | 운전 회피 관련 명시적 경고 | 운전 회피 |
+| DW-02 | 졸음·진정 관련 주의 | 졸음 주의 |
+| DW-03 | 어지러움·시각·인지기능 관련 주의 | 운전 관련 증상 주의 |
+| DW-04 | 운전 관련 정보 미확인 | 확인 필요 (운전 질문이면 "안전하다는 뜻은 아님" 고지) |
+
+## 근거 고르기 (컨텍스트 빌더, `retrieve.py`)
+
+품목 묶음(평균 약 27KB)을 통째로 LLM에 넘기지 않고, 질문 의도마다 필요한 것만 고릅니다.
+
+| 의도 | 정형 데이터 (먼저) | 원문 문장 (뒤에) |
+|---|---|---|
+| 복용법·복용 누락 | `drug_dosages` 규칙·안내 (예: "만 15세 이상 및 성인: 1회 1병, 1일 3회, 식후") | 복용법 |
+| 부작용 | `drug_side_effects` 쉬운 표현 목록 | 부작용, 경고 |
+| 상호작용·음식·음주 | `drug_actions` (상호작용 대상: 조치) | 상호작용, 주의사항 |
+| 운전·졸음·어지러움 | — | 경고, 주의사항, 부작용 (운전·졸음 태그 문장 우선) |
+| 일반 | `drug_symptoms` 쉬운 표현 | 효능, 복용법, 경고, 주의사항 |
+
+원문은 조회할 때 문장 단위(최대 250자)로 자릅니다. 출처는 `message_sources`에 근거 종류(`source_type`: DRUG_TEXT·DOSAGE·DRUG)와 `drug_id`, `text_id`(drug_texts.id) 또는 `dosage_id`(drug_dosages.id), 답변에 쓴 문장(`excerpt`)을 함께 남깁니다. 엑셀을 다시 적재해 원문이 바뀌어도 그때 무엇을 근거로 답했는지 남습니다.
+벡터 DB는 쓰지 않습니다. 사용자가 고른 약 하나의 문서 안에서만 찾기 때문입니다.
+
+## 처리 흐름
+
+```
+질문 → 질문 이해(LLM, 실패 시 규칙): 증상·운전 예정·시간대·약 이름·의도
+     → 대화 상태 누적 (chat_sessions.state)
+     → 약 특정 (이름 정규화 → 앞부분 → 포함 → 오타 유사도, 여러 개면 번호로 선택.
+               규칙 모드에서 이름을 못 뽑으면 질문 속 단어를 약 이름 사전에서 직접 찾음)
+     → 약이 없으면 되묻기 (증상으로 약을 추천하지 않음)
+     → 그 약의 원문 조각 중 의도에 맞는 섹션·태그로 근거 검색
+     → 안전 규칙 (응급 119 안내, 범위 밖 거절, 금지 표현 차단, 운전 정보 미확인(DW-04) 고지)
+     → 답변: 요약(summary) + 행동 지침(points) + 근거(citations)
+```
+
+코드: `app/services/chatbot/` (`pipeline.py`가 전체 순서, 나머지는 단계별 모듈). DB·FastAPI에 의존하지 않는 부분이 많아 나중에 `ai_worker`로 옮기기 쉽습니다.
+
+## API (`/api/v1/chatbot`)
+
+| 메서드 | 경로 | 설명 |
+|---|---|---|
+| GET | `/presets` | 버튼식 프리셋 4개 + 운전 안전 안내 |
+| GET | `/drugs?q=` | 상담할 약 검색 (최대 10개) |
+| POST | `/messages` | 질문 → 답변. `item_seqs`로 화면에서 고른 약 전달 |
+| GET | `/sessions/{id}/messages` | 대화 이력 |
+| POST | `/messages/{id}/feedback` | 👍/👎 (회원당 메시지 1회, 중복 409) |
+
+인증: 대화·이력·피드백은 회원 전용 `Authorization: Bearer <JWT>` (비회원 제외 결정, 토큰이 없으면 401·403). 추천 질문(`/presets`)과 약 검색(`/drugs`)은 로그인 없이 볼 수 있습니다. 남의 세션은 404. `chat_session_id`·`message_id`는 정수입니다.
+
+## 테이블 (백엔드 chat 6개 구조 기준)
+
+`chat_preset_questions`, `chat_sessions`, `chat_messages`, `message_feedback`, `message_sources`, `voice_command_logs`는 백엔드(feat/backend) 구조를 그대로 따르고, 챗봇에 필요한 칸만 더했습니다.
+
+| 테이블 | 더한 칸 | 용도 |
+|---|---|---|
+| chat_sessions | `state` | 대화 흐름 기억 (고른 약, 증상, 운전 계획, guide_id) |
+| chat_messages | `extracted` | 질문에서 뽑은 약·의도, 요약·요점, 답변 범위 여부, 버튼 preset_id |
+| message_sources | `text_id`(FK drug_texts), `excerpt` | 원문 근거와 답변에 쓴 문장 |
+
+`guide_id`는 백엔드의 guides 테이블이 합쳐지기 전까지 `chat_sessions.state`에 둡니다. 백엔드가 합쳐지면 `chat_sessions.document`·`guide`, `message_sources.health_content` 칸이 되살아납니다.
+
+요청 예시:
+
+```json
+POST /api/v1/chatbot/messages
+{ "question": "자몽 주스 마셔도 돼요?", "item_seqs": [200402637] }
+```
+
+응답 주요 필드: `summary`, `points`, `answer`(요약+지침 합친 문장), `citations[]`, `safety_flag`(`ESCALATED`/`REFUSED`/null), `selected_drugs[]`, `drug_candidates[]`, `suggested_followups[]`, `extracted`(화면의 "내부 처리 과정" 표시용).
+
+### API 명세서와 다른 점
+- `guide_id`는 선택 항목 (가이드 기능이 아직 없음)
+- 요청 `item_seqs`, 응답 `summary`·`points`·`selected_drugs`·`extracted`·`drug_candidates` 추가
+- 약 정보(`selected_drugs`·`drug_candidates`·약 검색)는 허가 상태 대신 `driving_class`·`driving_label`을 줌
+- 약 검색은 다른 담당의 `/api/v1/drugs/search`와 겹치지 않게 `/api/v1/chatbot/drugs`에 둠
+
+## 개발 DB 옮기기 (예전 chat 구조를 적용했던 경우만)
+
+chat 마이그레이션 파일이 `2_20261202172407_add_chat.py` → `2_20261205103905_add_chat.py`로 바뀌었습니다. 예전 파일을 적용한 개발 DB에서는 예전 chat 테이블(테스트 대화 기록)을 지우고 다시 올립니다. 의약품 테이블은 그대로입니다.
+
+```bash
+docker exec -i postgres psql -U <DB_USER> -d <DB_NAME> <<'SQL'
+DROP TABLE IF EXISTS message_feedback, message_sources, chat_messages, chat_sessions;
+DELETE FROM aerich WHERE version LIKE '2_20261202172407%';
+SQL
+uv run aerich upgrade
+```
+
+## 알려진 한계
+- `drug_actions.action` 칸에 대상 이름이 섞인 행이 있어(예: 타이레놀정500 상호작용) `action_type`이 있으면 그것을 씁니다.
+- `drug_driving_warnings`(운전주의 근거 문장)는 아직 비어 있어 쓰지 않습니다. 채워지면 운전 질문의 근거로 우선 쓰면 됩니다.
+- 전문의약품(제품허가정보)은 이번 데이터에 없어서 처방약은 찾을 수 없습니다.
+- 규칙 모드의 약 이름 추출은 제형 접미사(정·캡슐 등)나 "○○ 먹는" 형태에 의존합니다. 화면에서 약을 직접 고르면 이 한계를 피할 수 있습니다.
+- 규칙 모드 답변은 근거 원문을 잘라 보여 줍니다. 쉬운 말 요약은 LLM 모드에서만 나옵니다.
+- 실제 복약 안내에 쓰기 전에 의료 전문가 검토가 필요합니다.
