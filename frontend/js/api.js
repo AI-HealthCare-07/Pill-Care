@@ -54,7 +54,9 @@ function dropToken() {
 function sessionToken() {
   let t = store.get("localStorage", "pc-sess");
   if (!t) {
-    t = "sess_" + (crypto.randomUUID ? crypto.randomUUID().replace(/-/g, "").slice(0, 16) : String(Date.now()));
+    // 256비트 무작위 값(CSPRNG). 시간 기반 대체 경로는 예측 가능해서 쓰지 않습니다.
+    const bytes = crypto.getRandomValues(new Uint8Array(32));
+    t = "sess_" + Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
     store.set("localStorage", "pc-sess", t);
   }
   return t;

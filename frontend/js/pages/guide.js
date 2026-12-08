@@ -71,7 +71,8 @@ export default async function guide({ args }) {
 
     h("div", { class: "row" },
       h("a", { class: "btn", href: `#/chat/${encodeURIComponent(g.guide_id)}` }, icon("chat"), "AI 상담"),
-      h("a", { class: "btn secondary", href: `#/consult/${encodeURIComponent(g.guide_id)}` }, icon("doc"), "의료진 상담 질문지")),
+      h("a", { class: "btn secondary", href: `#/consult/${encodeURIComponent(g.guide_id)}` }, icon("doc"), "의료진 상담 질문지"),
+      h("a", { class: "btn secondary", href: "#/questions" }, icon("doc"), "진료 질문지 카드")),
 
     h("section", { class: "card stack", "aria-labelledby": "sv-h" },
       h("h2", { id: "sv-h" }, "기록으로 남기기"),
