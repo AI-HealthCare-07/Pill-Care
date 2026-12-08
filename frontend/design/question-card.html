@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>질문지 카드뉴스 — 디자인 시안</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;800&display=swap">
+<link rel="stylesheet" href="../css/tokens.css">
+<style>
+  *{box-sizing:border-box;margin:0}
+  body{font-family:"Noto Sans KR",system-ui,sans-serif;background:var(--bg);color:var(--ink);line-height:1.55;padding:24px 16px 48px}
+  .wrap{max-width:960px;margin:0 auto;display:grid;gap:20px}
+  h1{font-size:1.5rem;font-weight:800}
+  .sub{color:var(--ink-2);font-size:.95rem}
+  .seg{display:inline-flex;background:var(--surface-2);border-radius:999px;padding:4px;gap:4px;width:max-content}
+  .seg button{font:inherit;font-weight:700;font-size:.9rem;border:0;background:transparent;color:var(--ink-2);padding:8px 18px;border-radius:999px;cursor:pointer}
+  .seg button[aria-pressed=true]{background:var(--surface);color:var(--brand);box-shadow:var(--shadow)}
+
+  /* 카드뉴스 트랙: 모바일은 스와이프, 넓은 화면은 나란히 */
+  .track{display:flex;gap:16px;overflow-x:auto;scroll-snap-type:x mandatory;padding:4px 2px 12px;-webkit-overflow-scrolling:touch}
+  .slide{flex:0 0 min(86vw,340px);aspect-ratio:4/5;scroll-snap-align:center;background:var(--surface);border:1px solid var(--line);border-radius:24px;box-shadow:var(--shadow);padding:24px;display:flex;flex-direction:column;gap:14px;position:relative}
+  .slide .no{font-size:.78rem;font-weight:700;color:var(--ink-2);letter-spacing:.04em}
+  .slide h2{font-size:1.25rem;font-weight:800;line-height:1.35}
+
+  /* 1번 카드(표지): 브랜드 색 */
+  .slide.cover{background:var(--brand);color:var(--brand-ink);border-color:transparent}
+  .slide.cover .no{color:rgba(255,255,255,.75)}
+  .cover .who{display:flex;align-items:center;gap:12px}
+  .avatar{width:48px;height:48px;border-radius:50%;background:rgba(255,255,255,.2);display:grid;place-items:center;font-weight:800;font-size:1.2rem}
+  .who b{display:block;font-size:1.3rem;font-weight:800}
+  .who span{font-size:.82rem;opacity:.85}
+  .blk{background:rgba(255,255,255,.14);border-radius:16px;padding:12px 14px;display:grid;gap:8px}
+  .blk .lb{font-size:.76rem;font-weight:700;opacity:.8;display:flex;align-items:center;gap:6px}
+  .chips{display:flex;flex-wrap:wrap;gap:6px}
+  .chip{background:rgba(255,255,255,.95);color:var(--brand);font-weight:700;font-size:.85rem;padding:4px 11px;border-radius:999px}
+  .chip.warn{background:var(--dw1-bg);color:var(--dw1)}
+  .blk p{font-size:.92rem;font-weight:500}
+  .cover .foot{margin-top:auto;font-size:.76rem;opacity:.8}
+
+  /* 질문 카드 */
+  .q{display:grid;gap:10px;margin-top:2px}
+  .q li{list-style:none;display:grid;grid-template-columns:28px 1fr;gap:10px;align-items:start;font-size:.97rem;font-weight:500}
+  .q .n{width:28px;height:28px;border-radius:50%;background:var(--brand-soft);color:var(--brand);font-weight:800;font-size:.85rem;display:grid;place-items:center}
+  .tag{display:inline-block;font-size:.74rem;font-weight:700;padding:3px 10px;border-radius:999px;background:var(--brand-soft);color:var(--brand);width:max-content}
+  .tag.ph{background:var(--src-official-bg);color:var(--src-official)}
+  .note{margin-top:auto;background:var(--surface-2);border-radius:12px;padding:10px 12px;font-size:.8rem;color:var(--ink-2)}
+
+  .dots{display:flex;justify-content:center;gap:6px}
+  .dots i{width:7px;height:7px;border-radius:50%;background:var(--line)}
+  .dots i:first-child{background:var(--brand);width:20px;border-radius:99px}
+  .actions{display:flex;gap:10px;flex-wrap:wrap}
+  .btn{font:inherit;font-weight:700;border:0;border-radius:12px;padding:12px 20px;background:var(--brand);color:var(--brand-ink);cursor:pointer}
+  .btn.sec{background:var(--surface);color:var(--brand);border:1.5px solid var(--brand)}
+  .disc{font-size:.8rem;color:var(--ink-2)}
+  @media(min-width:900px){.track{overflow:visible;flex-wrap:nowrap}.slide{flex:1 1 0;min-width:0}.dots{display:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>진료 질문지</h1>
+    <p class="sub">병원·약국에서 보여 드릴 카드예요. 화면을 그대로 보여 주거나 이미지로 저장하세요.</p>
+  </header>
+
+  <div class="seg" role="group" aria-label="누구에게 보여줄까요?">
+    <button aria-pressed="true">의사에게</button>
+    <button aria-pressed="false">약사에게</button>
+  </div>
+
+  <div class="track" role="list" aria-label="카드뉴스">
+    <!-- 1. 내 정보 -->
+    <section class="slide cover" role="listitem">
+      <div class="no">1 / 3 · 내 정보</div>
+      <div class="who"><div class="avatar">김</div><div><b>김필케</b><span>오늘 방문 · 2026.12.08</span></div></div>
+      <div class="blk"><div class="lb">💊 복용 중인 약</div>
+        <div class="chips"><span class="chip">아모잘탄정</span><span class="chip">메트포르민</span><span class="chip">오메가3</span></div></div>
+      <div class="blk"><div class="lb">⚠️ 알러지</div>
+        <div class="chips"><span class="chip warn">페니실린</span><span class="chip warn">갑각류</span></div></div>
+      <div class="blk"><div class="lb">🩺 증상</div>
+        <p>3일 전부터 낮에 졸리고 어지러워요. 운전을 자주 합니다.</p></div>
+      <div class="foot">필케어에서 만든 카드 · 진단이 아니에요</div>
+    </section>
+
+    <!-- 2. 약 관련 질문 -->
+    <section class="slide" role="listitem">
+      <div class="no">2 / 3 · 질문</div>
+      <span class="tag">의사에게 묻기</span>
+      <h2>지금 증상, 먹는 약과 관련이 있을까요?</h2>
+      <ol class="q">
+        <li><span class="n">1</span>졸림·어지러움이 복용 중인 약 때문일 수 있나요?</li>
+        <li><span class="n">2</span>이 약과 같이 먹으면 안 되는 약이나 음식이 있나요?</li>
+        <li><span class="n">3</span>운전해도 되는지, 피해야 할 시간대가 있나요?</li>
+      </ol>
+      <div class="note">답을 들으면 카드 아래에 메모할 수 있어요.</div>
+    </section>
+
+    <!-- 3. 알러지·복용 관련 질문 -->
+    <section class="slide" role="listitem">
+      <div class="no">3 / 3 · 질문</div>
+      <span class="tag">의사에게 묻기</span>
+      <h2>새 약, 알러지와 겹치지 않나요?</h2>
+      <ol class="q">
+        <li><span class="n">1</span>페니실린 알러지가 있는데 처방 약에 같은 계열이 있나요?</li>
+        <li><span class="n">2</span>복용 중 이상 반응이 생기면 어떻게 해야 하나요?</li>
+        <li><span class="n">3</span>증상이 계속되면 언제 다시 와야 하나요?</li>
+      </ol>
+      <div class="note">이 질문은 약을 바꾸거나 복용 시간을 정해 주지 않아요.</div>
+    </section>
+  </div>
+
+  <div class="dots" aria-hidden="true"><i></i><i></i><i></i></div>
+
+  <div class="actions">
+    <button class="btn">이미지로 저장</button>
+    <button class="btn sec">내 정보 수정</button>
+  </div>
+  <p class="disc">내 정보는 이 기기에서만 사용하고, 저장·공유는 직접 선택할 때만 이루어져요.</p>
+</div>
+</body>
+</html>
