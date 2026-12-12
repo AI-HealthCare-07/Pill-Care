@@ -95,11 +95,11 @@ LLM_TIMEOUT_SECONDS=30
 
 | 테이블 | 더한 칸 | 용도 |
 |---|---|---|
-| chat_sessions | `state` | 대화 흐름 기억 (고른 약, 증상, 운전 계획, guide_id) |
+| chat_sessions | `state` | 대화 흐름 기억 (고른 약, 증상, 운전 계획) |
 | chat_messages | `extracted` | 질문에서 뽑은 약·의도, 요약·요점, 답변 범위 여부, 버튼 preset_id |
 | message_sources | `text_id`(FK drug_texts), `excerpt` | 원문 근거와 답변에 쓴 문장 |
 
-`guide_id`는 백엔드의 guides 테이블이 합쳐지기 전까지 `chat_sessions.state`에 둡니다. 백엔드가 합쳐지면 `chat_sessions.document`·`guide`, `message_sources.health_content` 칸이 되살아납니다.
+가이드 화면에서 연 상담은 `chat_sessions.guide`(FK guides)로 연결합니다. `guide_id`만 보내고 `item_seqs`를 비우면 그 가이드의 약(`guides.input_snapshot.medications[].drug_id`, 매칭 안 된 약 제외)으로 상담을 시작하고, 이후 질문도 같은 약을 기억합니다. 화면에서 `item_seqs`를 주면 그쪽이 우선입니다. 남의 가이드는 404 `{"error_detail": "해당 가이드를 찾을 수 없습니다."}`.
 
 요청 예시:
 
@@ -111,7 +111,7 @@ POST /api/v1/chatbot/messages
 응답 주요 필드: `summary`, `points`, `answer`(요약+지침 합친 문장), `citations[]`, `safety_flag`(`ESCALATED`/`REFUSED`/null), `selected_drugs[]`, `drug_candidates[]`, `suggested_followups[]`, `extracted`(화면의 "내부 처리 과정" 표시용).
 
 ### API 명세서와 다른 점
-- `guide_id`는 선택 항목 (가이드 기능이 아직 없음)
+- `guide_id`는 선택 항목 (정수, 가이드 화면에서 연 상담일 때만)
 - 요청 `item_seqs`, 응답 `summary`·`points`·`selected_drugs`·`extracted`·`drug_candidates` 추가
 - 약 정보(`selected_drugs`·`drug_candidates`·약 검색)는 허가 상태 대신 `driving_class`·`driving_label`을 줌
 - 약 검색은 다른 담당의 `/api/v1/drugs/search`와 겹치지 않게 `/api/v1/chatbot/drugs`에 둠

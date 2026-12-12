@@ -10,7 +10,9 @@ from app.services.chatbot.validate import DRIVING_LABELS
 
 class ChatMessageRequest(BaseModel):
     chat_session_id: int | None = None
-    guide_id: str | None = None
+    guide_id: int | None = Field(
+        default=None, description="가이드 화면에서 연 상담이면 가이드 id (그 가이드의 약 기준으로 답함)"
+    )
     document_id: str | None = None
     question: Annotated[str, Field(min_length=1, max_length=500)]
     preset_id: str | None = None
@@ -97,7 +99,7 @@ class HistoryMessage(BaseModel):
 
 class HistoryResponse(BaseModel):
     chat_session_id: int
-    guide_id: str | None
+    guide_id: int | None
     title: str | None
     summary: str | None
     selected_drugs: list[DrugItem]
