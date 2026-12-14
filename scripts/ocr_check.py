@@ -1,8 +1,8 @@
 """실제 CLOVA로 사진을 인식해 약 이름 추출 결과를 비교한다 (OCR 개선 확인용).
 
 사용법 (프로젝트 폴더, 서버 DB가 켜져 있어야 함):
-    uv run python scripts/ocr_check.py 사진1.jpg 사진2.jpg --type DRUG_PACKAGE
-    uv run python scripts/ocr_check.py 사진*.jpg --type DRUG_PACKAGE --save-json "Claude outputs/clova"
+    uv run python -m scripts.ocr_check 사진1.jpg 사진2.jpg --type DRUG_PACKAGE
+    uv run python -m scripts.ocr_check 사진*.jpg --type DRUG_PACKAGE --save-json "Claude outputs/clova"
 출력: 사진별 v9.7 약 후보 / 포장 제품명 후보(점수) / DB 매칭 결과.
 --save-json: CLOVA 원본 응답을 저장 (규칙 조정용). 처방전·약봉투처럼 개인정보가 있는 사진은 저장하지 말 것.
 """

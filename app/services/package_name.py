@@ -128,6 +128,7 @@ def _label_names(fields: list[dict[str, Any]]) -> list[str]:
 
 def _clean(text: str) -> str:
     text = re.sub(r"[®™©]", "", text)
+    text = re.sub(r"(?<=[가-힣])R$", "", text)  # 등록상표 ®를 OCR이 R로 읽은 경우
     return re.sub(r"^[\s\[\]【】()（）:：·]+|[\s\[\]【】()（）:：·]+$", "", text)
 
 

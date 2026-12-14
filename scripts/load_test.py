@@ -1,8 +1,8 @@
 """주요 API 응답시간 P95 측정 (평가 5-1 근거). 서버를 띄운 뒤 실행한다.
 
 사용법:
-    uv run python scripts/load_test.py --base http://localhost:8000 --requests 50 --concurrency 10
-    uv run python scripts/load_test.py --base https://배포주소 --image Claude\\ outputs/test_prescription.png --out p95.md
+    uv run python -m scripts.load_test --base http://localhost:8000 --requests 50 --concurrency 10
+    uv run python -m scripts.load_test --base https://배포주소 --image Claude\\ outputs/test_prescription.png --out p95.md
 - 비로그인 세션 토큰으로 실행 (임시 사용자 1명 생성)
 - 측정 API: 약 검색·상세, 운전 주의 분석, 가이드 생성(같은 입력 재사용)·조회, 챗봇 추천 질문·답변, (선택) OCR 업로드
 - 약은 DB에서 검색되는 품목을 자동으로 골라 쓴다 (--keyword로 검색어 변경)

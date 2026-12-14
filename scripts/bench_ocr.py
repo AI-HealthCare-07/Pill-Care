@@ -1,7 +1,7 @@
 """OCR 동시 처리 효과 측정 (평가 3-2·5-5 근거). 실제 CLOVA 키(.env)로 순차 vs 동시 호출 시간을 비교한다.
 
 사용법 (프로젝트 폴더에서):
-    uv run python scripts/bench_ocr.py 사진1.png 사진2.png 사진3.png --runs 3
+    uv run python -m scripts.bench_ocr 사진1.png 사진2.png 사진3.png --runs 3
 결과: 회차별 순차·동시 소요 시간(ms), 평균, 개선율. --out 결과.md 로 표 저장.
 원본 이미지는 메모리에서만 쓰고 저장하지 않는다.
 """

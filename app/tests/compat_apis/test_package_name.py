@@ -1,6 +1,9 @@
 """포장 사진 제품명 찾기: 회사명 제외, 조각 합치기(코푸+시럽), 두 줄 이름, DB 이름 우선.
 필드 좌표는 실제 포장 사진(코푸시럽·나자케어·피나윈 상자 앞면) 배치를 본떠 만든 CLOVA 형식 응답."""
 
+import json
+from pathlib import Path
+
 from tortoise.contrib.test import TestCase
 
 from app.models.drugs import Drug
@@ -79,6 +82,20 @@ BACK = payload(
         ("유한양행", 40, 900, 200, 60),
     ]
 )
+
+
+FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "clova"
+
+
+class TestRealClovaPackages(TestCase):
+    """실제 CLOVA 응답(포장 앞면 사진 3장, 개인정보 없음)으로 확인."""
+
+    async def test_real_photos(self):
+        expected = {"cofu": "코푸시럽", "nazacare": "나자케어나잘스프레이액", "finawin": "피나윈정1mg"}
+        for name, product in expected.items():
+            names = await resolve_package_names(json.loads((FIXTURES / f"{name}.json").read_text(encoding="utf-8")))
+            assert names[0].text == product, (name, names)
+            assert all("유한양행" not in n.text and not n.text.endswith(("파마", "제약", "R")) for n in names)
 
 
 class TestPackageName(TestCase):
