@@ -15,6 +15,7 @@ from app.models.drugs import (
     TextSection,
     TextSource,
 )
+from app.models.guides import Guide
 from app.models.users import Gender, User
 from app.services.chatbot.text_utils import normalize_db_name
 from app.services.jwt import JwtService
@@ -169,3 +170,17 @@ async def make_user(email: str = "chat@example.com") -> tuple[User, dict[str, st
     )
     token = JwtService().create_access_token(user)
     return user, {"Authorization": f"Bearer {token}"}
+
+
+async def make_guide(user: User, item_seqs: list[str]) -> Guide:
+    """가이드 서비스가 만드는 것과 같은 모양의 input_snapshot (약은 drug_id로 기억)."""
+    drug_ids = dict(await Drug.filter(item_seq__in=item_seqs).values_list("item_seq", "id"))
+    meds = [{"medication_id": i + 1, "drug_id": drug_ids[s], "raw_name": s} for i, s in enumerate(item_seqs)]
+    meds.append({"medication_id": 99, "drug_id": None, "raw_name": "인식못한약"})  # 매칭 안 된 약은 건너뜀
+    return await Guide.create(
+        user=user,
+        input_hash="test",
+        input_snapshot={"medications": meds, "life_profile": None},
+        model="template",
+        prompt_version="test",
+    )

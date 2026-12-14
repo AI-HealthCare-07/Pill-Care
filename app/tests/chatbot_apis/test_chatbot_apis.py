@@ -5,10 +5,10 @@ from starlette import status
 from tortoise.contrib.test import TestCase
 
 from app.main import app
-from app.models.chat import MessageSource
+from app.models.chat import ChatSession, MessageSource
 from app.models.guides import SourceType
 from app.services.chatbot import llm
-from app.tests.chatbot.seed import A, make_user, seed_drugs
+from app.tests.chatbot.seed import A, C, make_guide, make_user, seed_drugs
 
 URL = "/api/v1/chatbot"
 
@@ -19,7 +19,7 @@ class TestChatbotApis(TestCase):
         await seed_drugs()
         self._orig_parse = llm.parse
         llm.parse = AsyncMock(return_value=None)
-        _, self.h = await make_user()
+        self.user, self.h = await make_user()
         self.client = AsyncClient(transport=ASGITransport(app=app), base_url="http://test", headers=self.h)
 
     async def asyncTearDown(self):
@@ -81,12 +81,10 @@ class TestChatbotApis(TestCase):
     async def test_history_and_feedback(self):
         b1 = (await self.client.post(f"{URL}/messages", json={"question": "콧물이 나요", "item_seqs": [A]})).json()
         sid = b1["chat_session_id"]
-        await self.client.post(
-            f"{URL}/messages", json={"chat_session_id": sid, "question": "졸려요?", "guide_id": "g1"}
-        )
+        await self.client.post(f"{URL}/messages", json={"chat_session_id": sid, "question": "졸려요?"})
         hist = (await self.client.get(f"{URL}/sessions/{sid}/messages")).json()
         assert [m["role"] for m in hist["messages"]] == ["USER", "ASSISTANT", "USER", "ASSISTANT"]
-        assert hist["title"] == "콧물이 나요" and hist["guide_id"] == "g1"
+        assert hist["title"] == "콧물이 나요" and hist["guide_id"] is None
         cite = hist["messages"][1]["citations"][0]
         assert cite["item_name"].startswith("테스트코감정") and cite["source_name"] and cite["excerpt"]
         f1 = await self.client.post(f"{URL}/messages/{b1['message_id']}/feedback", json={"rating": "UP"})
@@ -111,3 +109,61 @@ class TestChatbotApis(TestCase):
         r = await self.client.post(f"{URL}/messages", json={"question": "먹으면 졸릴까요?", "item_seqs": [A]})
         srcs = await MessageSource.filter(message_id=r.json()["message_id"], source_type=SourceType.DRUG_TEXT)
         assert srcs and srcs[0].text_id and "졸음" in srcs[0].excerpt  # type: ignore[attr-defined]
+
+
+class TestChatbotGuideLink(TestCase):
+    """가이드 화면에서 연 상담: guide_id만 보내도 그 가이드의 약 기준으로 답한다."""
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        await seed_drugs()
+        self._orig_parse = llm.parse
+        llm.parse = AsyncMock(return_value=None)
+        self.user, h = await make_user()
+        self.client = AsyncClient(transport=ASGITransport(app=app), base_url="http://test", headers=h)
+
+    async def asyncTearDown(self):
+        await self.client.aclose()
+        llm.parse = self._orig_parse
+        await super().asyncTearDown()
+
+    async def _ask(self, **body):
+        return await self.client.post(f"{URL}/messages", json={"question": "이 약은 졸음을 유발하나요?", **body})
+
+    async def test_guide_drugs_are_used_without_item_seqs(self):
+        guide = await make_guide(self.user, [A])
+        r = await self._ask(guide_id=guide.id, preset_id="Q1", input_mode="BUTTON")
+        body = r.json()
+        assert r.status_code == 200
+        assert [d["item_seq"] for d in body["selected_drugs"]] == [A]
+        assert body["citations"] and "졸음" in body["citations"][0]["excerpt"]
+        session = await ChatSession.get(id=body["chat_session_id"])
+        assert session.guide_id == guide.id  # type: ignore[attr-defined]
+        assert "guide_id" not in (session.state or {})
+
+    async def test_guide_id_as_string_from_route(self):
+        guide = await make_guide(self.user, [A])
+        r = await self._ask(guide_id=str(guide.id))
+        assert r.status_code == 200 and r.json()["selected_drugs"][0]["item_seq"] == A
+
+    async def test_later_turns_keep_guide_drugs_and_history_shows_guide(self):
+        guide = await make_guide(self.user, [A, C])
+        sid = (await self._ask(guide_id=guide.id)).json()["chat_session_id"]
+        b2 = (
+            await self.client.post(f"{URL}/messages", json={"chat_session_id": sid, "question": "운전해도 돼요?"})
+        ).json()
+        assert {d["item_seq"] for d in b2["selected_drugs"]} == {A, C}
+        hist = (await self.client.get(f"{URL}/sessions/{sid}/messages")).json()
+        assert hist["guide_id"] == guide.id
+
+    async def test_item_seqs_from_screen_win_over_guide(self):
+        guide = await make_guide(self.user, [A])
+        body = (await self._ask(guide_id=guide.id, item_seqs=[C])).json()
+        assert [d["item_seq"] for d in body["selected_drugs"]] == [C]
+
+    async def test_other_users_guide_is_404(self):
+        other, _ = await make_user("guide-owner@example.com")
+        guide = await make_guide(other, [A])
+        r = await self._ask(guide_id=guide.id)
+        assert r.status_code == 404 and r.json() == {"error_detail": "해당 가이드를 찾을 수 없습니다."}
+        assert not await ChatSession.filter(user_id=self.user.id).exists()
