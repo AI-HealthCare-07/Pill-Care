@@ -101,6 +101,8 @@ LLM_TIMEOUT_SECONDS=30
 
 가이드 화면에서 연 상담은 `chat_sessions.guide`(FK guides)로 연결합니다. `guide_id`만 보내고 `item_seqs`를 비우면 그 가이드의 약(`guides.input_snapshot.medications[].drug_id`, 매칭 안 된 약 제외)으로 상담을 시작하고, 이후 질문도 같은 약을 기억합니다. 화면에서 `item_seqs`를 주면 그쪽이 우선입니다. 남의 가이드는 404 `{"error_detail": "해당 가이드를 찾을 수 없습니다."}`.
 
+한 세션은 처음 연결된 가이드를 유지합니다. 이미 가이드가 연결된 세션에 다른 `guide_id`가 오면 (본인 가이드인지 확인만 하고) 연결을 바꾸지 않습니다. 다른 가이드로 상담하려면 `session_id` 없이 새 세션을 시작하세요(프론트는 가이드가 바뀌면 새 세션을 만듭니다).
+
 요청 예시:
 
 ```json
