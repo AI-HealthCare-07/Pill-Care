@@ -1,0 +1,189 @@
+"""OCR 파트(조예진) Raw V2.2 약 이름 엔진 연결부.
+
+- 엔진 코드(app/services/ocr_engine/)는 원본 그대로 쓰고, 제품 목록만 PostgreSQL drugs 테이블에서 만들어 넘긴다.
+- CLOVA 응답 → raw_v1으로 글자 조각 복원 → DrugNameEngine.candidates() → DB에 있는 제품 후보 (근거 필드·함량 대조 포함)
+- 회사명·포장 문구는 사전에 없으므로 후보가 되지 않는다. 함량이 다르면 selection_blocked로 선택을 막는다.
+- 1회량·횟수·일수는 이 엔진이 다루지 않으므로 기존 파서(v9.7·규칙) 결과와 이어 붙인다 (documents.py).
+"""
+
+import asyncio
+from dataclasses import dataclass
+from typing import Any
+
+from app.core import default_logger
+from app.models.drugs import Drug
+from app.services.drug_text import normalize_name
+from app.services.ocr_engine import product_index, raw_v1
+from app.services.ocr_engine.name_v22 import DrugNameEngine
+from app.services.prescription_parser import ParsedItem, _mark_unconfirmed
+
+ENGINE_MODEL = "RAW_V2.2"
+MAX_CANDIDATES = 3
+
+
+@dataclass
+class _Cache:
+    key: tuple[int, str] | None = None
+    engine: DrugNameEngine | None = None
+
+
+_cache = _Cache()
+_lock = asyncio.Lock()
+
+
+def _status(cancel_status: str | None) -> str | None:
+    # 엔진은 status가 '정상' 또는 None인 제품만 후보로 씀 (취하·만료 제외)
+    if not cancel_status or "정상" in cancel_status:
+        return "정상"
+    return cancel_status
+
+
+def _drug_type(is_prescription: bool | None) -> str | None:
+    if is_prescription is None:
+        return None
+    return "전문의약품" if is_prescription else "일반의약품"
+
+
+async def get_engine() -> DrugNameEngine:
+    """drugs 테이블이 바뀌면(개수·최종 수정 시각) 다시 만든다. 만들기는 스레드에서 (수만 건이면 수 초)."""
+    count = await Drug.all().count()
+    latest = await Drug.all().order_by("-updated_at").limit(1).values_list("updated_at", flat=True)
+    key = (count, str(latest[0] if latest else None))
+    async with _lock:
+        if _cache.engine is not None and _cache.key == key:
+            return _cache.engine
+        rows = await Drug.all().values("item_seq", "item_name", "is_prescription", "cancel_status")
+        products = [
+            product_index.derive(
+                {
+                    "item_seq": str(r["item_seq"]),
+                    "name": r["item_name"],
+                    "norm": normalize_name(r["item_name"]),
+                    "drug_type": _drug_type(r["is_prescription"]),
+                    "status": _status(r["cancel_status"]),
+                }
+            )
+            for r in rows
+            if r["item_name"]
+        ]
+        _cache.engine = await asyncio.to_thread(DrugNameEngine, products)
+        _cache.key = key
+        default_logger.info("OCR 약 이름 엔진 준비: 제품 %s개", len(products))
+        return _cache.engine
+
+
+def pages_from_payload(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    """원본 batch_ocr_eval_v22.pages_from_payload와 같은 형식."""
+    pages = []
+    for _, tokens in raw_v1.extract(payload):
+        text, order, notes = raw_v1.reconstruct(tokens)
+        pages.append(
+            {
+                "native_text": raw_v1.native_text(tokens),
+                "reconstructed_text": text,
+                "tokens": tokens,
+                "reading_order": order,
+                "warnings": notes,
+            }
+        )
+    return pages
+
+
+def ocr_name(hit: dict[str, Any], pages: list[dict[str, Any]]) -> str:
+    """후보의 이름 근거 필드만 이어 붙인 OCR 글자 (예: '코푸 시럽', '피나윈 정 1mg')."""
+    ev = hit["evidence"][0]
+    tokens = {t["id"]: t["text"] for t in pages[ev["page"]]["tokens"]}
+    ids = ev.get("name_field_ids") or ev["field_ids"]
+    words = [tokens[i] for i in ids if i in tokens]
+    # 이름 뒤에 바로 붙은 함량·제형 조각도 OCR 원문으로 보여 줌
+    for i in ev["field_ids"]:
+        if i not in ids and i in tokens and (product_index.strength(tokens[i]) or tokens[i] in product_index.FORMS):
+            words.append(tokens[i])
+    return " ".join(words) or hit["name"]
+
+
+def field_keys(hit: dict[str, Any]) -> set[str]:
+    """v9.7 필드 id 형식('p0_f12')으로 바꾼 근거 필드."""
+    return {f"p{ev['page']}_f{i}" for ev in hit["evidence"] for i in ev["field_ids"]}
+
+
+def brief(hit: dict[str, Any]) -> dict[str, Any]:
+    ev = hit["evidence"][0]
+    return {
+        "item_seq": str(hit["item_seq"]),
+        "name": hit["name"],
+        "score": hit["score"],
+        "match_type": hit["match_type"],
+        "strength_status": ev.get("strength_status"),
+        "observed_strengths": ev.get("observed_strengths", []),
+        "selection_blocked": bool(hit.get("selection_blocked")),
+    }
+
+
+async def name_candidates(payload: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """(엔진 후보 원본, 페이지). 실패하면 빈 목록 (기존 파서 결과로 진행)."""
+    try:
+        pages = pages_from_payload(payload)
+        engine = await get_engine()
+        return engine.candidates(pages), pages
+    except Exception:
+        default_logger.exception("OCR 약 이름 엔진 실패")
+        return [], []
+
+
+def link_items(
+    items: list[ParsedItem], hits: list[dict[str, Any]], pages: list[dict[str, Any]], *, package: bool = False
+) -> list[ParsedItem]:
+    """기존 파서 항목(용량·횟수·일수)에 엔진 후보를 붙이고, 파서가 못 찾은 약은 항목으로 추가한다.
+    연결 기준: v9.7 근거 필드가 겹치거나, 이름(정규화)이 서로 포함될 때.
+    package=True(포장 사진): 엔진 후보가 없는 파서 항목은 버림 (v9.7 포장 후보는 '남성형'처럼 큰 글씨 추정이라)."""
+    linked_fields = _attach(items, hits, pages)
+    if package:
+        items = [i for i in items if i.engine_candidates]
+    return items + _missing_items(hits, pages, linked_fields, has_items=bool(items))
+
+
+def _attach(items: list[ParsedItem], hits: list[dict[str, Any]], pages: list[dict[str, Any]]) -> set[str]:
+    names = {id(h): normalize_name(ocr_name(h, pages)) for h in hits}
+    linked_fields: set[str] = set()
+    for item in items:
+        keys = set(item.field_ids)
+        linked = [h for h in hits if keys and field_keys(h) & keys]
+        if not linked:
+            n = normalize_name(item.raw_name)
+            linked = [
+                h for h in hits if len(names[id(h)]) >= 2 and (names[id(h)] in n or (len(n) >= 2 and n in names[id(h)]))
+            ]
+        item.engine_candidates = [brief(h) for h in linked[:MAX_CANDIDATES]]
+        usable = [h for h in linked if not h.get("selection_blocked")]
+        if usable:
+            # 엔진이 이름 뒤 제형·함량까지 찾았으면 그 OCR 글자를 이름으로 (예: '피나윈' → '피나윈 정 1mg')
+            full = ocr_name(usable[0], pages)
+            if normalize_name(item.raw_name) in normalize_name(full):
+                item.raw_name = full
+        for h in linked:
+            linked_fields |= field_keys(h)
+    return linked_fields
+
+
+def _missing_items(
+    hits: list[dict[str, Any]], pages: list[dict[str, Any]], linked_fields: set[str], *, has_items: bool
+) -> list[ParsedItem]:
+    """파서가 놓친 약 (포장 앞·뒷면, 표 복원 실패 등): 같은 글자 근거끼리 묶어 가장 좋은 후보를 항목으로."""
+    groups: dict[frozenset[str], list[dict[str, Any]]] = {}
+    for h in hits:
+        if h.get("selection_blocked") or field_keys(h) & linked_fields:
+            continue
+        groups.setdefault(frozenset(field_keys(h)), []).append(h)
+    strong = 1.0 if has_items else 0.69  # 파서 항목이 있으면 확실한 후보만 추가 (중복 방지)
+    added = []
+    for group in groups.values():
+        best = group[0]
+        if best["score"] < strong:
+            continue
+        text = ocr_name(best, pages)
+        item = ParsedItem(raw_text=text, raw_name=text, engine_candidates=[brief(h) for h in group[:MAX_CANDIDATES]])
+        _mark_unconfirmed(item, text)
+        item.unconfirmed_fields = [f for f in item.unconfirmed_fields if f != "strength"]
+        added.append(item)
+    return added

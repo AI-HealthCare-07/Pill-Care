@@ -99,6 +99,22 @@
   - scripts/ocr_check.py: 실제 사진별 v9.7·제품명 후보·DB 매칭 비교
 - 측정 스크립트는 `uv run python -m scripts.이름` 으로 실행
 
+## OCR 통합 (예진 Raw V2.2, feature/integrated-v1.1)
+- 팀 결정: OCR은 예진 님, LLM은 영철 기준으로 통합
+- 가져온 것: integrated/pillcare/의 raw_v1, ocr_match, name_v22, product_index, drug_text → app/services/ocr_engine/ (원본 그대로, ruff·mypy 검사 제외)
+  - 원본의 SQLite 접근은 쓰지 않음 (db.py는 자리 표시), 원본 회귀 자료 v22_actual_cases.json 테스트로 동작 확인
+- 연결부: app/services/ocr_yejin.py
+  - drugs 테이블에서 제품 사전을 만들어 DrugNameEngine에 넘김 (drugs 변경 시 다시 만듦, 서버 시작 때 미리 준비, 4만 건 약 1.5초)
+  - CLOVA 응답 → raw_v1 복원 → 엔진 후보 → 기존 파서(v9.7·규칙) 항목에 연결 (근거 필드가 겹치거나 이름이 포함될 때), 파서가 놓친 약은 항목 추가
+  - 포장 사진: 엔진 후보가 없는 v9.7 큰 글씨 추정(남성형 등)은 버림
+  - 1회량·횟수·일수는 엔진이 다루지 않아 v9.7·규칙 파서 결과 유지
+- 매칭: 엔진 후보 우선, 함량 불일치(selection_blocked) 후보 제외
+  - 자동 연결은 기존 정확 일치 규칙과 같은 약이거나 엔진이 함량까지 일치시킨 경우만, 그 외 사용자 확인
+- 제거: 포장 제품명 보완(package_name.py) → 엔진으로 대체
+- 데이터: scripts/load_mfds.py — 예진 님 SQLite(약 4만 건) 또는 허가정보 CSV에서 없는 품목만 drugs·drug_texts에 추가 (MFDS_PERMIT, 마이그레이션 8)
+- 평가: scripts/ocr_eval.py — 저장한 CLOVA JSON 폴더 일괄 평가, 정답표(file,item_seq)로 Top1·Top5, DB에 없는 정답 따로 집계
+- 확인: 실제 CLOVA 응답 3장 + 원본 회귀 4건 모두 1순위 정답, 테스트 211개 통과
+
 ## 확인
 - 테스트 197개 통과 (기존 178 + 통합 19), ruff·mypy(전체) 통과, OCR 회귀 테스트 통과
 - 로컬 부하 테스트(샘플 DB, OCR Stub, LLM 미사용, 요청 50회·동시 10): 모든 API P95 0.2초 이내. 실제 CLOVA·LLM 환경 수치는 scripts/load_test.py로 다시 측정 필요

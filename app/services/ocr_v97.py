@@ -105,6 +105,7 @@ def to_item(med: dict[str, Any]) -> ParsedItem | None:
     if item.ocr_confidence is not None and item.ocr_confidence < LOW_NAME_CONFIDENCE:
         item.unconfirmed_fields.insert(0, "drug_name")
     item.possible_repeat = bool(med.get("possible_repeat"))
+    item.field_ids = list((med.get("field_evidence") or {}).get("drug_name") or med.get("source_field_ids") or [])
     return item
 
 

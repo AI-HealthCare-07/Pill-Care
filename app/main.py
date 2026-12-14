@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -6,6 +7,7 @@ from fastapi.responses import ORJSONResponse
 
 from app.apis.v1 import v1_routers
 from app.core.db.databases import initialize_tortoise
+from app.services import ocr_yejin
 from app.services.recovery import recover_stale_jobs
 
 
@@ -13,6 +15,9 @@ from app.services.recovery import recover_stale_jobs
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     # register_tortoise가 DB 연결 후 이 lifespan을 실행함
     await recover_stale_jobs()
+    # OCR 약 이름 엔진(제품 사전) 미리 준비: 첫 업로드가 느려지지 않게 (실패해도 업로드 때 다시 만듦)
+    warmup = asyncio.create_task(ocr_yejin.get_engine())
+    warmup.add_done_callback(lambda t: t.exception())
     yield
 
 

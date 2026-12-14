@@ -42,6 +42,9 @@ class ParsedItem:
     # OCR v9.7 결과가 있을 때만 채움: 약 이름 글자 중 최저 인식 신뢰도, 같은 약 중복 인식 의심
     ocr_confidence: float | None = None
     possible_repeat: bool = False
+    # OCR 근거 필드(v9.7 형식 'p0_f12')와 OCR 파트 약 이름 엔진(Raw V2.2) 후보
+    field_ids: list[str] = field(default_factory=list)
+    engine_candidates: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass
@@ -53,8 +56,6 @@ class ParsedPrescription:
     detected_doc_type: str | None = None
     notices: list[str] = field(default_factory=list)
     review_reasons: list[str] = field(default_factory=list)
-    # 포장 사진일 때 제품명 후보 (점수 높은 순, 첫 번째를 복약 항목으로 만듦)
-    package_names: list[dict[str, Any]] = field(default_factory=list)
 
     def to_json(self) -> dict[str, Any]:
         data = asdict(self)
