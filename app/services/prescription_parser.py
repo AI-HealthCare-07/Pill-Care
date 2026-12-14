@@ -53,6 +53,8 @@ class ParsedPrescription:
     detected_doc_type: str | None = None
     notices: list[str] = field(default_factory=list)
     review_reasons: list[str] = field(default_factory=list)
+    # 포장 사진일 때 제품명 후보 (점수 높은 순, 첫 번째를 복약 항목으로 만듦)
+    package_names: list[dict[str, Any]] = field(default_factory=list)
 
     def to_json(self) -> dict[str, Any]:
         data = asdict(self)
