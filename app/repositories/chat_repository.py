@@ -2,14 +2,26 @@ from typing import Any
 
 from app.models.chat import ChatMessage, ChatSession, MessageFeedback, MessageSource
 from app.models.drugs import Drug
+from app.models.guides import Guide
 
 
 class ChatRepository:
     async def get_session(self, session_id: int) -> ChatSession | None:
         return await ChatSession.get_or_none(id=session_id)
 
-    async def create_session(self, user_id: int) -> ChatSession:
-        return await ChatSession.create(user_id=user_id, state={})
+    async def create_session(self, user_id: int, guide_id: int | None = None) -> ChatSession:
+        return await ChatSession.create(user_id=user_id, guide_id=guide_id, state={})
+
+    async def get_user_guide(self, user_id: int, guide_id: int) -> Guide | None:
+        return await Guide.get_or_none(id=guide_id, user_id=user_id)
+
+    async def guide_item_seqs(self, guide_id: int) -> list[str]:
+        """가이드에 담긴 약(input_snapshot.medications[].drug_id)의 item_seq. 순서 유지, 매칭 안 된 약은 건너뜀."""
+        guide = await Guide.get_or_none(id=guide_id)
+        meds = (guide.input_snapshot or {}).get("medications", []) if guide else []
+        drug_ids = [m["drug_id"] for m in meds if m.get("drug_id")]
+        seq_by_id = dict(await Drug.filter(id__in=drug_ids).values_list("id", "item_seq"))
+        return list(dict.fromkeys(seq_by_id[i] for i in drug_ids if i in seq_by_id))
 
     async def recent_messages(self, session: ChatSession, limit: int = 12) -> list[ChatMessage]:
         rows = await ChatMessage.filter(session=session).order_by("-created_at", "-id").limit(limit)

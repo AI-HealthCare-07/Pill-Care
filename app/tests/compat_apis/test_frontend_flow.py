@@ -384,7 +384,7 @@ class TestIntegrationUpgrades(TestCase):
 
             session = await ChatSession.get(id=chat.json()["chat_session_id"])
             assert str(session.guide_id) == g["guide_id"]  # type: ignore[attr-defined]
-            # 다른 사용자의 가이드 번호를 보내면 연결하지 않음
+            # 다른 사용자의 가이드 번호를 보내면 거절
             other = await client.post(
                 "/api/v1/chatbot/messages",
                 headers={"X-Session-Token": "sess_other1234"},
@@ -395,7 +395,7 @@ class TestIntegrationUpgrades(TestCase):
                     "question": "처방전에는 언제 먹으라고 적혀 있나요?",
                 },
             )
-            assert not other.json()["answer"].startswith("처방전(직접 확인한 내용)")
+            assert other.status_code == 404  # #16: 남의 가이드는 404
 
     async def test_drug_detail_uses_ingredients_and_actions(self):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:

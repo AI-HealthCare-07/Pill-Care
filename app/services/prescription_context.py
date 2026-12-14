@@ -6,14 +6,7 @@
 
 from app.models.guides import Guide
 from app.models.medications import Medication
-from app.models.users import User
 from app.services.med_context import dose_text, frequency_text
-
-
-async def owned_guide(user: User, guide_id: str | None) -> Guide | None:
-    if not guide_id or not str(guide_id).isdigit():
-        return None
-    return await Guide.get_or_none(id=int(guide_id), user_id=user.id)
 
 
 def prescribed_line(med: Medication) -> str:

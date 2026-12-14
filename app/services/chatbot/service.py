@@ -22,9 +22,10 @@ from app.repositories.drug_repository import drug_summaries
 from app.services.chatbot.pipeline import answer_turn
 from app.services.chatbot.types import ChatState, Evidence
 from app.services.chatbot.validate import DRIVING_SAFETY_NOTICE, SOURCE_NAME
-from app.services.prescription_context import owned_guide, prescribed_dosages
+from app.services.prescription_context import prescribed_dosages
 
 SESSION_NOT_FOUND = "해당 챗봇 대화 세션을 찾을 수 없습니다."
+GUIDE_NOT_FOUND = "해당 가이드를 찾을 수 없습니다."
 MESSAGE_NOT_FOUND = "피드백을 남길 챗봇 메시지를 찾을 수 없습니다."
 FEEDBACK_EXISTS = "이미 피드백을 남긴 메시지입니다."
 
@@ -60,24 +61,34 @@ class ChatbotService:
 
     async def send(self, user: User, req: ChatMessageRequest) -> ChatMessageResponse:
         started = time.perf_counter()
+        if req.guide_id is not None and await self.repo.get_user_guide(user.id, req.guide_id) is None:
+            raise ChatbotError(404, GUIDE_NOT_FOUND)
         if req.chat_session_id:
             session = await self._owned_session(user, req.chat_session_id)
+            if req.guide_id is not None and session.guide_id is None:  # type: ignore[attr-defined]
+                session.guide_id = req.guide_id  # type: ignore[attr-defined]
         else:
-            session = await self.repo.create_session(user.id)
+            session = await self.repo.create_session(user.id, req.guide_id)
 
-        # [백엔드 머지] 가이드에 연결된 대화: chat_sessions.guide 기록 + 처방 복용법 전달
-        guide = await owned_guide(user, req.guide_id)
-        if guide is not None and session.guide_id != guide.id:  # type: ignore[attr-defined]
-            session.guide = guide
+        state = ChatState.model_validate(session.state or {})
+        selected = req.item_seqs
+        guide_id: int | None = session.guide_id  # type: ignore[attr-defined]
+        if selected is None and guide_id is not None and not state.item_seqs:
+            # 가이드에서 연 상담: 화면에서 약을 따로 고르지 않았으면 그 가이드의 약으로 시작
+            selected = await self.repo.guide_item_seqs(guide_id) or None
+
         recent = await self.repo.recent_messages(session)
         history = [{"role": m.role.value.lower(), "content": m.content} for m in recent]
         result = await answer_turn(
-            ChatState.model_validate(session.state or {}),
+            state,
             history,
             req.question,
             preset_id=req.preset_id,
-            selected_item_seqs=req.item_seqs,
-            prescribed=await prescribed_dosages(guide),
+            selected_item_seqs=selected,
+            # [백엔드 머지] 가이드에 연결된 대화면 사용자가 확인한 처방 복용법을 함께 넘김 (Q3 답변에 우선 표시)
+            prescribed=await prescribed_dosages(
+                await self.repo.get_user_guide(user.id, guide_id) if guide_id else None
+            ),
         )
         latency_ms = int((time.perf_counter() - started) * 1000)
 
@@ -86,7 +97,7 @@ class ChatbotService:
             role=ChatRole.USER,
             input_type=req.input_mode,
             content=req.question,
-            extracted={"preset_id": req.preset_id, "guide_id": req.guide_id} if req.preset_id or req.guide_id else None,
+            extracted={"preset_id": req.preset_id} if req.preset_id else None,
         )
         message = await self.repo.create_message(
             session,
@@ -115,10 +126,7 @@ class ChatbotService:
                 for e in result.evidence
             ],
         )
-        state = result.state.model_dump()
-        if req.guide_id:  # 가이드 FK는 chat_sessions.guide에 기록 (state 값은 기존 호환용으로 유지)
-            state["guide_id"] = req.guide_id
-        session.state = state
+        session.state = result.state.model_dump()
         if not session.title:
             session.title = req.question[:30]
         await session.save()
@@ -156,7 +164,7 @@ class ChatbotService:
         state = ChatState.model_validate(session.state or {})
         return HistoryResponse(
             chat_session_id=session.id,
-            guide_id=(session.state or {}).get("guide_id"),
+            guide_id=session.guide_id,  # type: ignore[attr-defined]
             title=session.title,
             summary=session.summary,
             selected_drugs=[DrugItem(**d) for d in await drug_summaries(state.item_seqs)],

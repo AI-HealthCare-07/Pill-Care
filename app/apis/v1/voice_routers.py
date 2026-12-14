@@ -32,7 +32,7 @@ class VoiceCommandRequest(BaseModel):
     recognized_text: Annotated[str, Field(min_length=1, max_length=100, description="STT 결과 (예: '3번')")]
     chat_session_id: int | None = None
     item_seqs: list[Annotated[str, Field(max_length=20)]] | None = None
-    guide_id: int | str | None = Field(None, description="가이드에 연결된 대화면 처방 복용법을 함께 사용")
+    guide_id: int | None = Field(None, description='가이드 화면에서 연 상담이면 가이드 id ("12" 같은 문자열도 허용)')
 
 
 def parse_number(text: str) -> int | None:
@@ -88,7 +88,7 @@ async def voice_command(
                 preset_id=preset["preset_id"],
                 input_mode=ChatInputType.VOICE,
                 item_seqs=body.item_seqs,
-                guide_id=str(body.guide_id) if body.guide_id is not None else None,
+                guide_id=body.guide_id,
             ),
         )
     except ChatbotError as e:
