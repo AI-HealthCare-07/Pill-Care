@@ -405,3 +405,44 @@ class TestIntegrationUpgrades(TestCase):
             assert detail["dur_info"] == ["다른 감기약: 함께 복용 금지"]
             plain = (await client.get("/api/v1/drugs/SAMPLE0005", headers=GUEST)).json()
             assert plain["dur_info"] == []
+
+
+class TestVoiceCommands(TestCase):
+    async def asyncSetUp(self) -> None:
+        await super().asyncSetUp()
+        await seed_sample()
+
+    async def test_number_keyword_and_free_question(self):
+        from app.models.chat import VoiceCommandLog
+
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            g = (
+                await client.post(
+                    "/api/v1/guides/generate",
+                    headers=GUEST,
+                    json={"confirmed_medications": [{"item_seq": "SAMPLE0003"}]},
+                )
+            ).json()
+
+            async def say(text: str) -> dict:
+                r = await client.post(
+                    "/api/v1/chatbot/voice-commands",
+                    headers=GUEST,
+                    json={"recognized_text": text, "guide_id": g["guide_id"], "item_seqs": ["SAMPLE0003"]},
+                )
+                assert r.status_code == 200, r.text
+                return r.json()
+
+            assert (await say("일 번"))["preset_id"] == "Q1"
+            assert (await say("둘"))["preset_id"] == "Q2"
+            # 번호 대신 질문 내용을 말함 → 핵심어로 추천 질문 선택
+            by_word = await say("이거 먹으면 어지러워요?")
+            assert by_word["preset_id"] == "Q4" and by_word["result"] == "MATCHED"
+            # 번호·핵심어가 아닌 문장 → 그대로 질문
+            free = await say("이 약은 술이랑 같이 먹어도 돼요")
+            assert free["result"] == "FREE_QUESTION" and free["preset_id"] is None
+            assert free["answer"]["answer"]
+            # 없는 번호는 다시 말해 달라고 안내
+            bad = await say("7번")
+            assert bad["result"] == "INVALID_NUMBER" and bad["answer"] is None
+            assert await VoiceCommandLog.filter(result="FREE_QUESTION").count() == 1

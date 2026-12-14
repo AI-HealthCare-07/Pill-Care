@@ -41,11 +41,14 @@ export default async function chat({ args }) {
   async function voiceAsk(text) {
     if (busy) return;
     setBusy(true);
-    log.append(h("div", { class: "bubble me" }, `🎤 ${text}`));
+    const mine = h("div", { class: "bubble me" }, `🎤 ${text}`);
+    log.append(mine);
     try {
       const sessionId = state.chatGuideId === guideId ? state.chatSessionId : null;
       const r = await sendVoiceCommand({ recognized_text: text, chat_session_id: sessionId || undefined, item_seqs: itemSeqs.length ? itemSeqs : undefined, guide_id: guideId });
       if (r.answer) {
+        // 어떤 질문으로 알아들었는지 보여 줌: 번호·핵심어면 추천 질문, 아니면 말한 문장 그대로 질문
+        if (r.question_text && r.preset_id) mine.append(h("div", { class: "small", style: "opacity:.85;margin-top:4px" }, `→ ${r.parsed_number ? `${r.parsed_number}번 ` : ""}${r.question_text}`));
         state.chatSessionId = r.answer.chat_session_id;
         state.chatGuideId = guideId;
         log.append(answerBubble(r.answer));
@@ -187,11 +190,14 @@ export default async function chat({ args }) {
   async function voiceAsk(text) {
     if (busy) return;
     setBusy(true);
-    log.append(h("div", { class: "bubble me" }, `🎤 ${text}`));
+    const mine = h("div", { class: "bubble me" }, `🎤 ${text}`);
+    log.append(mine);
     try {
       const sessionId = state.chatGuideId === guideId ? state.chatSessionId : null;
       const r = await sendVoiceCommand({ recognized_text: text, chat_session_id: sessionId || undefined, item_seqs: itemSeqs.length ? itemSeqs : undefined, guide_id: guideId });
       if (r.answer) {
+        // 어떤 질문으로 알아들었는지 보여 줌: 번호·핵심어면 추천 질문, 아니면 말한 문장 그대로 질문
+        if (r.question_text && r.preset_id) mine.append(h("div", { class: "small", style: "opacity:.85;margin-top:4px" }, `→ ${r.parsed_number ? `${r.parsed_number}번 ` : ""}${r.question_text}`));
         state.chatSessionId = r.answer.chat_session_id;
         state.chatGuideId = guideId;
         log.append(answerBubble(r.answer));
