@@ -383,7 +383,7 @@ async def compat_generate_guide(
 # ================= 상담 질문지 =================
 class CompatQuestionRequest(BaseModel):
     driver_profile_id: str | None = None
-    guide_id: str | None = None
+    guide_id: int | str | None = None
     existing_medications: list[Annotated[str, Field(max_length=100)]] | None = None
     user_concern: Annotated[str | None, Field(None, max_length=300)]
 
@@ -424,15 +424,16 @@ async def compat_export_questions(
 
 # ================= 복약 기록 (가이드 저장) =================
 class RecordRequest(BaseModel):
-    guide_id: str
+    # GET /guides/{id}는 숫자, POST /guides/generate는 문자열로 돌려줘서 둘 다 받음
+    guide_id: int | str
     hospital_name: Annotated[str | None, Field(None, max_length=100)]
     prescribed_date: dt.date | None = None
     record_title: Annotated[str | None, Field(None, max_length=100)]
     consent_to_store: bool = False
 
 
-async def _user_guide(user: User, guide_id: str) -> Guide:
-    guide = await Guide.get_or_none(id=_int_id(guide_id, "가이드"), user_id=user.id)
+async def _user_guide(user: User, guide_id: int | str) -> Guide:
+    guide = await Guide.get_or_none(id=_int_id(str(guide_id), "가이드"), user_id=user.id)
     if guide is None or not guide.content:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="가이드를 찾을 수 없습니다.")
     return guide

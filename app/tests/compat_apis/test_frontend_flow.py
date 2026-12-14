@@ -130,6 +130,11 @@ class TestFrontendFlow(TestCase):
             assert records["total_count"] == 1
             assert records["records"][0]["overall_caution_code"] == "DW-01"
             assert len(records["records"][0]["drug_names"]) == 4
+            # 조회 API(GET /guides/{id})에서 받은 숫자 guide_id로 저장해도 됨 (AI 설명 갱신 후 화면 상태)
+            again = await client.post(
+                "/api/v1/records", headers=GUEST, json={"guide_id": int(g["guide_id"]), "consent_to_store": True}
+            )
+            assert again.status_code == 201, again.text
             deleted = await client.delete(f"/api/v1/records/{saved.json()['record_id']}", headers=GUEST)
             assert deleted.status_code == 200
             assert (await client.get("/api/v1/records", headers=GUEST)).json()["total_count"] == 0

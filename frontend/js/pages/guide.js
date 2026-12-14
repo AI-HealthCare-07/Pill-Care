@@ -13,8 +13,9 @@ function waitForAi(id, tries = 6) {
     try {
       const fresh = await getGuide(id);
       if (fresh.generation && fresh.generation.ai_pending) { waitForAi(id, tries - 1); return; }
-      const prev = state.guide && state.guide.guide_id === fresh.guide_id ? state.guide : {};
-      state.guide = { ...prev, ...fresh };
+      const prev = state.guide && state.guide.guide_id === String(fresh.guide_id) ? state.guide : {};
+      // 조회 API는 guide_id를 숫자로 줘서, 화면 비교·저장 요청에 쓰도록 문자열로 맞춤
+      state.guide = { ...prev, ...fresh, guide_id: String(fresh.guide_id) };
       window.dispatchEvent(new HashChangeEvent("hashchange"));
     } catch { /* 다시 시도하지 않음: 템플릿 안내로 충분 */ }
   }, 2500);
@@ -40,7 +41,7 @@ export default async function guide({ args }) {
   let g = state.guide && state.guide.guide_id === id ? state.guide : null;
   const back = h("a", { href: "#/meds", class: "small" }, "← 내 약");
   if (!g) {
-    try { g = await getGuide(id); }
+    try { g = await getGuide(id); g = { ...g, guide_id: String(g.guide_id) }; }
     catch (e) {
       return h("div", { class: "stack" }, back, e instanceof NotReadyError ? prepNotice(e) : errorNotice(e.message));
     }
