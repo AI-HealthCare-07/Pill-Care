@@ -57,13 +57,17 @@ export function signupPage() {
     field({ id: "password", label: "비밀번호", type: "password", autocomplete: "new-password", required: true, hint: "영문 대·소문자, 숫자, 특수문자를 섞어 8자 이상으로 만들어 주세요." }),
     field({ id: "nickname", label: "닉네임", required: true, maxlength: "20", autocomplete: "nickname" }),
     selectField({ id: "driver_type", label: "운전자 유형", options: DRIVER_TYPES, required: true, placeholder: "선택" }),
+    h("label", { class: "row agree", for: "agree", style: "gap:10px;align-items:flex-start;flex-wrap:nowrap" },
+      h("input", { id: "agree", name: "agree", type: "checkbox", required: true, style: "width:20px;height:20px;flex:none;margin-top:3px;accent-color:var(--brand)" }),
+      h("span", null, "서비스 제공을 위해 이메일·닉네임·운전자 유형 등 사용자 정보를 수집하고 이용하는 것에 동의해요 (필수)")),
     h("fieldset", { class: "stack", style: "gap:8px;border:0;padding:0;margin:0" },
       h("legend", { style: "font-weight:700;margin-bottom:6px" }, "필수 동의"),
-      REQUIRED_CONSENTS.map(([v, l]) => h("label", { class: "row", style: "gap:10px;align-items:flex-start" },
-        h("input", { type: "checkbox", name: "consent", value: v, required: true, style: "width:20px;height:20px;accent-color:var(--brand)" }),
+      REQUIRED_CONSENTS.map(([v, l]) => h("label", { class: "row agree", style: "gap:10px;align-items:flex-start;flex-wrap:nowrap" },
+        h("input", { type: "checkbox", name: "consent", value: v, required: true, style: "width:20px;height:20px;flex:none;margin-top:3px;accent-color:var(--brand)" }),
         h("span", null, l)))),
     msg, btn);
   wire(form, btn, msg, async (fd) => {
+    if (!fd.get("agree")) throw new Error("사용자 정보 이용에 동의해 주세요.");
     const email = String(fd.get("email")).trim();
     const password = String(fd.get("password"));
     const consents = fd.getAll("consent").map((v) => ({ consent_type: String(v), agreed: true }));

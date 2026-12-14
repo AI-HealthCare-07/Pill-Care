@@ -1,5 +1,6 @@
 import "./demo.js"; // [임시] 데모. 지우려면 이 줄과 js/demo.js 파일을 삭제하세요.
 import { auth, demoHook } from "./api.js";
+import { cardCount } from "./state.js";
 import { h, icon } from "./ui.js";
 
 import home from "./pages/home.js";
@@ -10,6 +11,7 @@ import drug from "./pages/drug.js";
 import meds from "./pages/meds.js";
 import search from "./pages/search.js";
 import chat from "./pages/chat.js";
+import questions from "./pages/questions.js";
 import consult from "./pages/consult.js";
 import me from "./pages/me.js";
 import { loginPage, signupPage } from "./pages/auth.js";
@@ -18,15 +20,17 @@ import { loginPage, signupPage } from "./pages/auth.js";
 // 홈("")은 아직 시작하지 않았으면 시작 화면(landing), 시작했으면(로그인·비로그인·데모) 업로드 화면입니다.
 const ROUTES = {
   "": (ctx) => (auth.entered ? home(ctx) : landing(ctx)),
-  scan, guide, drug, meds, search, chat, consult, me, login: loginPage, signup: signupPage,
+  scan, guide, drug, meds, search, chat, consult, questions, me, login: loginPage, signup: signupPage,
 };
 const NAV = [
   { href: "#/", key: "", label: "홈", icon: "home" },
   { href: "#/meds", key: "meds", label: "내 약", icon: "pill" },
   { href: "#/search", key: "search", label: "검색", icon: "search" },
   { href: "#/chat", key: "chat", label: "상담", icon: "chat" },
+  { href: "#/questions", key: "questions", label: "질문지", icon: "doc", sideOnly: true }, // 웹(사이드바)에만. 모바일은 플로팅 버튼
   { href: "#/me", key: "me", label: "내 정보", icon: "user" },
 ];
+const TITLES = { "": "필케어", scan: "1차 확인", guide: "운전 주의정보", drug: "약 상세", meds: "내 약", search: "약 검색", chat: "AI 상담", consult: "의료진 상담 질문지", questions: "진료 질문지", me: "내 정보", login: "로그인", signup: "회원가입" };
 const SECTION = { scan: "", guide: "meds", drug: "meds", consult: "chat", login: "me", signup: "me" }; // 하위 화면이 속한 메뉴
 
 const view = document.getElementById("view");
@@ -49,12 +53,26 @@ function renderNav() {
   document.getElementById("side").replaceChildren(
     h("a", { class: "brand", href: "#/" }, h("span", { class: "logo" }, icon("pill")), "필케어"),
     ...NAV.map((n) => h("a", { class: "nav-link", href: n.href, "aria-current": n.key === active ? "page" : null }, icon(n.icon), n.label)),
-    h("p", { class: "foot" }, "🚗 운전 중에는 사용하지 마세요. 안전한 곳에 정차한 뒤 확인해 주세요."),
+    h("p", { class: "foot" }, "운전 중에는 사용하지 마세요. 안전한 곳에 정차한 뒤 확인해 주세요."),
   );
   document.getElementById("tabs").replaceChildren(
-    ...NAV.map((n) => h("a", { class: "tab", href: n.href, "aria-current": n.key === active ? "page" : null }, icon(n.icon), n.label)),
+    ...NAV.filter((n) => !n.sideOnly).map((n) => h("a", { class: n.key === "search" ? "tab center" : "tab", href: n.href, "aria-current": n.key === active ? "page" : null }, icon(n.icon), n.label)),
   );
 }
+
+// 모바일 플로팅 질문지 버튼(오른쪽 아래). CSS에서 900px 이상·질문지 화면·시작 화면에서는 숨깁니다.
+const fab = h("a", { class: "qfab", href: "#/questions", "aria-label": "진료 질문지 열기" }, icon("doc"), h("span", { class: "qfab-n", "aria-hidden": "true" }));
+document.body.append(fab);
+const FAB_HIDDEN = ["questions", "scan", "me", "chat", "login", "signup"];
+function paintFab() {
+  const n = cardCount();
+  const badge = fab.querySelector(".qfab-n");
+  badge.textContent = n > 99 ? "99+" : String(n);
+  badge.hidden = n === 0;
+  fab.setAttribute("aria-label", n ? `진료 질문지 열기, 담긴 항목 ${n}개` : "진료 질문지 열기");
+  fab.hidden = FAB_HIDDEN.includes(parse().name); // 입력창·버튼과 겹치는 화면에서는 숨김
+}
+window.addEventListener("card-change", paintFab);
 
 let renderId = 0;
 async function render() {
@@ -63,7 +81,9 @@ async function render() {
   const page = Object.hasOwn(ROUTES, name) ? ROUTES[name] : ROUTES[""];
   // 시작 전(시작·로그인·가입 화면)에는 메뉴를 숨겨 깔끔하게 보여줍니다
   document.body.classList.toggle("bare", !auth.entered && ["", "login", "signup"].includes(name));
+  document.title = TITLES[name] && name ? `${TITLES[name]} · 필케어` : "필케어";
   renderNav();
+  paintFab();
   const banner = demoHook.enabled() && demoHook.banner ? demoHook.banner(render) : null;
   let node;
   try {

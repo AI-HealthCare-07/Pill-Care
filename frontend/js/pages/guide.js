@@ -73,7 +73,11 @@ export default async function guide({ args }) {
   });
 
   return h("div", { class: "stack" }, back,
-    h("header", { class: "page-head" }, h("div", null, h("h1", null, "운전 주의정보"), h("p", { class: "sub" }, "제출하신 약을 공식 자료로 확인한 결과예요."))),
+    h("header", { class: "hero drive" },
+      h("span", { class: "hi" }, [sum.hospital_name, fmtDate(sum.prescribed_date)].filter((x) => x && x !== "미확인").join(" · ") || "제출 결과"),
+      h("h1", null, "운전 주의정보"),
+      h("p", null, "제출하신 약을 공식 자료로 확인한 결과예요."),
+      h("div", { class: "pillrow" }, DW_ORDER.filter((c) => counts[c]).map((c) => h("span", null, `${DW[c].short} ${counts[c]}`)))),
     h("div", { class: "notice drive", role: "note" }, icon("car"), h("div", null, h("b", null, "운전 중에는 사용하지 마세요"), "안전한 곳에 정차한 뒤 확인해 주세요.")),
 
     h("section", { class: "card stack", "aria-labelledby": "ps-h" },
@@ -125,7 +129,8 @@ export default async function guide({ args }) {
 
     h("div", { class: "row" },
       h("a", { class: "btn", href: `#/chat/${encodeURIComponent(g.guide_id)}` }, icon("chat"), "AI 상담"),
-      h("a", { class: "btn secondary", href: `#/consult/${encodeURIComponent(g.guide_id)}` }, icon("doc"), "의료진 상담 질문지")),
+      h("a", { class: "btn secondary", href: `#/consult/${encodeURIComponent(g.guide_id)}` }, icon("doc"), "의료진 상담 질문지"),
+      h("a", { class: "btn secondary", href: "#/questions" }, icon("doc"), "진료 질문지 카드")),
 
     h("section", { class: "card stack", "aria-labelledby": "sv-h" },
       h("h2", { id: "sv-h" }, "기록으로 남기기"),

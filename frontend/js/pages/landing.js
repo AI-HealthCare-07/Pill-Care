@@ -21,7 +21,7 @@ export default function landing() {
       h("a", { class: "btn ghost lg block", href: "#/signup" }, "회원가입"),
     ),
     demoBtn,
-    h("p", { class: "small muted", style: "text-align:center" }, "🚗 운전 중에는 사용하지 마세요. 안전한 곳에 정차한 뒤 이용해 주세요."),
+    h("p", { class: "small muted", style: "text-align:center" }, "운전 중에는 사용하지 마세요. 안전한 곳에 정차한 뒤 이용해 주세요."),
     h("p", { class: "disclaimer" }, DISCLAIMER),
   );
 }

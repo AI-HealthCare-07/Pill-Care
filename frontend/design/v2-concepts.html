@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>필케어 디자인 ver.2 시안</title>
+<style>
+*{box-sizing:border-box;margin:0}
+body{font-family:-apple-system,"Pretendard","Apple SD Gothic Neo",sans-serif;background:#e9e9ee;color:#111;padding:32px 20px 60px}
+h1{font-size:22px;text-align:center}
+.sub{text-align:center;color:#666;font-size:14px;margin:6px 0 28px}
+.concept{max-width:900px;margin:0 auto 48px}
+.concept>h2{font-size:18px;margin-bottom:4px}
+.concept>p{font-size:13px;color:#555;margin-bottom:16px}
+.row{display:flex;gap:24px;flex-wrap:wrap;justify-content:center}
+.phone{width:300px;height:620px;border-radius:38px;border:8px solid #111;overflow:hidden;position:relative;display:flex;flex-direction:column;box-shadow:0 12px 30px rgba(0,0,0,.18)}
+.phone .body{flex:1;overflow:hidden;padding:22px 18px 0}
+.tab{display:flex;justify-content:space-around;padding:10px 0 14px;font-size:11px}
+.tab span{text-align:center}.tab i{display:block;font-style:normal;font-size:18px}
+.small{font-size:12px}.b{font-weight:700}
+/* ===== A. EasyPay : 따뜻한 크림 + 블랙 포인트 ===== */
+.A{background:#FBF4EA}
+.A .hi{font-size:13px;color:#8a7a68}
+.A h3{font-size:24px;line-height:1.25;margin:4px 0 16px}
+.A .hero{background:#fff;border-radius:26px;padding:18px;box-shadow:0 6px 18px rgba(120,90,50,.1);position:relative;overflow:hidden}
+.A .hero:after{content:"";position:absolute;right:-30px;top:-30px;width:110px;height:110px;border-radius:50%;background:#FFD9A8}
+.A .hero p{font-size:13px;color:#6b5d4d;margin:6px 0 14px;position:relative;z-index:1;width:70%}
+.A .btn{display:inline-block;background:#111;color:#fff;border-radius:99px;padding:12px 20px;font-size:14px;font-weight:600;position:relative;z-index:1}
+.A .sec{display:flex;justify-content:space-between;margin:20px 0 10px;font-size:14px;font-weight:700}
+.A .sec span{font-weight:500;color:#999;font-size:12px}
+.A .item{background:#fff;border-radius:20px;padding:12px;display:flex;gap:12px;align-items:center;margin-bottom:10px}
+.A .ic{width:42px;height:42px;border-radius:14px;display:grid;place-items:center;font-size:20px}
+.A .tag{margin-left:auto;font-size:11px;font-weight:700;padding:5px 10px;border-radius:99px}
+.A .tab{background:#fff;border-radius:26px 26px 0 0}
+/* ===== B. MoodBook : 파스텔 + 감정 칩 ===== */
+.B{background:linear-gradient(180deg,#EDE7FF,#FFE9E3 60%,#FFF6EC)}
+.B h3{font-size:22px;margin:4px 0 4px}
+.B .hi{font-size:13px;color:#6f64a8}
+.B .mood{display:flex;gap:8px;margin:16px 0}
+.B .mood div{flex:1;background:rgba(255,255,255,.75);backdrop-filter:blur(6px);border-radius:20px;padding:12px 4px;text-align:center;font-size:11px}
+.B .mood b{display:block;font-size:24px;margin-bottom:2px}
+.B .mood .on{background:#fff;box-shadow:0 4px 14px rgba(120,90,200,.25);outline:2px solid #8B7BFF}
+.B .card{background:rgba(255,255,255,.8);border-radius:26px;padding:16px;margin-bottom:12px}
+.B .bar{height:8px;border-radius:9px;background:#eee5ff;margin-top:8px;overflow:hidden}.B .bar i{display:block;height:100%;background:linear-gradient(90deg,#8B7BFF,#FF9E8A);border-radius:9px}
+.B .btn{display:block;text-align:center;background:linear-gradient(90deg,#8B7BFF,#B58CFF);color:#fff;border-radius:20px;padding:14px;font-weight:700;font-size:14px;margin-top:6px}
+.B .tab{background:rgba(255,255,255,.7)}
+/* ===== C. Payment 대시보드 : 다크 네이비 + 카드 스택 ===== */
+.C{background:#0E1230;color:#fff}
+.C .hi{font-size:13px;color:#9aa0d0}
+.C h3{font-size:22px;margin:2px 0 16px}
+.C .cards{position:relative;height:170px;margin-bottom:18px}
+.C .pc{position:absolute;left:0;right:0;border-radius:24px;padding:16px;height:140px}
+.C .pc1{background:linear-gradient(135deg,#6C5CFF,#3FA7FF);top:0;z-index:3;box-shadow:0 10px 24px rgba(80,90,255,.45)}
+.C .pc2{background:#2B2F63;top:18px;transform:scale(.94);z-index:2}
+.C .pc3{background:#1D2150;top:34px;transform:scale(.88);z-index:1}
+.C .pc small{opacity:.8;font-size:11px}.C .pc b{display:block;font-size:17px;margin:6px 0 14px}
+.C .chip{display:inline-block;background:rgba(255,255,255,.22);border-radius:99px;padding:4px 10px;font-size:11px;margin-right:4px}
+.C .quick{display:flex;gap:10px;margin-bottom:16px}
+.C .quick div{flex:1;background:#1A1E4A;border-radius:18px;padding:12px 0;text-align:center;font-size:11px;color:#c9ceff}
+.C .quick i{display:block;font-style:normal;font-size:20px;margin-bottom:3px}
+.C .row2{background:#1A1E4A;border-radius:18px;padding:12px;display:flex;align-items:center;gap:10px;margin-bottom:8px;font-size:13px}
+.C .dot{width:10px;height:10px;border-radius:50%}
+.C .tab{background:#151943;color:#9aa0d0}
+
+/* ===== D. C 구조 + B 표현 ===== */
+.D{background:#0E1230;color:#fff}
+.D .hi{font-size:13px;color:#B9B1FF}
+.D h3{font-size:22px;margin:2px 0 14px}
+.D .mood{display:flex;gap:8px;margin-bottom:14px}
+.D .mood div{flex:1;background:rgba(255,255,255,.08);border-radius:20px;padding:10px 2px;text-align:center;font-size:11px;color:#d8d4ff}
+.D .mood b{display:block;font-size:22px;margin-bottom:2px}
+.D .mood .on{background:rgba(139,123,255,.3);outline:2px solid #8B7BFF}
+.D .stack{position:relative;height:178px;margin-bottom:14px}
+.D .pc{position:absolute;left:0;right:0;border-radius:26px;padding:16px;height:144px}
+.D .pc1{background:linear-gradient(135deg,#8B7BFF,#FF9E8A);top:0;z-index:3;box-shadow:0 10px 24px rgba(139,123,255,.4)}
+.D .pc2{background:#2B2F63;top:18px;transform:scale(.94);z-index:2}
+.D .pc3{background:#1D2150;top:34px;transform:scale(.88);z-index:1}
+.D .pc small{opacity:.9;font-size:11px}.D .pc b{display:block;font-size:17px;margin:6px 0 14px}
+.D .chip{display:inline-block;background:rgba(255,255,255,.28);border-radius:99px;padding:4px 10px;font-size:11px;margin-right:4px}
+.D .row2{background:rgba(255,255,255,.07);border-radius:20px;padding:12px;display:flex;align-items:center;gap:10px;margin-bottom:8px;font-size:13px}
+.D .row2 em{font-style:normal;font-size:20px}
+.D .row2 .s{margin-left:auto;font-size:11px;padding:4px 10px;border-radius:99px;font-weight:700}
+.D .btn{display:block;text-align:center;background:linear-gradient(90deg,#8B7BFF,#B58CFF);border-radius:20px;padding:14px;font-weight:700;font-size:14px;margin-top:6px}
+.D .tab{background:#151943;color:#9aa0d0}
+
+.D .pc1.ph{background:linear-gradient(135deg,rgba(139,123,255,.85),rgba(255,158,138,.7)),url("img/hero-pills.jpg") center/cover}
+.D .hero-img{position:relative;height:150px;border-radius:26px;overflow:hidden;margin-bottom:14px;background:linear-gradient(180deg,rgba(14,18,48,.15),rgba(14,18,48,.88)),url("img/hero-drive.jpg") center/cover;display:flex;flex-direction:column;justify-content:flex-end;padding:14px;text-align:center}
+.D .hero-img b{font-size:17px}.D .hero-img small{font-size:11px;opacity:.9}
+.D .mini{display:flex;gap:10px;align-items:center;background:rgba(255,255,255,.07);border-radius:20px;padding:8px;margin-bottom:12px;font-size:12px}
+.D .mini i{width:54px;height:54px;border-radius:14px;background:url("img/tip-coffee.jpg") center/cover;flex:none}
+
+/* D 수정: 단양갈래 참고 — 풀블리드 사진 히어로, 벤토 타일, 원형 화살표 카드 */
+.D .body.flush{padding:0}
+.D .photo-top{height:250px;position:relative;background:linear-gradient(180deg,rgba(14,18,48,.1) 30%,#0E1230 98%),url("img/hero-pills.jpg") center/cover;padding:22px 18px 0}
+.D .photo-top .hi{color:#fff;opacity:.9}.D .photo-top h3{font-size:24px;line-height:1.3;margin-top:4px}
+.D .pills{display:flex;gap:6px;margin-top:12px}
+.D .pills span{font-size:11px;padding:6px 12px;border-radius:99px;background:rgba(255,255,255,.15);color:#fff}
+.D .pills .on{background:#fff;color:#0E1230;font-weight:700}
+.D .inner{padding:0 18px;margin-top:-52px;position:relative}
+.D .dcard{background:linear-gradient(135deg,#2A2470,#4B3FA6);border-radius:24px;padding:16px;display:flex;align-items:flex-end;justify-content:space-between;height:120px;margin-bottom:12px}
+.D .dcard small{font-size:11px;color:#d8d4ff}.D .dcard b{display:block;font-size:17px;margin:4px 0}
+.D .dcard .go{width:42px;height:42px;border-radius:50%;background:rgba(255,255,255,.2);display:grid;place-items:center;font-size:18px}
+.D .bento{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+.D .bento div{background:#fff;color:#0E1230;border-radius:18px;padding:10px;height:74px;font-size:11px;font-weight:700;display:flex;flex-direction:column;justify-content:space-between}
+.D .bento i{font-style:normal;font-size:22px;align-self:flex-end}
+.D .bento .wide{grid-column:span 2;background:#000;color:#fff}
+.D .dots{display:flex;justify-content:center;gap:4px;margin:10px 0 0}.D .dots i{width:5px;height:5px;border-radius:9px;background:#4a4f86}.D .dots i:first-child{width:16px;background:#8B7BFF}
+.D .nav-center{width:44px;height:44px;border-radius:50%;background:linear-gradient(135deg,#8B7BFF,#FF9E8A);display:grid;place-items:center;margin-top:-22px;font-size:20px;box-shadow:0 6px 16px rgba(139,123,255,.5)}
+</style>
+</head>
+<body>
+<h1>필케어 디자인 ver.2 — 시안 3종</h1>
+<p class="sub">구현(구조·라우팅·API)은 그대로, 화면 스타일만 교체 · 각 시안: 홈 / 운전 주의정보</p>
+
+<!-- A -->
+<section class="concept">
+<h2>시안 A — EasyPay 스타일 (따뜻한 크림 + 블랙 버튼)</h2>
+<p>부드러운 크림 배경, 큰 둥근 카드, 블랙 알약 버튼. 친근하고 가벼운 지갑앱 느낌.</p>
+<div class="row">
+ <div class="phone A"><div class="body">
+  <div class="hi">안녕하세요 👋</div><h3>오늘 약,<br>운전해도 괜찮을까요?</h3>
+  <div class="hero"><b>처방전 올리기</b><p>사진 한 장이면 약별 운전 주의사항을 알려드려요</p><span class="btn">📷 촬영하기</span></div>
+  <div class="sec">최근 기록 <span>전체보기</span></div>
+  <div class="item"><div class="ic" style="background:#FFE3C2">💊</div><div><div class="b small">서울내과 · 12/05</div><div class="small" style="color:#999">약 4종</div></div><span class="tag" style="background:#FDE9E7;color:#B42318">운전 회피</span></div>
+  <div class="item"><div class="ic" style="background:#E5EEFF">💊</div><div><div class="b small">행복의원 · 11/28</div><div class="small" style="color:#999">약 2종</div></div><span class="tag" style="background:#FFEFCF;color:#8A5200">졸음</span></div>
+ </div><div class="tab"><span><i>🏠</i>홈</span><span><i>💊</i>내 약</span><span><i>💬</i>상담</span><span><i>👤</i>내 정보</span></div></div>
+
+ <div class="phone A"><div class="body">
+  <div class="hi">서울내과 · 12/05 처방</div><h3>운전 주의정보</h3>
+  <div class="hero" style="background:#111;color:#fff"><b>⚠️ 오늘은 운전을 피하세요</b><p style="color:#ddd;width:100%">졸음·어지러움을 일으킬 수 있는 약이 2종 있어요</p></div>
+  <div class="sec">약별 분류</div>
+  <div class="item"><div class="ic" style="background:#FDE9E7">🚫</div><div><div class="b small">디아제팜정</div><div class="small" style="color:#999">DW-01</div></div><span class="tag" style="background:#FDE9E7;color:#B42318">회피</span></div>
+  <div class="item"><div class="ic" style="background:#FFEFCF">😴</div><div><div class="b small">클로르페니라민</div><div class="small" style="color:#999">DW-02</div></div><span class="tag" style="background:#FFEFCF;color:#8A5200">졸음</span></div>
+  <div class="item"><div class="ic" style="background:#E6ECEC">❔</div><div><div class="b small">○○캡슐</div><div class="small" style="color:#999">DW-04</div></div><span class="tag" style="background:#E6ECEC;color:#3F5252">미확인</span></div>
+ </div><div class="tab"><span><i>🏠</i>홈</span><span><i>💊</i>내 약</span><span><i>💬</i>상담</span><span><i>👤</i>내 정보</span></div></div>
+</div></section>
+
+<!-- B -->
+<section class="concept">
+<h2>시안 B — MoodBook 스타일 (파스텔 그라데이션 + 감정 칩)</h2>
+<p>라벤더·피치 그라데이션, 유리 느낌 카드. 운전 주의 단계를 '컨디션 이모지'처럼 직관적으로 표현.</p>
+<div class="row">
+ <div class="phone B"><div class="body">
+  <div class="hi">좋은 아침이에요 ☀️</div><h3>오늘 컨디션은<br>어떠세요?</h3>
+  <div class="mood"><div class="on"><b>😊</b>괜찮음</div><div><b>😴</b>졸림</div><div><b>😵</b>어지러움</div><div><b>🤒</b>아픔</div></div>
+  <div class="card"><div class="b" style="font-size:14px">처방전 분석하기</div><div class="small" style="color:#777;margin-top:4px">사진을 올리면 운전 주의정보를 정리해요</div><div class="btn" style="margin-top:12px">📷 사진 올리기</div></div>
+  <div class="card"><div class="small b">이번 주 복약 기록</div><div class="bar"><i style="width:70%"></i></div><div class="small" style="color:#777;margin-top:6px">5일 중 3일 운전 주의</div></div>
+ </div><div class="tab"><span><i>🌙</i>홈</span><span><i>📒</i>기록</span><span><i>💬</i>상담</span><span><i>🙂</i>내 정보</span></div></div>
+
+ <div class="phone B"><div class="body">
+  <div class="hi">서울내과 · 12/05</div><h3>오늘의 운전 가이드</h3>
+  <div class="card" style="text-align:center"><div style="font-size:44px">😴</div><div class="b">졸음에 주의해요</div><div class="small" style="color:#777;margin-top:4px">복용 후 4~6시간은 운전을 피하세요</div></div>
+  <div class="card"><div class="small b" style="margin-bottom:10px">약별 상태</div>
+   <div class="small" style="display:flex;justify-content:space-between;padding:6px 0">🚫 디아제팜정<b style="color:#B42318">회피</b></div>
+   <div class="small" style="display:flex;justify-content:space-between;padding:6px 0">😴 클로르페니라민<b style="color:#8A5200">졸음</b></div>
+   <div class="small" style="display:flex;justify-content:space-between;padding:6px 0">😵 ○○정<b style="color:#4B3FA6">어지러움</b></div></div>
+  <div class="btn" style="display:block;text-align:center;background:linear-gradient(90deg,#8B7BFF,#B58CFF);color:#fff;border-radius:20px;padding:14px;font-weight:700;font-size:14px">💬 AI에게 물어보기</div>
+ </div><div class="tab"><span><i>🌙</i>홈</span><span><i>📒</i>기록</span><span><i>💬</i>상담</span><span><i>🙂</i>내 정보</span></div></div>
+</div></section>
+
+<!-- C -->
+<section class="concept">
+<h2>시안 C — Payment 대시보드 스타일 (다크 네이비 + 카드 스택)</h2>
+<p>'저장된 카드' 개념을 '저장된 처방전'으로 변환. 진한 배경에 그라데이션 카드, 대시보드형 요약.</p>
+<div class="row">
+ <div class="phone C"><div class="body">
+  <div class="hi">내 처방전</div><h3>저장된 처방 3건</h3>
+  <div class="cards">
+   <div class="pc pc1"><small>서울내과 · 12/05</small><b>약 4종 · 운전 주의</b><span class="chip">회피 1</span><span class="chip">졸음 2</span></div>
+   <div class="pc pc2"></div><div class="pc pc3"></div>
+  </div>
+  <div class="quick"><div><i>📷</i>촬영</div><div><i>🔍</i>약 검색</div><div><i>💬</i>AI 상담</div><div><i>📝</i>질문지</div></div>
+  <div class="row2"><span class="dot" style="background:#FF6B6B"></span>디아제팜정<span style="margin-left:auto;color:#9aa0d0">회피</span></div>
+  <div class="row2"><span class="dot" style="background:#FFC857"></span>클로르페니라민<span style="margin-left:auto;color:#9aa0d0">졸음</span></div>
+ </div><div class="tab"><span><i>🏠</i>홈</span><span><i>💳</i>내 약</span><span><i>💬</i>상담</span><span><i>👤</i>내 정보</span></div></div>
+
+ <div class="phone C"><div class="body">
+  <div class="hi">운전 주의 요약</div><h3>이번 처방 분석</h3>
+  <div class="pc pc1" style="position:relative;height:120px;margin-bottom:14px"><small>종합 판정</small><b style="font-size:20px">운전 피하기 권장</b><span class="chip">DW-01 1종</span><span class="chip">DW-02 2종</span></div>
+  <div class="quick"><div><b style="font-size:18px;color:#FF6B6B">1</b><br>회피</div><div><b style="font-size:18px;color:#FFC857">2</b><br>졸음</div><div><b style="font-size:18px;color:#B9B1FF">1</b><br>어지러움</div></div>
+  <div class="row2"><span class="dot" style="background:#FF6B6B"></span><div><div class="b">디아제팜정</div><div class="small" style="color:#9aa0d0">복용 후 운전 금지</div></div><span style="margin-left:auto">›</span></div>
+  <div class="row2"><span class="dot" style="background:#FFC857"></span><div><div class="b">클로르페니라민</div><div class="small" style="color:#9aa0d0">졸음 유발 가능</div></div><span style="margin-left:auto">›</span></div>
+ </div><div class="tab"><span><i>🏠</i>홈</span><span><i>💳</i>내 약</span><span><i>💬</i>상담</span><span><i>👤</i>내 정보</span></div></div>
+</div></section>
+
+<!-- D -->
+<section class="concept">
+<h2>시안 D — C 구조 + B 표현 (다크 카드 스택 + 이모지·파스텔)</h2>
+<p>C의 다크 네이비·카드 스택·대시보드 틀에, B의 컨디션 이모지·부드러운 문구·라벤더→피치 그라데이션을 적용.</p>
+<div class="row">
+ <div class="phone D"><div class="body flush">
+  <div class="photo-top"><div class="hi">좋은 아침이에요 ☀️</div><h3>약 먹고 운전,<br>잠깐 확인하고 가세요</h3>
+   <div class="pills"><span class="on">오늘</span><span>이번 주</span><span>전체</span></div></div>
+  <div class="inner">
+   <div class="dcard"><div><small>서울내과 · 12/05</small><b>약 4종 · 졸음 주의 😴</b><span class="chip">회피 1</span><span class="chip">졸음 2</span></div><div class="go">→</div></div>
+   <div class="bento"><div><span>촬영</span><i>📷</i></div><div><span>약 검색</span><i>🔍</i></div><div><span>AI 상담</span><i>💬</i></div>
+    <div class="wide"><span>🙂 오늘 컨디션 기록하기</span><i style="font-size:18px">›</i></div><div><span>질문지</span><i>📝</i></div></div>
+   <div class="dots"><i></i><i></i><i></i></div>
+  </div>
+ </div><div class="tab"><span><i>🌙</i>홈</span><span><i>💳</i>내 약</span><div class="nav-center">📷</div><span><i>💬</i>상담</span><span><i>🙂</i>내 정보</span></div></div>
+
+ <div class="phone D"><div class="body">
+  <div class="hi">서울내과 · 12/05</div><h3>오늘의 운전 가이드</h3>
+  <div class="hero-img"><div style="font-size:28px">😴</div><b>졸음에 주의해요</b><small>복용 후 4~6시간은 운전을 피하세요</small></div>
+  <div class="row2"><em>🚫</em><div><div class="b">디아제팜정</div><div class="small" style="color:#B9B1FF">복용 후 운전 금지</div></div><span class="s" style="background:#3E1814;color:#FF9B90">회피</span></div>
+  <div class="row2"><em>😴</em><div><div class="b">클로르페니라민</div><div class="small" style="color:#B9B1FF">졸음 유발 가능</div></div><span class="s" style="background:#3A2A08;color:#FFC866">졸음</span></div>
+  <div class="row2"><em>😵</em><div><div class="b">○○정</div><div class="small" style="color:#B9B1FF">어지러움 가능</div></div><span class="s" style="background:#262150;color:#BDB4FF">어지러움</span></div>
+  <div class="btn">💬 AI에게 물어보기</div>
+ </div><div class="tab"><span><i>🌙</i>홈</span><span><i>💳</i>내 약</span><span><i>💬</i>상담</span><span><i>🙂</i>내 정보</span></div></div>
+</div></section>
+<p class="sub" style="margin-top:20px">사진: Unsplash — Melany(약), beda marek(밤 도로), Janesca(커피) · 시안용 링크 로딩</p></body>
+</html>
