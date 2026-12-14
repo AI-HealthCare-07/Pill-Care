@@ -10,6 +10,7 @@ from app.apis.v1.document_routers import document_router
 from app.apis.v1.drug_routers import drug_router
 from app.apis.v1.guide_routers import guide_router
 from app.apis.v1.medication_routers import medication_router
+from app.apis.v1.question_card_routers import question_card_router
 from app.apis.v1.tts_routers import tts_router
 from app.apis.v1.user_routers import user_router
 from app.apis.v1.voice_routers import voice_router
@@ -27,4 +28,5 @@ v1_routers.include_router(guide_router)
 v1_routers.include_router(consultation_router)
 v1_routers.include_router(tts_router)
 v1_routers.include_router(admin_router)
+v1_routers.include_router(question_card_router)  # 진료 질문지 카드 (프론트 2차)
 v1_routers.include_router(compat_router)  # 프론트엔드(1주차 명세서) 호환 주소

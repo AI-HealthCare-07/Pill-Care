@@ -43,6 +43,9 @@ class LifeProfileRequest(BaseModel):
     supplements: list[Annotated[str, Field(max_length=100)]] = Field(
         default_factory=list, max_length=10, description="함께 먹는 약·건강기능식품"
     )
+    allergies: list[Annotated[str, Field(max_length=60)]] = Field(
+        default_factory=list, max_length=20, description="약·음식 알러지 (예: 페니실린)"
+    )
     consent_to_use: bool = Field(description="생활정보 수집·활용 동의 (LIFE_INFO_USE). 처음 저장할 때 true 필요")
 
 
@@ -55,4 +58,5 @@ class LifeProfileResponse(BaseSerializerModel):
     alcohol_frequency: AlcoholFrequency | None
     discomfort_symptoms: list[str]
     supplements: list[str]
+    allergies: list[str]
     updated_at: datetime

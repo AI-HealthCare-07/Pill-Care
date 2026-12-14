@@ -174,6 +174,7 @@ def profile_dict(profile: UserLifeProfile) -> dict[str, Any]:
         "alcohol_frequency": profile.alcohol_frequency,
         "discomfort_symptoms": list(profile.discomfort_symptoms or []),
         "supplements": list(profile.supplements or []),
+        "allergies": list(profile.allergies or []),
         "consent_to_use": True,
     }
 

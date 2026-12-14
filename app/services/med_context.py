@@ -119,4 +119,5 @@ def profile_snapshot(profile: UserLifeProfile | None) -> dict[str, Any] | None:
         "alcohol_frequency": profile.alcohol_frequency,
         "discomfort_symptoms": list(profile.discomfort_symptoms or []),
         "supplements": list(profile.supplements or []),
+        "allergies": list(profile.allergies or []),
     }

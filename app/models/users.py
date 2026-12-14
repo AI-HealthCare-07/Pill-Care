@@ -121,6 +121,7 @@ class UserLifeProfile(models.Model):
     # 가이드·상담 질문지 개인화용 (사용자가 직접 적은 문장 목록, 진단명으로 해석하지 않음)
     discomfort_symptoms: fields.JSONField[list[str]] = fields.JSONField(default=list)
     supplements: fields.JSONField[list[str]] = fields.JSONField(default=list)
+    allergies: fields.JSONField[list[str]] = fields.JSONField(default=list)  # 약·음식 알러지 (질문지 자동 입력)
     updated_at = fields.DatetimeField(auto_now=True)
 
     class Meta:

@@ -31,7 +31,7 @@ function feedbackBox(guideId) {
   }
   const askReason = () => box.replaceChildren(h("span", { class: "muted" }, "어떤 점이 아쉬웠나요?"),
     ...REASONS.map(([v, l]) => mk(l, l, () => rate("DOWN", v))));
-  box.append(h("span", { class: "muted" }, "이 안내가 도움이 됐나요?"), mk("👍", "도움이 됐어요", () => rate("UP")), mk("👎", "도움이 안 됐어요", askReason));
+  box.append(h("span", { class: "muted" }, "이 안내가 도움이 됐나요?"), mk("도움이 됐어요", "도움이 됐어요", () => rate("UP")), mk("아쉬워요", "도움이 안 됐어요", askReason));
   return box;
 }
 

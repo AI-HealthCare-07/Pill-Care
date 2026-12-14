@@ -95,6 +95,7 @@ async def compat_login(
     response = _token_response(await auth_service.issue_tokens(user), is_demo=False, status_code=status.HTTP_200_OK)
     data = json.loads(response.body)
     data["expires_in"] = config.ACCESS_TOKEN_EXPIRE_MINUTES * 60
+    data["nickname"] = user.name  # 프론트 2차: 진료 질문지에 표시할 이름
     response.body = response.render(data)
     response.headers["content-length"] = str(len(response.body))
     return response
@@ -110,6 +111,7 @@ class CompatProfileRequest(BaseModel):
     alcohol_frequency: AlcoholFrequency | None = None
     discomfort_symptoms: list[Annotated[str, Field(max_length=100)]] = Field(default_factory=list, max_length=10)
     supplements: list[Annotated[str, Field(max_length=100)]] = Field(default_factory=list, max_length=10)
+    allergies: list[Annotated[str, Field(max_length=60)]] = Field(default_factory=list, max_length=20)
     consent_to_use: bool = False
 
 
@@ -136,6 +138,7 @@ async def compat_put_profile(body: CompatProfileRequest, user: UserDep) -> dict[
         alcohol_frequency=body.alcohol_frequency,
         discomfort_symptoms=body.discomfort_symptoms,
         supplements=body.supplements,
+        allergies=body.allergies,
         consent_to_use=body.consent_to_use,
     )
     return profile_dict(await UserManageService().upsert_profile(user, data))
