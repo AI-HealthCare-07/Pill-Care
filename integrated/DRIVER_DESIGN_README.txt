@@ -1,0 +1,1 @@
+Frontend V1.1: replace web_v1/index.html and style.css only. Keep app.js and backend unchanged. Refresh browser with Ctrl+F5. No API or DB changes. Design uses dark dashboard, amber action buttons, red/amber/gray warning states. Use only while safely parked.
