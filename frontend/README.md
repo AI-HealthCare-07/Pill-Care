@@ -17,7 +17,7 @@ node dev-server.mjs
 
 ## 사용 흐름
 
-시작 화면: **로그인 / 로그인 없이 바로 시작 / 회원가입** (+ 임시 데모 버튼)
+시작 화면: **로그인 / 로그인 없이 바로 시작(필수 동의 후 시작) / 회원가입**
 
 ```
 홈(문서 종류 선택 + 사진 촬영·업로드)
@@ -29,16 +29,15 @@ node dev-server.mjs
 
 | 주소 | 화면 | 사용하는 API |
 |---|---|---|
-| `#/` | 시작 화면 / 업로드 홈 | `POST /ocr/prescriptions` |
-| `#/scan` | 1차 확인 → 제출 | `PATCH /ocr/sessions/{id}/items`, `POST /analysis/driving-cautions`, `POST /guides/generate`, `GET /drugs/search` |
+| `#/` | 시작 화면 / 업로드 홈 | `POST /documents`, `GET /documents/{id}`, `GET /medications` |
+| `#/scan` | 1차 확인 → 제출 | `PATCH /medications/{id}`, `POST /medications/confirm`, `POST /analysis/driving-cautions`, `POST /guides`, `GET /drugs/search` |
 | `#/guide/:id` | 운전 주의정보 | `GET /guides/{id}`, `POST /records` |
 | `#/drug/:item_seq/:guide_id` | 약 상세 | `GET /drugs/{item_seq}` |
-| `#/meds` | 내 약(저장한 기록) | `GET /records`, `DELETE /records/{id}` |
 | `#/search/:이름` | 약 검색 | `GET /drugs/search` |
 | `#/chat/:guide_id` | AI 상담 | `GET /chatbot/presets`, `POST /chatbot/messages`, `POST /chatbot/messages/{id}/feedback` |
-| `#/consult/:guide_id` | 의료진 상담 질문지 | `POST /consultations/questions/generate`, `GET .../export` |
-| `#/me` | 내 정보(생활정보) | `GET·PUT /drivers/profile` |
-| `#/login`, `#/signup` | 로그인·회원가입 | `POST /accounts/login`, `POST /accounts/signup` |
+| `#/consult/:guide_id` | 의료진 상담 질문지 | `POST /consultations`, `GET /consultations/{id}/export` |
+| `#/me` | 내 정보(생활정보) | `GET·PUT /users/me/profile` |
+| `#/login`, `#/signup` | 로그인·회원가입 | `POST /auth/login`, `POST /auth/signup`, `POST /auth/demo` |
 
 아직 화면이 없는 것: 의약품 비교(`GET /drugs/compare`, P1), 음성 명령·TTS(2차), 관리자(`/admin/*`).
 가이드 좋아요/싫어요 피드백은 사용하지 않기로 해서 만들지 않았습니다.(챗봇 답변 👍/👎는 있음)
@@ -56,13 +55,6 @@ node dev-server.mjs
 입력 오류, 401, 409 같은 **사용자가 고칠 수 있는 오류**는 준비중이 아니라 일반 오류 메시지로 보여줍니다.
 OCR이 준비되지 않아도 사진을 올리면 1차 확인 화면으로 이어지고, 사진을 보면서 직접 입력할 수 있습니다.
 
-## 임시 데모 (나중에 삭제용)
-
-시작 화면의 **"데모 계정으로 둘러보기 (임시)"** 를 누르거나 주소에 `?demo=1`을 붙이면, 서버 없이 가상의 샘플 데이터로 모든 화면을 볼 수 있습니다. 끄려면 상단 배너의 "끄기" 또는 `?demo=0`.
-
-**지우는 방법: `js/demo.js` 파일을 삭제하고, `js/main.js` 맨 위의 `import "./demo.js";` 한 줄만 지우면 됩니다.**
-(데모 버튼·배너·샘플 데이터가 모두 `demo.js`에서만 만들어지고, 다른 파일은 데모를 모릅니다.)
-
 ## 파일 구조
 
 ```
@@ -75,16 +67,13 @@ frontend/
     ├── api.js          # ★ 백엔드 호출은 전부 여기 (명세서 기준)
     ├── state.js        # 화면 간 임시 값(OCR 확인 데이터, 분석·가이드 결과) + 변환 함수
     ├── ui.js           # DOM 헬퍼, 배지, 준비중 안내
-    ├── demo.js         # [임시] 데모 + 샘플 데이터 (삭제 가능)
-    └── pages/          # landing, auth, home, scan, guide, drug, meds, search, chat, consult, me
+    └── pages/          # landing, auth, home, scan, guide, drug, search, chat, consult, me
 ```
 
 ## 인증
 
 - 로그인하면 `access_token`을 **이 탭의 sessionStorage**에만 저장합니다(명세서에 토큰 갱신 API가 없어 탭을 닫으면 로그아웃).
-- "로그인 없이 바로 시작"은 브라우저에 임의의 `X-Session-Token`을 만들어 모든 요청에 붙입니다.
-- 로그인 상태면 `Authorization: Bearer ...`, 아니면 `X-Session-Token` 헤더를 보냅니다.
-- ⚠ 현재 로컬 백엔드(템플릿)는 `/auth/*`, `/users/*`이고 명세서는 `/accounts/*`입니다. 백엔드가 명세서대로 바뀌어야 실제 로그인이 됩니다.
+- "로그인 없이 바로 시작"은 회원가입과 같은 필수 동의 6개(생활정보 활용 동의 포함)를 받은 뒤 `POST /auth/demo`로 임시(비회원) 토큰을 받아 이용합니다. 모든 요청은 `Authorization: Bearer`를 보냅니다.
 
 ## 디자인 원칙 (요구사항 정의서 기준)
 

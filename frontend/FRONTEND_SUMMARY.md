@@ -23,16 +23,15 @@ node dev-server.mjs
 
 | 주소 | 화면 | 주요 API |
 |---|---|---|
-| `#/` | 시작 화면(로그인 / 로그인 없이 시작 / 회원가입), 업로드 홈 | `POST /ocr/prescriptions` |
-| `#/scan` | 1차 확인(인식 결과 수정, 제품 선택)과 제출 | `PATCH /ocr/sessions/{id}/items`, `POST /analysis/driving-cautions`, `POST /guides/generate`, `GET /drugs/search` |
+| `#/` | 시작 화면(로그인 / 로그인 없이 시작 / 회원가입), 업로드 홈 | `POST /documents`, `GET /documents/{id}`, `GET /medications` |
+| `#/scan` | 1차 확인(인식 결과 수정, 제품 선택)과 제출 | `PATCH /medications/{id}`, `POST /medications/confirm`, `POST /analysis/driving-cautions`, `POST /guides`, `GET /drugs/search` |
 | `#/guide/:id` | 운전 주의정보(약별 DW-01~04 분류) | `GET /guides/{id}`, `POST /records` |
 | `#/drug/:item_seq/:guide_id` | 약 상세(원문 키워드 강조, 복용법 카드) | `GET /drugs/{item_seq}` |
-| `#/meds` | 내 약(저장한 기록) | `GET /records`, `DELETE /records/{id}` |
 | `#/search/:이름` | 약 검색 | `GET /drugs/search` |
 | `#/chat/:guide_id` | AI 상담, 답변 👍/👎 | `GET /chatbot/presets`, `POST /chatbot/messages`, `POST /chatbot/messages/{id}/feedback` |
-| `#/consult/:guide_id` | 의료진 상담 질문지 | `POST /consultations/questions/generate`, `GET .../export` |
-| `#/me` | 내 정보(생활정보) | `GET·PUT /drivers/profile` |
-| `#/login`, `#/signup` | 로그인·회원가입 | `POST /accounts/login`, `POST /accounts/signup` |
+| `#/consult/:guide_id` | 의료진 상담 질문지 | `POST /consultations`, `GET /consultations/{id}/export` |
+| `#/me` | 내 정보(생활정보) | `GET·PUT /users/me/profile` |
+| `#/login`, `#/signup` | 로그인·회원가입 | `POST /auth/login`, `POST /auth/signup`, `POST /auth/demo` |
 
 ## 3. 사용 흐름
 
@@ -57,15 +56,14 @@ frontend/
     ├── api.js          # 백엔드 호출은 전부 여기 (명세서 기준)
     ├── state.js        # 화면 간 임시 값(OCR 확인 데이터, 분석·가이드 결과) + 변환 함수
     ├── ui.js           # DOM 헬퍼, 배지, 준비중 안내
-    ├── demo.js         # [임시] 데모 + 샘플 데이터 (삭제 가능)
-    └── pages/          # landing, auth, home, scan, guide, drug, meds, search, chat, consult, me
+    └── pages/          # landing, auth, home, scan, guide, drug, search, chat, consult, me
 ```
 
 ## 5. 핵심 설계
 
 ### 인증
 - 로그인하면 `access_token`을 탭의 sessionStorage에만 저장하고 `Authorization: Bearer ...`로 전송 (토큰 갱신 API가 없어 탭을 닫으면 로그아웃)
-- "로그인 없이 바로 시작"은 임의의 `X-Session-Token`을 만들어 모든 요청에 첨부
+- "로그인 없이 바로 시작"은 회원가입과 같은 필수 동의 6개(생활정보 활용 동의 포함)를 받은 뒤 `POST /auth/demo`로 임시(비회원) 토큰을 받아 이용합니다. 모든 요청은 `Authorization: Bearer`를 보냅니다.
 
 ### 오류 처리
 `js/api.js`의 `NotReadyError` / `ApiError`로 구분합니다.
@@ -78,10 +76,6 @@ frontend/
 | 입력 오류, 401, 409 | 준비중이 아닌 일반 오류 메시지 |
 
 OCR이 준비되지 않아도 1차 확인 화면으로 넘어가 사진을 보며 직접 입력할 수 있습니다.
-
-### 임시 데모
-- 시작 화면의 "데모 계정으로 둘러보기" 버튼 또는 `?demo=1`로 서버 없이 가상 샘플 데이터로 모든 화면 확인 (`?demo=0`으로 끄기)
-- **삭제 방법**: `js/demo.js` 파일 삭제 + `js/main.js` 맨 위 `import "./demo.js";` 한 줄 삭제
 
 ## 6. 디자인 원칙 (요구사항 정의서 기준)
 
@@ -96,5 +90,4 @@ OCR이 준비되지 않아도 1차 확인 화면으로 넘어가 사진을 보�
 
 - **미구현**: 의약품 비교(`GET /drugs/compare`, P1), 음성 명령·TTS(2차), 관리자(`/admin/*`)
 - **제외**: 가이드 좋아요/싫어요 피드백(사용하지 않기로 결정, 챗봇 답변 👍/👎만 있음)
-- **백엔드 불일치**: 현재 로컬 백엔드(템플릿)는 `/auth/*`, `/users/*`이고 명세서는 `/accounts/*`. 백엔드가 명세서대로 바뀌어야 실제 로그인 가능
 - **git**: `frontend/`는 아직 커밋 이력이 없는 untracked 상태
