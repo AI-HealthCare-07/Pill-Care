@@ -241,3 +241,13 @@ class TestEngineFormsAndUnits(TestCase):
         assert hits and hits[0]["item_seq"] == "T0022"
         hits, _ = await ocr_yejin.name_candidates(clova("fortera"))  # '포르테라 R 50mg (실데나필) 구강용해필름'
         assert hits and hits[0]["item_seq"] == "T0023"
+
+
+def test_ingredient_fuzzy_hit_dropped():
+    words = ocr_yejin.ingredient_words(["피나스티드정(피나스테리드)", "코푸시럽"])
+    assert "피나스테리드" in words and "콜레스테롤" in words  # 성분명 + 설명문 단어
+    pages = [{"tokens": [{"id": 0, "text": "피나스테리드"}, {"id": 1, "text": "피나윈"}]}]
+    fuzzy = {**_hit("X", [0], 0.53), "match_type": "name_fuzzy_unconfirmed"}
+    exact = {**_hit("Y", [1]), "match_type": "name_alias_unconfirmed"}
+    assert ocr_yejin._ingredient_fuzzy(fuzzy, pages, words)  # 성분표의 성분명 → 비슷한 제품명 퍼지 후보는 버림
+    assert not ocr_yejin._ingredient_fuzzy(exact, pages, words)

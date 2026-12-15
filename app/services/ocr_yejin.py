@@ -8,6 +8,7 @@
 
 import asyncio
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -26,6 +27,7 @@ MAX_CANDIDATES = 3
 class _Cache:
     key: tuple[int, str] | None = None
     engine: DrugNameEngine | None = None
+    ingredients: frozenset[str] = frozenset()
 
 
 _cache = _Cache()
@@ -127,6 +129,38 @@ def _fix_unit_conflict(hit: dict[str, Any], row: dict[str, Any]) -> None:
         ev["strength_status"] = "unverified"
 
 
+# 성분명은 아니지만 설명문에 자주 나와 제품명으로 잘못 퍼지 매칭되던 단어 (실사진 확인)
+FUZZY_STOPWORDS = frozenset({"콜레스테롤"})
+
+
+def ingredient_words(names: Iterable[str]) -> frozenset[str]:
+    """제품명 괄호 속 성분명(4글자 이상 한글). 포장 뒷면 성분표의 성분명이 비슷한 제품명으로 퍼지 매칭되는 것을 막는 데 씀."""
+    words = set(FUZZY_STOPWORDS)
+    for name in names:
+        for group in re.findall(r"\(([^()]*)\)", name):
+            for part in re.split(r"[·,/+]", group):
+                word = re.sub(r"[\s\d.%]", "", part)
+                if re.fullmatch(r"[가-힣]{4,}", word):
+                    words.add(word)
+    return frozenset(words)
+
+
+def _ingredient_fuzzy(hit: dict[str, Any], pages: list[dict[str, Any]], words: frozenset[str]) -> bool:
+    """퍼지(오타 허용) 후보인데 OCR 글자가 실제로는 성분명인 경우.
+
+    예: 성분표의 '피나스테리드' → 피나스티드정, '플루코나졸' → 플루코졸정, '콜레스테롤' → 콜스테롤정.
+    포장 실사진 374장에서 퍼지 후보 49건이 모두 이런 오인식이었다.
+    """
+    if "fuzzy" not in hit.get("match_type", ""):
+        return False
+    ev = hit["evidence"][0]
+    tokens = {t["id"]: t["text"] for t in pages[ev["page"]]["tokens"]}
+    text = re.sub(r"[^가-힣]", "", "".join(tokens.get(i, "") for i in ev.get("name_field_ids") or ev["field_ids"]))
+    if len(text) < 4:
+        return False
+    return any(w in text or text in w for w in words)
+
+
 async def get_engine() -> DrugNameEngine:
     """drugs 테이블이 바뀌면(개수·최종 수정 시각) 다시 만든다. 만들기는 스레드에서 (수만 건이면 수 초)."""
     count = await Drug.all().count()
@@ -138,6 +172,7 @@ async def get_engine() -> DrugNameEngine:
         rows = await Drug.all().values("item_seq", "item_name", "is_prescription", "cancel_status")
         products = [_product(r) for r in rows if r["item_name"]]
         _cache.engine = await asyncio.to_thread(DrugNameEngine, products)
+        _cache.ingredients = ingredient_words(r["item_name"] for r in rows if r["item_name"])
         _cache.key = key
         default_logger.info("OCR 약 이름 엔진 준비: 제품 %s개", len(products))
         return _cache.engine
@@ -197,7 +232,7 @@ async def name_candidates(payload: dict[str, Any]) -> tuple[list[dict[str, Any]]
     try:
         pages = pages_from_payload(payload)
         engine = await get_engine()
-        hits = engine.candidates(pages)
+        hits = [h for h in engine.candidates(pages) if not _ingredient_fuzzy(h, pages, _cache.ingredients)]
         for h in hits:
             row = engine.rows[str(h["item_seq"])]
             h["status"] = row.get("permit_status", "정상")
