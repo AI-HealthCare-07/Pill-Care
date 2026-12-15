@@ -31,6 +31,7 @@ def drug_brief(drug: Drug) -> dict[str, Any]:
         "class_name": drug.class_name,
         "dosage_form": drug.dosage_form,
         "is_prescription": drug.is_prescription,
+        "permit_status": drug.cancel_status or "정상",
         "driving_check_status": drug.driving_check_status,
         "dw_code_strict": drug.dw_code_strict,
         "dw_code_broad": drug.dw_code_broad,

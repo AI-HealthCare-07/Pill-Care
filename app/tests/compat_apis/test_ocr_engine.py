@@ -172,3 +172,41 @@ class TestLinkRules(TestCase):
         pages = [{"tokens": [*self.PAGES[0]["tokens"], {"id": 9, "text": "코푸"}]}]
         out = ocr_yejin.link_items(items, [_hit("C", [3, 4]), _hit("C", [9])], pages)
         assert len(out) == 2
+
+
+def test_index_name_strips_all_trailing_parentheses():
+    assert ocr_yejin.index_name("히알루미니점안액0.1%(히알루론산나트륨)(1회용)") == "히알루미니점안액0.1%"
+    assert ocr_yejin.index_name("오구멘틴정375밀리그램(아목시실린·클라불란산칼륨(2:1))") == "오구멘틴정375밀리그램"
+    assert ocr_yejin.index_name("타프콤점안액, 타프콤점안액(1회용)") == "타프콤점안액"
+    assert ocr_yejin.index_name("코푸시럽") == "코푸시럽"
+    assert ocr_yejin.index_name("(주)테스트정") == "(주)테스트정"  # 이름 전체가 괄호로 시작하면 그대로
+
+
+class TestEngineNameIndex(TestCase):
+    """포장 뒷면·옆면 실사진(CLOVA)으로 확인한 문제: 괄호 여러 개인 제품명 미인식, 취하 제품 제외."""
+
+    async def asyncSetUp(self) -> None:
+        await super().asyncSetUp()
+        for seq, name, cancel in [
+            ("T0010", "히알루미니점안액0.1%(히알루론산나트륨)(1회용)", None),
+            ("T0011", "히알루미니점안액0.18%(히알루론산나트륨)(1회용)", None),
+            ("T0012", "스티바에이크림0.05%(트레티노인)", "취하"),
+        ]:
+            await Drug.create(
+                item_seq=seq,
+                item_name=name,
+                item_name_normalized=normalize_name(name),
+                is_prescription=True,
+                cancel_status=cancel,
+            )
+
+    async def test_multi_parenthesis_name_found(self):
+        hits, _ = await ocr_yejin.name_candidates(clova("hyalumini"))
+        usable = [h for h in hits if not h["selection_blocked"]]
+        assert usable and usable[0]["item_seq"] == "T0010"
+        assert usable[0]["name"] == "히알루미니점안액0.1%(히알루론산나트륨)(1회용)"  # 표시는 원래 이름
+
+    async def test_cancelled_product_kept_with_status(self):
+        hits, _ = await ocr_yejin.name_candidates(clova("stiva"))
+        assert hits and hits[0]["item_seq"] == "T0012"
+        assert ocr_yejin.brief(hits[0])["permit_status"] == "취하"

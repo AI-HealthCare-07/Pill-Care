@@ -31,17 +31,60 @@ _cache = _Cache()
 _lock = asyncio.Lock()
 
 
-def _status(cancel_status: str | None) -> str | None:
-    # 엔진은 status가 '정상' 또는 None인 제품만 후보로 씀 (취하·만료 제외)
+def _status(cancel_status: str | None) -> str:
+    """허가 상태 표시용. 엔진에는 모든 제품을 '정상'으로 넘긴다 (아래 get_engine 참고)."""
     if not cancel_status or "정상" in cancel_status:
         return "정상"
     return cancel_status
+
+
+def index_name(name: str) -> str:
+    """엔진 사전용 이름: 끝 괄호를 중첩 포함 모두 떼고, ', 별칭' 뒤를 버린다.
+
+    엔진(product_index.derive)은 끝 괄호 하나만 떼므로 '히알루미니점안액0.1%(히알루론산나트륨)(1회용)',
+    '오구멘틴정375밀리그램(아목시실린·클라불란산칼륨(2:1))', '베이드크림(...)(수출명:...)' 같은 이름은
+    제형으로 끝나는 별칭이 만들어지지 않아 OCR 글자와 맞지 않았다. 표시 이름은 원래 이름을 그대로 쓴다.
+    """
+    s = name.split(", ")[0].strip()
+    while s.endswith(")"):
+        depth, start = 0, -1
+        for i in range(len(s) - 1, -1, -1):
+            if s[i] == ")":
+                depth += 1
+            elif s[i] == "(":
+                depth -= 1
+                if depth == 0:
+                    start = i
+                    break
+        if start <= 0:
+            break
+        s = s[:start].rstrip()
+    return s or name
 
 
 def _drug_type(is_prescription: bool | None) -> str | None:
     if is_prescription is None:
         return None
     return "전문의약품" if is_prescription else "일반의약품"
+
+
+def _product(r: dict[str, Any]) -> dict[str, Any]:
+    # 취하·유효기간만료 제품도 이미 유통돼 사용자가 갖고 있을 수 있으므로 후보에서 빼지 않는다.
+    # 엔진은 status가 '정상'/None인 행만 쓰므로 '정상'으로 넘기고, 실제 상태는 permit_status로 따로 둔다.
+    name = r["item_name"]
+    core = index_name(name)
+    product = product_index.derive(
+        {
+            "item_seq": str(r["item_seq"]),
+            "name": core,
+            "norm": normalize_name(core),
+            "drug_type": _drug_type(r["is_prescription"]),
+            "status": "정상",
+        }
+    )
+    product["name"] = name
+    product["permit_status"] = _status(r["cancel_status"])
+    return product
 
 
 async def get_engine() -> DrugNameEngine:
@@ -53,19 +96,7 @@ async def get_engine() -> DrugNameEngine:
         if _cache.engine is not None and _cache.key == key:
             return _cache.engine
         rows = await Drug.all().values("item_seq", "item_name", "is_prescription", "cancel_status")
-        products = [
-            product_index.derive(
-                {
-                    "item_seq": str(r["item_seq"]),
-                    "name": r["item_name"],
-                    "norm": normalize_name(r["item_name"]),
-                    "drug_type": _drug_type(r["is_prescription"]),
-                    "status": _status(r["cancel_status"]),
-                }
-            )
-            for r in rows
-            if r["item_name"]
-        ]
+        products = [_product(r) for r in rows if r["item_name"]]
         _cache.engine = await asyncio.to_thread(DrugNameEngine, products)
         _cache.key = key
         default_logger.info("OCR 약 이름 엔진 준비: 제품 %s개", len(products))
@@ -117,6 +148,7 @@ def brief(hit: dict[str, Any]) -> dict[str, Any]:
         "strength_status": ev.get("strength_status"),
         "observed_strengths": ev.get("observed_strengths", []),
         "selection_blocked": bool(hit.get("selection_blocked")),
+        "permit_status": hit.get("status") or "정상",
     }
 
 
@@ -125,7 +157,10 @@ async def name_candidates(payload: dict[str, Any]) -> tuple[list[dict[str, Any]]
     try:
         pages = pages_from_payload(payload)
         engine = await get_engine()
-        return engine.candidates(pages), pages
+        hits = engine.candidates(pages)
+        for h in hits:
+            h["status"] = engine.rows[str(h["item_seq"])].get("permit_status", "정상")
+        return hits, pages
     except Exception:
         default_logger.exception("OCR 약 이름 엔진 실패")
         return [], []
