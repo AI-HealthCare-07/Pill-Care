@@ -21,6 +21,12 @@ TEST_DB_TZ = "Asia/Seoul"
 # DB_USER가 postgres가 아니면(예: ozcoding) 그런 DB가 없어 실패하므로, 항상 존재하는 postgres DB로 접속하도록 지정한다.
 os.environ.setdefault("PGDATABASE", "postgres")
 
+# .env에 CLOVA·Anthropic 키가 있어도 테스트는 외부 API를 호출하지 않는다 (호출 과금, 결과가 매번 달라 검증 불가).
+# OCR은 개발용 Stub, 가이드·챗봇은 규칙 기반 모드로 동작한다. LLM 경로 테스트는 각 테스트에서 직접 patch한다.
+config.CLOVA_OCR_URL = None
+config.CLOVA_OCR_SECRET = None
+config.ANTHROPIC_API_KEY = None
+
 
 def get_test_db_config() -> dict[str, Any]:
     tortoise_config = generate_config(
