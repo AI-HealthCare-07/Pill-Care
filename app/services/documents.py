@@ -15,7 +15,7 @@ from app.repositories.document_repository import DocumentRepository
 from app.services.medications import create_from_parsed
 from app.services.ocr_client import OcrClient, OcrOutput
 from app.services.ocr_v97 import V97PrescriptionParser
-from app.services.ocr_yejin import ENGINE_MODEL, link_items, name_candidates
+from app.services.ocr_yejin import ENGINE_MODEL, drop_noise_items, link_items, name_candidates
 from app.services.prescription_parser import PrescriptionParser, get_prescription_parser
 from app.services.privacy import mask_pii
 from app.services.recovery import fail_stale_documents
@@ -192,10 +192,13 @@ async def _finish(
         if clova:
             # OCR 파트 Raw V2.2 엔진: DB 제품 사전으로 약 이름 후보를 찾아 파서 항목에 붙이고, 놓친 약은 추가
             hits, pages = await name_candidates(clova)
+            package = document.doc_type == DocType.DRUG_PACKAGE or (v97 or {}).get("detected_type") == "packaging"
             if hits:
-                package = document.doc_type == DocType.DRUG_PACKAGE or (v97 or {}).get("detected_type") == "packaging"
                 parsed.items = link_items(parsed.items, hits, pages, package=package)
                 parse_model = f"{doc_parser.model}+{ENGINE_MODEL}"
+            elif package:
+                # 성분표만 찍힌 포장 뒷면 등: 문장 조각·회사명이 약 항목으로 생기지 않게
+                parsed.items = drop_noise_items(parsed.items)
         ocr_result.parsed_json = parsed.to_json()
         ocr_result.parse_model = parse_model
         ocr_result.prompt_version = doc_parser.prompt_version

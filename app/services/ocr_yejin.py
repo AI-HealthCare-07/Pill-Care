@@ -244,6 +244,37 @@ async def name_candidates(payload: dict[str, Any]) -> tuple[list[dict[str, Any]]
         return [], []
 
 
+_NOISE_ENDING = re.compile(r"(니다|에는|므로|항에|으로|에서|하여|하고|이며|후)$")
+_NOISE_TEXT = re.compile(r"[,:■]|^[-·]|\((EP|USP|KP|JP|BP|별규)\)|(특별시|광역시|제약|약품|양행|에스티|바이오|파마)$")
+_NOISE_LATIN = frozenset({"only", "simple", "topical", "oral", "tablets", "prescription", "medicine", "use"})
+
+
+def drop_noise_items(items: list[ParsedItem]) -> list[ParsedItem]:
+    """포장 사진인데 엔진 후보가 하나도 없을 때, 파서가 문장 조각·회사명·성분명을 약 이름으로 잡은 항목을 버린다.
+
+    포장 뒷면 실사진에서 확인한 예: '변경되었습니다', '상호작용항에', 'Only', '동아에스티', '서울특별시',
+    '살리실산(EP) -', '(티볼론)', '연질캡슐'. 'Monurol', '오엔지'처럼 이름일 수 있는 것은 남겨 사용자가 확인한다.
+    """
+    forms = set(product_index.FORMS) | set(EXTRA_FORMS)
+    kept: list[ParsedItem] = []
+    for item in items:
+        name = (item.raw_name or "").strip()
+        bare = re.sub(r"\s", "", name)
+        if (
+            not bare
+            or _NOISE_ENDING.search(bare)
+            or _NOISE_TEXT.search(bare)
+            or bare in forms
+            or (bare.startswith("(") and bare.endswith(")"))
+            or bare.lower() in _NOISE_LATIN
+            or re.fullmatch(r"[a-z][a-z-]*", bare)  # 소문자로 시작하는 영문 낱말 (uro-specific)
+            or bare in _cache.ingredients
+        ):
+            continue
+        kept.append(item)
+    return kept
+
+
 def link_items(
     items: list[ParsedItem], hits: list[dict[str, Any]], pages: list[dict[str, Any]], *, package: bool = False
 ) -> list[ParsedItem]:

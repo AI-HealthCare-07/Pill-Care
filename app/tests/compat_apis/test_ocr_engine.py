@@ -251,3 +251,13 @@ def test_ingredient_fuzzy_hit_dropped():
     exact = {**_hit("Y", [1]), "match_type": "name_alias_unconfirmed"}
     assert ocr_yejin._ingredient_fuzzy(fuzzy, pages, words)  # 성분표의 성분명 → 비슷한 제품명 퍼지 후보는 버림
     assert not ocr_yejin._ingredient_fuzzy(exact, pages, words)
+
+
+def test_drop_noise_items_for_package_without_candidates():
+    from app.services.prescription_parser import ParsedItem
+
+    names = ["변경되었습니다", "상호작용항에", "Only", "동아에스티", "서울특별시", "살리실산(EP) -", "(티볼론)", "연질캡슐"]
+    names += ["Monurol", "오엔지", "LactiCare-HC"]
+    items = [ParsedItem(raw_text=n, raw_name=n) for n in names]
+    kept = [i.raw_name for i in ocr_yejin.drop_noise_items(items)]
+    assert kept == ["Monurol", "오엔지", "LactiCare-HC"]  # 이름일 수 있는 것만 남겨 사용자 확인
