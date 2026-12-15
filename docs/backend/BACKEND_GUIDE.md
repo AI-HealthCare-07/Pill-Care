@@ -66,7 +66,7 @@ uv run pytest app                      # 테스트
 |---|---|---|---|
 | OCR | `app/services/ocr_client.py` | `get_ocr_client()` → `recognize(content, mime_type)` | 고정 예시 텍스트 (StubOcrClient) |
 | OCR·LLM | `app/services/prescription_parser.py` | `get_prescription_parser()` → `parse(full_text)` | 규칙 기반 파싱 |
-| LLM | `app/services/guides.py` | `get_guide_generator()` → `generate(contexts, profile)` | 템플릿 가이드 |
+| LLM | `app/services/guides.py`, `app/services/guide_llm.py` | `get_guide_generator()` → `generate(contexts, profile)` | LLM 키 있으면 LLM 가이드(문장만 LLM, 숫자·근거는 템플릿), 없으면 템플릿 가이드 |
 | 챗봇 | `app/services/chatbot/` (챗봇 파트) | `ChatbotService` | 챗봇 파트 구현 사용 (LLM 키 없으면 규칙 모드) |
 | 의약품DB | `app/models/drugs.py`, `scripts/load_e_yak.py` (DB 파트) | e약은요 엑셀 적재 | 운전주의 분류는 `dw_code_broad` 사용 (`driving_warning.DRIVING_CODE_BASIS`) |
 

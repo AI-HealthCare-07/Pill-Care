@@ -1,7 +1,7 @@
 """개인 맞춤 복약·운전 주의·생활 가이드 생성.
 
-기본 생성기는 템플릿 기반(TemplateGuideGenerator)이라 API 키 없이도 동작한다.
-LLM 담당은 GuideGenerator 형식으로 LLM 생성기를 만들고 get_guide_generator()에서 반환하면 된다.
+템플릿 생성기(TemplateGuideGenerator)는 API 키 없이도 동작한다.
+ANTHROPIC_API_KEY가 있으면 LLM 생성기(app/services/guide_llm.py)가 템플릿 결과의 문장만 쉽게 다시 쓴다.
 """
 
 import hashlib
@@ -146,8 +146,12 @@ class TemplateGuideGenerator:
 
 
 def get_guide_generator() -> GuideGenerator:
-    # TODO(LLM 담당): LLM 생성기로 교체. model·prompt_version이 바뀌면 캐시 키도 자동으로 달라짐
-    return TemplateGuideGenerator()
+    """LLM 키가 있으면 LLM 생성기(문장만 LLM, 숫자·근거는 템플릿), 없으면 템플릿 생성기.
+    model·prompt_version이 캐시 키에 들어가므로 생성기가 바뀌면 가이드도 새로 만든다."""
+    from app.services.chatbot import llm
+    from app.services.guide_llm import LLMGuideGenerator  # guide_llm이 이 모듈을 import하므로 여기서 불러옴
+
+    return LLMGuideGenerator() if llm.is_available() else TemplateGuideGenerator()
 
 
 def check_safety(content: dict[str, Any]) -> None:
