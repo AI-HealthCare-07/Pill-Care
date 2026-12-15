@@ -1,41 +1,93 @@
-import { ApiError, NotReadyError, getGuide, saveRecord } from "../api.js";
-import { state } from "../state.js";
-import { DISCLAIMER, DW, DW_ORDER, dwBadge, errorNotice, fmtDate, h, icon, prepNotice, toast } from "../ui.js";
+import { NotReadyError, discardGuide, getGuide } from "../api.js";
+import { autoAddMed, forgetResult, persistResult, state } from "../state.js";
+import { lazyRawDrawers } from "./raw-drawer.js";
+import { DISCLAIMER, DW, DW_ORDER, dwBadge, errorNotice, fmtDate, h, icon, prepNotice, toast, warnLamps, driveGauge } from "../ui.js";
 
 // 제출 결과: 처방 요약 + 약별 운전 주의정보 + 증상 안전수칙
+// 복용량·횟수가 비어 있으면(null) 글자로 찍지 않고 있는 값만 보여 줍니다.
+function dosageMeta(d) {
+  if (!d) return "";
+  const freq = d.daily_frequency ? `${/^(1일|하루)/.test(String(d.daily_frequency)) ? "" : "1일 "}${d.daily_frequency}` : "";
+  return [d.dose_per_intake ? `1회 ${d.dose_per_intake}` : "", freq].filter(Boolean).join(" · ");
+}
+
 export default async function guide({ args }) {
   const id = args[0];
-  let g = state.guide && state.guide.guide_id === id ? state.guide : null;
-  const back = h("a", { href: "#/meds", class: "small" }, "← 내 약");
+  let g = state.guide && String(state.guide.guide_id) === id ? state.guide : null;
+  const back = h("a", { href: "#/", class: "small" }, "← 처음으로");
   if (!g) {
-    try { g = await getGuide(id); }
-    catch (e) {
-      return h("div", { class: "stack" }, back, e instanceof NotReadyError ? prepNotice(e) : errorNotice(e.message));
-    }
+    try { g = await getGuide(id); state.guide = g; persistResult(); }
+    catch (e) { return h("div", { class: "stack" }, back, e instanceof NotReadyError ? prepNotice(e) : errorNotice(e.message)); }
   }
   const sum = g.prescription_summary || {};
   const meds = g.medication_guides || [];
+  meds.forEach((m) => autoAddMed(m.item_name, "guide")); // 처방 결과의 약은 진료 질문지에 자동으로 담깁니다 (질문지에서 뺄 수 있어요)
   const counts = Object.fromEntries(DW_ORDER.map((c) => [c, meds.filter((m) => m.driving_caution_code === c).length]));
   // 분석 결과는 지금 보는 가이드와 같은 제출에서 나온 것일 때만 씁니다(다른 처방의 요약이 섞이지 않게).
   const analysis = state.guide && state.guide.guide_id === g.guide_id ? state.analysis : null;
 
-  /* 기록 저장 (사용자가 동의하고 직접 눌렀을 때만) */
-  const saveMsg = h("div", { "aria-live": "polite" });
-  const consent = h("input", { type: "checkbox", id: "consent", style: "width:20px;height:20px;accent-color:var(--brand)" });
-  const saveBtn = h("button", { class: "btn secondary", type: "button" }, "복약 기록 저장하기");
-  saveBtn.addEventListener("click", async () => {
-    saveMsg.replaceChildren();
-    if (!consent.checked) { saveMsg.replaceChildren(h("p", { class: "error-text", role: "alert" }, "저장에 동의해 주세요.")); return; }
-    saveBtn.disabled = true;
-    try {
-      await saveRecord({ guide_id: g.guide_id, hospital_name: sum.hospital_name || undefined, prescribed_date: sum.prescribed_date || undefined, consent_to_store: true });
-      toast("기록을 저장했어요");
-      saveBtn.textContent = "저장했어요";
-    } catch (e) {
-      saveMsg.replaceChildren(e instanceof NotReadyError ? prepNotice(e) : errorNotice(e instanceof ApiError ? e.message : "저장하지 못했어요."));
-      saveBtn.disabled = false;
-    }
-  });
+
+  function medDrawer(m) {
+    const more = h("div", { class: "stack", style: "gap:8px" }); // 허가 용법·이상반응 원문 서랍이 들어갈 자리
+    const host = h("details", { class: "med-more" },
+      h("summary", { class: "item" },
+        h("div", { class: "grow" },
+          h("div", { class: "name" }, m.item_name),
+          h("div", { class: "meta" }, dosageMeta(m.dosage_card)),
+          h("div", { style: "margin-top:8px" }, dwBadge(m.driving_caution_code))),
+        icon("chevron", "go")),
+      h("div", { class: "stack med-body" },
+        m.driving_guide_plain ? h("p", null, m.driving_guide_plain) : null,
+        m.official_caution_raw ? h("details", { class: "orig", open: true }, h("summary", null, "공식 주의문구 원문"),
+          h("blockquote", { style: "white-space:pre-line;overflow-wrap:anywhere" }, m.official_caution_raw)) : null,
+        !m.driving_guide_plain && !m.official_caution_raw ? h("p", { class: "muted small" }, "공식 자료에서 졸음 관련 주의사항을 확인하지 못했어요. 의사·약사에게 확인해 주세요.") : null,
+        more));
+    lazyRawDrawers(host, more, m.item_seq, { caution: !m.official_caution_raw });
+    return host;
+  }
+
+  // 처방 결과 폐기: 서버에 저장된 결과를 사용자가 원할 때 지웁니다 (한 번 더 확인).
+  function discardBox(guideId) {
+    const msg = h("div", { "aria-live": "polite" });
+    const ask = h("div", { class: "row", hidden: true },
+      h("span", { class: "small" }, "이 처방 결과를 서버에서 지울까요? 지우면 되돌릴 수 없어요."),
+      h("button", { class: "btn danger", type: "button", onclick: async (e) => {
+        e.currentTarget.disabled = true;
+        try { await discardGuide(guideId); forgetResult(); location.hash = "#/"; }
+        catch (err) { e.currentTarget.disabled = false; msg.replaceChildren(errorNotice(err.message || "폐기하지 못했어요.")); }
+      } }, "네, 폐기할게요"),
+      h("button", { class: "btn ghost", type: "button", onclick: () => { ask.hidden = true; open.hidden = false; } }, "취소"));
+    const open = h("button", { class: "btn ghost", type: "button", onclick: () => { ask.hidden = false; open.hidden = true; } }, "처방 결과 폐기");
+    return h("section", { class: "stack", style: "gap:8px" }, open, ask, msg);
+  }
+
+  // 한눈에 보기의 칸을 누르면: 약 목록으로 내려가고, 그 분류의 약을 맨 위로 올려 강조합니다. 같은 칸을 다시 누르면 원래대로.
+  const drawers = meds.map((m) => medDrawer(m)); // 펼친 상태가 유지되도록 한 번만 만든다
+  const medList = h("ul", { class: "list", id: "med-list", "aria-label": "약 목록", tabindex: "-1" });
+  const pickBar = h("div", { class: "pickbar", hidden: true, role: "status", "aria-live": "polite" });
+  let picked = null;
+  const lamps = warnLamps(counts, { onPick: (code) => pick(code) });
+  function paintMeds() {
+    const idx = meds.map((_, i) => i);
+    const first = picked ? idx.filter((i) => meds[i].driving_caution_code === picked) : [];
+    const rest = idx.filter((i) => !first.includes(i));
+    medList.replaceChildren(...[...first, ...rest].map((i) => h("li", { class: first.includes(i) ? "med-hl" : "" }, drawers[i])));
+    lamps.setActive(picked);
+    if (!picked) { pickBar.hidden = true; pickBar.replaceChildren(); return; }
+    pickBar.hidden = false;
+    pickBar.replaceChildren(
+      h("span", null, `${DW[picked].label} 약 ${first.length}개를 맨 위로 올렸어요.`),
+      h("button", { type: "button", class: "btn ghost", onclick: () => pick(picked) }, "원래대로 보기"));
+  }
+  function pick(code) {
+    picked = picked === code ? null : code;
+    paintMeds();
+    if (!picked) return;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    pickBar.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+    medList.focus({ preventScroll: true });
+  }
+  paintMeds();
 
   return h("div", { class: "stack" }, back,
     h("header", { class: "hero drive" },
@@ -43,29 +95,29 @@ export default async function guide({ args }) {
       h("h1", null, "운전 주의정보"),
       h("p", null, "제출하신 약을 공식 자료로 확인한 결과예요."),
       h("div", { class: "pillrow" }, DW_ORDER.filter((c) => counts[c]).map((c) => h("span", null, `${DW[c].short} ${counts[c]}`)))),
-    h("div", { class: "notice drive", role: "note" }, icon("car"), h("div", null, h("b", null, "운전 중에는 사용하지 마세요"), "안전한 곳에 정차한 뒤 확인해 주세요.")),
 
-    h("section", { class: "card stack", "aria-labelledby": "ps-h" },
-      h("h2", { id: "ps-h" }, "처방 요약"),
-      h("dl", { class: "kv" },
-        h("dt", null, "의료기관"), h("dd", null, sum.hospital_name || "미확인"),
-        h("dt", null, "처방일"), h("dd", null, fmtDate(sum.prescribed_date)),
-        h("dt", null, "복용 기간"), h("dd", null, sum.max_duration_days ? `최대 ${sum.max_duration_days}일` : "미확인"),
-        h("dt", null, "약 개수"), h("dd", null, `${sum.total_drug_count ?? meds.length}개`))),
+    h("section", { class: "card stack", "aria-labelledby": "gg-h" },
+      h("h2", { id: "gg-h" }, "운전 계기판"),
+      driveGauge(counts)),
 
     h("section", { class: "card stack", "aria-labelledby": "sm-h" },
       h("h2", { id: "sm-h" }, "한눈에 보기"),
-      h("div", { class: "summary-grid" }, DW_ORDER.map((c) => h("div", { class: `sum ${DW[c].cls}` }, h("div", { class: "n" }, counts[c]), h("div", { class: "small" }, DW[c].label)))),
+      lamps,
+      (counts["DW-01"] || counts["DW-02"] || counts["DW-03"]) ? h("p", { class: "drowsy-note", role: "note" }, icon("alert"), "졸음 관련 약품이 있으니 참고하세요. 자세한 사항은 의사, 약사에게 문의해 주세요.") : null,
       analysis && analysis.integrated_summary ? h("p", null, analysis.integrated_summary) : null,
-      h("p", { class: "muted small" }, (analysis && analysis.safety_notice) || "‘확인 필요’는 공식 주의문구를 찾지 못했다는 뜻이며, 안전하다는 뜻이 아니에요.")),
+      h("p", { class: "muted small" }, (analysis && analysis.safety_notice) || "‘졸음 주의사항 확인되지 않음’은 공식 자료에서 졸음 관련 주의문구를 찾지 못했다는 뜻이며, 졸음이 없어 안전하다는 뜻이 아니에요.")),
 
-    h("ul", { class: "list", "aria-label": "약 목록" }, meds.map((m) => h("li", null,
-      h("a", { class: "item", href: `#/drug/${encodeURIComponent(m.item_seq)}/${encodeURIComponent(g.guide_id)}` },
-        h("div", { class: "grow" },
-          h("div", { class: "name" }, m.item_name),
-          h("div", { class: "meta" }, m.dosage_card ? `1회 ${m.dosage_card.dose_per_intake} · 1일 ${m.dosage_card.daily_frequency}` : ""),
-          h("div", { style: "margin-top:8px" }, dwBadge(m.driving_caution_code))),
-        icon("chevron", "go"))))),
+    h("section", { class: "card stack", "aria-labelledby": "ps-h" },
+      h("h2", { id: "ps-h" }, sum.otc ? "약 요약" : "처방 요약"),
+      h("dl", { class: "kv" },
+        sum.otc ? null : h("dt", null, "의료기관"), sum.otc ? null : h("dd", null, sum.hospital_name || "미확인"),
+        sum.otc ? null : h("dt", null, "처방일"), sum.otc ? null : h("dd", null, fmtDate(sum.prescribed_date)),
+        sum.otc ? null : h("dt", null, "복용 기간"), sum.otc ? null : h("dd", null, sum.max_duration_days ? `최대 ${sum.max_duration_days}일` : "미확인"),
+        h("dt", null, "약 개수"), h("dd", null, `${sum.total_drug_count ?? meds.length}개`))),
+
+    // 약을 누르면 다른 페이지로 가지 않고, 그 자리에서 아래로 펼쳐져 내용(원문 서랍 포함)을 볼 수 있습니다.
+    pickBar,
+    medList,
 
     (g.symptom_safety_checklist || []).length ? h("section", { class: "card stack", "aria-labelledby": "ck-h" },
       h("h2", { id: "ck-h" }, "이런 증상이 있으면"),
@@ -78,11 +130,9 @@ export default async function guide({ args }) {
       h("a", { class: "btn secondary", href: `#/consult/${encodeURIComponent(g.guide_id)}` }, icon("doc"), "의료진 상담 질문지"),
       h("a", { class: "btn secondary", href: "#/questions" }, icon("doc"), "진료 질문지 카드")),
 
-    h("section", { class: "card stack", "aria-labelledby": "sv-h" },
-      h("h2", { id: "sv-h" }, "기록으로 남기기"),
-      h("p", { class: "muted small" }, "원본 사진은 저장하지 않고, 의료기관·처방일·약 이름·가이드 요약만 저장해요."),
-      h("label", { class: "row", for: "consent", style: "gap:10px" }, consent, h("span", null, "위 정보를 저장하는 것에 동의해요")),
-      saveBtn, saveMsg),
+    discardBox(g.guide_id),
+
+    h("div", { class: "notice drive", role: "note" }, icon("car"), h("div", null, h("b", null, "운전 중에는 사용하지 마세요"), "안전한 곳에 정차한 뒤 확인해 주세요.")),
 
     h("p", { class: "disclaimer" }, g.safety_disclaimer || DISCLAIMER),
   );

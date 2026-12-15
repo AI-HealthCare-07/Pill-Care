@@ -1,8 +1,9 @@
-import { ApiError, NotReadyError, auth, createQuestionCard, deleteAllQuestionCards, deleteQuestionCard, getProfile, listQuestionCards, updateQuestionCard } from "../api.js";
-import { CARD_KINDS, addCandidate, addToCard, cardChanged, cardCount, state } from "../state.js";
+import { ApiError, NotReadyError, auth, createQuestionCard, deleteAllQuestionCards, deleteQuestionCard, getProfile, listMyMedications, listQuestionCards, updateQuestionCard } from "../api.js";
+import { CARD_KINDS, addCandidate, addToCard, autoAddInfo, autoAddMed, cardChanged, cardCount, dismissInfo, removeMed, state } from "../state.js";
 import { DISCLAIMER, errorNotice, h, icon, prepNotice, toast } from "../ui.js";
+import { ALCOHOL_FREQ, DRIVING_FREQ } from "./me.js";
 
-const FROM_LABEL = { chat: "챗봇", guide: "처방", me: "내 정보", search: "검색" };
+const FROM_LABEL = { chat: "AI 상담", guide: "처방", me: "내 정보", search: "검색" };
 const KIND_ICON = { meds: "pill", allergies: "alert", symptoms: "info" };
 const KINDS = Object.keys(CARD_KINDS); // meds, allergies, symptoms
 // 화면 ↔ API 필드 대응 (자세한 형식은 API_QUESTION_CARDS.md)
@@ -10,33 +11,54 @@ const API_FIELD = { meds: "medications", allergies: "allergies", symptoms: "symp
 const FOOTER = "필케어에서 만든 질문지입니다. 진단이 아니며, 정확한 판단은 의사·약사와 상담해 주세요.";
 const fmtWhen = (t) => (t ? new Date(t).toLocaleString("ko-KR", { month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "");
 // 입력한 정보로 만드는 추천 질문(규칙 기반, 최대 3개). 증상·알러지·약이 있는 만큼만 만들고, 공통 질문으로 채우지 않습니다.
-function recommend(card) {
+// 내 정보(생활정보)를 질문지에 넣을 줄 글로 바꿉니다. 입력한 것만 담고, 없으면 빈 목록입니다.
+const labelOf = (list, v) => (list.find(([k]) => k === v) || [])[1];
+function lifeLines(p) {
+  if (!p) return [];
+  const out = [];
+  if (p.occupation) out.push(`직업·운전 형태: ${p.occupation}`);
+  const drive = [labelOf(DRIVING_FREQ, p.driving_frequency), p.driving_hours_per_day ? `하루 평균 ${p.driving_hours_per_day}시간` : null].filter(Boolean);
+  if (drive.length) out.push(`운전: ${drive.join(", ")}`);
+  const alc = labelOf(ALCOHOL_FREQ, p.alcohol_frequency);
+  if (alc) out.push(`음주: ${alc}`);
+  return out;
+}
+function recommend(card, p) {
   const meds = card.meds.map((x) => x.text), first = (l) => l[0] && l[0].text;
   const list = [];
   if (card.symptoms.length) list.push(meds.length ? `"${first(card.symptoms)}" 증상이 지금 먹는 약 때문일 수 있나요?` : `"${first(card.symptoms)}" 증상의 원인이 무엇일까요?`);
   if (card.allergies.length) list.push(`${first(card.allergies)} 알러지가 있는데, 먹는 약에 같은 성분이나 계열이 있나요?`);
   if (meds.length > 1) list.push("지금 먹는 약들을 함께 먹어도 괜찮은가요?");
   else if (meds.length === 1) list.push(`${meds[0]}을(를) 먹는 동안 피해야 할 음식이나 약이 있나요?`);
+  // 내 정보에 있는 운전·음주 습관은 약과 함께 물어볼 만한 내용으로 바꿉니다.
+  if (meds.length && p && p.driving_frequency && p.driving_frequency !== "RARELY") list.push("운전을 하는 편인데, 먹는 약이 졸음이나 어지러움을 일으켜 운전에 영향을 줄 수 있나요?");
+  if (meds.length && p && p.alcohol_frequency && p.alcohol_frequency !== "NONE") list.push("술을 마시는 편인데, 먹는 약과 함께 마셔도 되나요?");
   return [...new Set(list)].slice(0, 3);
 }
 const today = () => new Date().toISOString().slice(0, 10).replaceAll("-", ".");
 
 export default async function questions() {
   const card = state.card;
+  // 내 정보는 열 때마다 새로 읽어서, 고친 내용이 바로 반영되게 합니다 (없거나 서버가 준비되지 않아도 질문지는 만들 수 있습니다).
+  let profile = null;
+  try { profile = await getProfile(); } catch { /* 무시 */ }
+  const life = lifeLines(profile);
 
-  // 처음 열 때 한 번만 채웁니다. 이후에는 사용자가 지운 것을 되살리지 않습니다.
-  //  - 내 정보: 알러지·불편한 증상은 질문지에 바로 넣고, 함께 먹는 약은 "복용약 후보"로 올립니다.
-  //  - 처방 가이드의 약도 후보로 올립니다. (검색·챗봇에서 본 약은 해당 화면에서 이미 후보로 올라와 있습니다)
-  if (!card.prefilled) {
-    card.prefilled = true;
-    ((state.guide && state.guide.medication_guides) || []).forEach((m) => addCandidate(m.item_name, "guide"));
-    try {
-      const p = await getProfile();
-      (p.allergies || []).forEach((t) => addToCard("allergies", t, "me"));
-      (p.discomfort_symptoms || []).forEach((t) => addToCard("symptoms", t, "me"));
-      (p.supplements || []).forEach((t) => addCandidate(t, "me"));
-    } catch { /* 내 정보가 없거나 서버가 준비되지 않아도 직접 입력할 수 있습니다 */ }
-  }
+  // 처방 결과의 약은 열 때마다 "복용 중인 약"에 자동으로 담습니다. (이미 있거나 사용자가 뺀 약은 건너뜀)
+  ((state.guide && state.guide.medication_guides) || []).forEach((m) => autoAddMed(m.item_name, "guide"));
+
+  // 열 때마다 내 정보·복약 기록을 질문지에 자동으로 담습니다. (이미 있거나 사용자가 뺀 항목은 건너뜀)
+  //  - 내 정보: 알러지·불편한 증상·함께 먹는 약
+  //  - 복약 기록: 처방 확인을 마친 복용 중인 약
+  card.prefilled = true;
+  const p = profile || {};
+  (p.allergies || []).forEach((t) => autoAddInfo("allergies", t, "me"));
+  (p.discomfort_symptoms || []).forEach((t) => autoAddInfo("symptoms", t, "me"));
+  (p.supplements || []).forEach((t) => autoAddMed(t, "me"));
+  try {
+    ((await listMyMedications()) || []).filter((m) => m.is_active !== false)
+      .forEach((m) => autoAddMed((m.drug && m.drug.item_name) || m.raw_name, "guide"));
+  } catch { /* 복약 기록을 못 불러와도 직접 입력할 수 있습니다 */ }
 
   const preview = h("div", { class: "qpreview" });
   const editor = h("div", { class: "stack qedit" });
@@ -50,10 +72,11 @@ export default async function questions() {
       chips.replaceChildren(...card[kind].map((it, i) =>
         h("span", { class: "qchip" + (kind === "allergies" ? " warn" : "") },
           it.from !== "user" ? h("em", null, FROM_LABEL[it.from]) : null, it.text,
-          h("button", { type: "button", "aria-label": `${it.text} 지우기`, onclick: () => { card[kind].splice(i, 1); cardChanged(); paint(); renderPreview(); } }, icon("x")))));
+          h("button", { type: "button", "aria-label": kind === "meds" ? `${it.text} 질문지에서 빼기` : `${it.text} 지우기`, title: kind === "meds" ? "질문지에서 빼기" : "지우기",
+            onclick: () => { if (kind === "meds") removeMed(i); else { if (it.from === "me") dismissInfo(kind, it.text); card[kind].splice(i, 1); cardChanged(); } paint(); renderPreview(); } }, icon("x")))));
       if (cands) {
         cands.replaceChildren(...(card.candidates.length ? [
-          h("div", { class: "qcands-h" }, "후보 약 (눌러서 추가)"),
+          h("div", { class: "qcands-h" }, "후보 약 (눌러서 추가 · 뺀 약도 여기서 다시 넣을 수 있어요)"),
           h("div", { class: "qchips" }, card.candidates.map((c, i) =>
             h("button", { class: "qcand", type: "button", onclick: () => {
               card.candidates.splice(i, 1); addToCard("meds", c.text, c.from); paint(); renderPreview();
@@ -70,6 +93,7 @@ export default async function questions() {
     return h("section", { class: `qsec ${kind}` },
       h("label", { class: "qsec-h", for: `add-${kind}` }, icon(KIND_ICON[kind]), CARD_KINDS[kind]),
       note ? h("p", { class: "muted small" }, note) : null,
+      kind === "meds" ? h("p", { class: "muted small" }, "처방 결과와 AI 상담에서 나온 약은 자동으로 담겨요. 빼고 싶은 약은 ✕를 눌러 주세요. 뺀 약은 아래 후보로 내려가요. ", h("a", { href: "#/mymeds" }, "내 약 보기")) : null,
       chips, cands,
       h("div", { class: "qadd" }, input, h("button", { class: "btn secondary", type: "button", onclick: add }, "추가")));
   }
@@ -77,7 +101,7 @@ export default async function questions() {
   function refresh() {
     editor.replaceChildren(
       listEditor("meds", "약 이름을 직접 입력"),
-      listEditor("allergies", "예: 페니실린, 갑각류", "내 정보에 적어 둔 알러지가 자동으로 들어와요."),
+      listEditor("allergies", "예: 페니실린, 갑각류", "내 정보에 적은 알러지는 자동으로 담겨요. 더 있으면 직접 적어 주세요."),
       listEditor("symptoms", "예: 낮에 졸려요"));
     renderPreview();
   }
@@ -87,7 +111,7 @@ export default async function questions() {
     const chipsOf = (list, cls) => list.length
       ? h("div", { class: "cchips" }, list.map((x) => h("span", { class: "cchip " + (cls || "") }, x.text)))
       : h("p", { class: "cnone" }, "없음");
-    const recs = recommend(card);
+    const recs = recommend(card, profile);
     const name = auth.displayName || (auth.loggedIn ? "" : "내 질문지");
     preview.replaceChildren(h("div", { class: "qtrack", role: "list", "aria-label": "진료 질문지" },
       h("section", { class: "qcard cover", role: "listitem" },
@@ -97,6 +121,7 @@ export default async function questions() {
         h("div", { class: "blk" }, h("div", { class: "lb" }, icon("alert"), "알러지"), chipsOf(card.allergies, "warn")),
         h("div", { class: "blk" }, h("div", { class: "lb" }, icon("info"), "증상"),
           card.symptoms.length ? h("p", null, card.symptoms.map((x) => x.text).join(", ")) : h("p", { class: "cnone" }, "없음")),
+        life.length ? h("div", { class: "blk" }, h("div", { class: "lb" }, icon("user"), "생활 습관 (내 정보)"), h("p", null, life.map((t, i) => [i ? h("br") : null, t]))) : null,
         h("div", { class: "foot" }, FOOTER)),
       recs.length ? h("section", { class: "qcard", role: "listitem" },
         h("span", { class: "tag" }, "추천 질문"),

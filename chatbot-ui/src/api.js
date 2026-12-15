@@ -1,6 +1,7 @@
 // 챗봇 API 클라이언트. 로그인 토큰·대화 ID는 localStorage에 보관한다 (막혀 있어도 동작).
 // 챗봇 대화는 회원 전용: 로그인(POST /api/v1/auth/login)으로 받은 access_token을
-// 주소 끝에 ?token=... 으로 한 번 붙여 열면 저장된다.
+// 주소 끝에 #token=... 으로 한 번 붙여 열면 저장된다.
+// (#뒤의 값은 서버로 전송되지 않아 접속 로그·Referer에 남지 않는다. ?token= 은 쓰지 않는다.)
 const BASE = "/api/v1/chatbot";
 export const TOKEN_KEY = "pillcare.accessToken";
 export const SESSION_KEY = "pillcare.chatSessionId";
@@ -25,11 +26,15 @@ export function saveValue(key, value) {
 export function captureTokenFromUrl() {
   try {
     const url = new URL(window.location.href);
-    const token = url.searchParams.get("token");
-    if (!token) return;
-    saveValue(TOKEN_KEY, token);
-    url.searchParams.delete("token");
-    window.history.replaceState(null, "", url);
+    const token = new URLSearchParams(url.hash.replace(/^#/, "")).get("token");
+    // 예전 방식(?token=)으로 열렸다면 저장하지 않고 주소에서만 지운다
+    const hadQuery = url.searchParams.has("token");
+    if (hadQuery) url.searchParams.delete("token");
+    if (token) {
+      saveValue(TOKEN_KEY, token);
+      url.hash = "";
+    }
+    if (token || hadQuery) window.history.replaceState(null, "", url);
   } catch {
     /* 주소를 읽을 수 없는 환경 */
   }
