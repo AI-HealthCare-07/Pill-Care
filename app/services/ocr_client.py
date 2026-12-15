@@ -4,6 +4,7 @@ CLOVA_OCR_URL·CLOVA_OCR_SECRET이 있으면 ClovaOcrClient(CLOVA General OCR V2
 없으면 개발용 StubOcrClient를 쓴다. 백엔드 흐름(상태 변경·결과 저장)은 documents.process_document.
 """
 
+import asyncio
 import json
 import time
 import uuid
@@ -63,13 +64,38 @@ class ClovaOcrClient:
 
     engine = "CLOVA"
 
-    def __init__(self, url: str, secret: str, timeout: float = 60.0):
+    def __init__(
+        self,
+        url: str,
+        secret: str,
+        timeout: float = 60.0,
+        retries: int = 1,
+        retry_delay: float = 1.0,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ):
         self.url = url
         self.secret = secret
         self.timeout = timeout
+        self.retries = retries  # 일시 오류(시간 초과·연결 실패·429·5xx)만 다시 시도
+        self.retry_delay = retry_delay
+        self.transport = transport  # 테스트용
 
     async def recognize(self, content: bytes, mime_type: str) -> OcrOutput:
         fmt = _CLOVA_FORMATS.get(mime_type, "jpg")
+        for attempt in range(self.retries + 1):
+            try:
+                payload = await self._call(content, mime_type, fmt)
+                break
+            except Exception as exc:
+                if attempt >= self.retries or not _transient(exc):
+                    raise
+                await asyncio.sleep(self.retry_delay * (attempt + 1))
+        images = payload.get("images") or []
+        if not images or any(img.get("inferResult") != "SUCCESS" for img in images):
+            raise ValueError("CLOVA OCR inferResult가 SUCCESS가 아닙니다.")
+        return output_from_payload(self.engine, payload)
+
+    async def _call(self, content: bytes, mime_type: str, fmt: str) -> dict[str, Any]:
         message = {
             "version": "V2",
             "requestId": str(uuid.uuid4()),
@@ -79,7 +105,7 @@ class ClovaOcrClient:
         started = time.perf_counter()
         status_code: int | None = None
         try:
-            async with httpx.AsyncClient(timeout=self.timeout) as client:
+            async with httpx.AsyncClient(timeout=self.timeout, transport=self.transport) as client:
                 reply = await client.post(
                     self.url,
                     headers={"X-OCR-SECRET": self.secret},
@@ -88,15 +114,21 @@ class ClovaOcrClient:
                 )
             status_code = reply.status_code
             reply.raise_for_status()
-            payload = reply.json()
+            payload: dict[str, Any] = reply.json()
         except Exception as exc:
             await _log_call(started, False, status_code, f"{type(exc).__name__}")
             raise
         await _log_call(started, True, status_code, None)
-        images = payload.get("images") or []
-        if not images or any(img.get("inferResult") != "SUCCESS" for img in images):
-            raise ValueError("CLOVA OCR inferResult가 SUCCESS가 아닙니다.")
-        return output_from_payload(self.engine, payload)
+        return payload
+
+
+def _transient(exc: Exception) -> bool:
+    """다시 시도해 볼 만한 오류. 인증 실패(401·403)·형식 오류(400)는 다시 보내도 같으므로 제외."""
+    if isinstance(exc, httpx.TimeoutException | httpx.TransportError):
+        return True
+    if isinstance(exc, httpx.HTTPStatusError):
+        return exc.response.status_code == 429 or exc.response.status_code >= 500
+    return False
 
 
 async def _log_call(started: float, success: bool, status_code: int | None, error: str | None) -> None:
