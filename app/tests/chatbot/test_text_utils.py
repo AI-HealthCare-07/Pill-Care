@@ -1,0 +1,69 @@
+from app.services.chatbot.text_utils import chunk_tags, normalize_db_name, normalize_name, split_chunks
+
+
+def test_normalize_name_strips_parens_and_export_name():
+    assert normalize_name("중외5%포도당생리식염액(수출명:5%DextroseinnormalsalineInj.)") == "중외5%포도당생리식염액"
+    assert normalize_name("파리나졸정10mg(라베프라졸나트륨)") == "파리나졸정10mg"
+    assert normalize_name(" 동구 에페리손정 ") == "동구에페리손정"
+
+
+def test_normalize_name_handles_nested_parens():
+    assert normalize_name("클라멘틴정(아목시실린:클라불란산칼륨(7:1))") == "클라멘틴정"
+
+
+def test_split_chunks_respects_max_len_and_keeps_numbers():
+    text = "1) 이 약은 1회 1정, 1일 3회 복용한다. " * 400  # 약 1만 자
+    chunks = split_chunks(text)
+    assert all(len(c) <= 500 for c in chunks)
+    assert "".join(chunks).count("1회 1정") == 400
+
+
+def test_split_chunks_breaks_on_numbered_items():
+    chunks = split_chunks("1) 첫 항목이다.\n2) 둘째 항목이다.", max_len=10)
+    assert chunks[0].startswith("1)") and chunks[1].startswith("2)")
+
+
+def test_split_chunks_force_splits_long_sentence():
+    chunks = split_chunks("가나다 " * 300, max_len=100)
+    assert all(len(c) <= 100 for c in chunks) and len(chunks) > 1
+
+
+def test_split_chunks_empty():
+    assert split_chunks("") == []
+
+
+def test_chunk_tags():
+    assert set(chunk_tags("졸음을 유발할 수 있으므로 자동차 운전 등 위험한 기계조작을 하지 않도록")) >= {
+        "drowsy",
+        "driving",
+    }
+    assert "alcohol" in chunk_tags("음주는 피한다")
+    assert "food" in chunk_tags("자몽주스와 함께 복용 시 혈중농도가 증가")
+    assert "missed" in chunk_tags("복용을 잊은 경우 생각난 즉시 복용한다")
+    assert chunk_tags("") == []
+
+
+def test_alcohol_tag_ignores_surgery_and_technique_words():
+    assert "alcohol" not in chunk_tags("수술 전후 및 기술적 시술 시 주의한다")
+    assert "alcohol" in chunk_tags("술을 마시면 졸음이 심해진다")
+
+
+def test_food_tag_accepts_juice_spelling_variant():
+    assert "food" in chunk_tags("오렌지쥬스와 병용시")
+
+
+def test_alcohol_tag_ignores_procedure_suffix_and_lips():
+    assert "alcohol" not in chunk_tags("위 절제술 후 환자 및 관상동맥 우회술")
+    assert "alcohol" not in chunk_tags("입술이 붓는 경우")
+    assert "alcohol" in chunk_tags("알코올과 함께 복용 시")
+    assert "alcohol" in chunk_tags("술, 담배를 피한다")
+
+
+def test_alcohol_tag_ignores_sulfa_and_sulfonate():
+    assert "alcohol" not in chunk_tags("술파메톡사졸 및 술폰산염 계면활성제")
+
+
+def test_normalize_db_name_matches_team_loader():
+    # scripts/load_e_yak.py normalize_name과 같은 규칙: NFKC, 공백 제거, 소문자 (괄호는 남김)
+    assert normalize_db_name(" 타이레놀정 500밀리그람(아세트아미노펜) ") == "타이레놀정500밀리그람(아세트아미노펜)"
+    assert normalize_db_name("ＡＢＣ정") == "abc정"

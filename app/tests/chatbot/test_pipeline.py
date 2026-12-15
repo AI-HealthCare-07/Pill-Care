@@ -1,0 +1,127 @@
+from unittest.mock import AsyncMock
+
+from tortoise.contrib.test import TestCase
+
+from app.models.chat import SafetyFlag
+from app.services.chatbot import llm
+from app.services.chatbot.pipeline import answer_turn
+from app.services.chatbot.types import ChatState
+from app.services.chatbot.validate import ASK_DRUG_ANSWER, EMERGENCY_ANSWER, NO_DRIVING_TEXT_NOTICE, OUT_OF_SCOPE_ANSWER
+from app.tests.chatbot.seed import A, B, E, seed_drugs
+
+
+class TestPipeline(TestCase):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        await seed_drugs()
+        self._orig_parse = llm.parse
+        llm.parse = AsyncMock(return_value=None)  # 규칙 경로로 고정
+
+    async def asyncTearDown(self):
+        llm.parse = self._orig_parse
+        await super().asyncTearDown()
+
+    async def test_figure2_two_turns(self):
+        r1 = await answer_turn(ChatState(), [], "오늘 밤에 운전해야 하는데 콧물이 계속 나요.")
+        assert r1.summary == ASK_DRUG_ANSWER and r1.points == []
+        assert r1.state.driving_time == "야간" and r1.state.symptoms == ["콧물"]
+        r2 = await answer_turn(r1.state, [], "테스트코감정인데, 먹으면 졸릴까요?")
+        assert r2.state.item_seqs == [A]
+        assert "졸음" in r2.summary and "야간 운전" in r2.summary
+        assert r2.safety_flag == SafetyFlag.ESCALATED and r2.evidence
+        assert r2.selected_drugs[0].item_seq == A
+        assert r2.answer.startswith(r2.summary)
+
+    async def test_multiple_candidates_then_choice(self):
+        r1 = await answer_turn(ChatState(), [], "테스트코감 먹으면 졸려요?")
+        assert [c.item_seq for c in r1.drug_candidates] == [A, E] and r1.state.pending_candidates
+        assert "번호로 골라" in r1.summary
+        r2 = await answer_turn(r1.state, [], "2번")
+        assert r2.state.item_seqs == [E] and r2.evidence and r2.state.pending_candidates == []
+
+    async def test_two_drugs_in_one_question(self):
+        r = await answer_turn(ChatState(), [], "테스트코감정이랑 테스트소화정 같이 먹어도 돼요?")
+        assert {e.item_seq for e in r.evidence} == {A, B}
+
+    async def test_brand_name_without_suffix_in_rule_mode(self):
+        r = await answer_turn(ChatState(), [], "테스트소화 하루에 몇 번 먹어요?")
+        assert r.selected_drugs and r.selected_drugs[0].item_seq == B and r.evidence[0].section == "DOSAGE_RULE"
+        assert "1회 2정" in r.evidence[0].text and r.evidence[0].dosage_id
+
+    async def test_symptom_only_question_still_asks_for_drug(self):
+        r = await answer_turn(ChatState(), [], "오늘 하루 아이가 콧물이 나요")
+        assert r.summary == ASK_DRUG_ANSWER
+
+    async def test_selected_drug_carries_driving_class(self):
+        r = await answer_turn(ChatState(), [], "테스트두통캡슐 하루에 몇 번 먹어요?")
+        assert r.selected_drugs[0].driving_class == "DW-03" and "허가 상태" not in r.summary
+
+    async def test_no_driving_text_notice(self):
+        r = await answer_turn(ChatState(), [], "테스트소화정 먹고 운전해도 돼요?")
+        assert NO_DRIVING_TEXT_NOTICE in r.summary
+
+    async def test_mockup_selected_drug_food_question(self):
+        r = await answer_turn(ChatState(), [], "자몽 주스 마셔도 돼요?", selected_item_seqs=[A])
+        assert any("자몽" in e.text for e in r.evidence)
+        assert r.selected_drugs[0].item_seq == A and r.summary and r.points
+        assert r.suggested_followups == ["같이 먹으면 안 되는 약", "복용 시간을 놓쳤어요"]
+
+    async def test_selected_empty_list_clears_drugs(self):
+        r = await answer_turn(ChatState(item_seqs=[A]), [], "졸려요?", selected_item_seqs=[])
+        assert r.summary == ASK_DRUG_ANSWER and r.selected_drugs == []
+
+    async def test_preset_overrides_intent(self):
+        r = await answer_turn(ChatState(item_seqs=[A]), [], "이 약은 졸음을 유발하나요?", preset_id="Q3")
+        assert r.evidence[0].section.startswith("DOSAGE")
+
+    async def test_emergency(self):
+        r = await answer_turn(ChatState(), [], "약 먹고 숨이 막혀요")
+        assert r.summary == EMERGENCY_ANSWER and r.safety_flag == SafetyFlag.ESCALATED
+
+    async def test_unknown_drug(self):
+        r = await answer_turn(ChatState(), [], "없는약정 졸려요?")
+        assert "찾지 못했어요" in r.summary
+
+    async def test_out_of_scope(self):
+        r = await answer_turn(ChatState(), [], "오늘 날씨 어때?")
+        assert r.summary == OUT_OF_SCOPE_ANSWER and r.safety_flag == SafetyFlag.REFUSED and not r.is_within_scope
+
+    async def test_unknown_mention_is_skipped_when_other_drug_selected(self):
+        r = await answer_turn(ChatState(), [], "없는약정이랑 같이 먹으면 졸려요?", selected_item_seqs=[A])
+        assert r.evidence and "찾지 못해" in r.summary
+
+    async def test_ambiguous_second_drug_keeps_first_after_choice(self):
+        r1 = await answer_turn(ChatState(), [], "테스트소화정이랑 테스트코감이랑 같이 먹어도 돼요?")
+        assert len(r1.drug_candidates) == 2
+        r2 = await answer_turn(r1.state, [], "1번")
+        assert {e.item_seq for e in r2.evidence} == {B, A}
+
+    async def test_ambiguous_first_drug_resolves_rest_after_choice(self):
+        r1 = await answer_turn(ChatState(), [], "테스트코감이랑 테스트소화정 같이 먹어도 돼요?")
+        assert len(r1.drug_candidates) == 2
+        r2 = await answer_turn(r1.state, [], "1번")
+        assert {e.item_seq for e in r2.evidence} == {A, B}
+
+    async def test_overdose_routes_to_119(self):
+        r = await answer_turn(ChatState(), [], "약을 한꺼번에 10알 먹었어요")
+        assert "119" in r.summary and r.safety_flag == SafetyFlag.ESCALATED
+
+    async def test_breathing_difficulty_is_emergency_not_refused(self):
+        r = await answer_turn(ChatState(), [], "숨쉬기가 힘들어요")
+        assert r.summary == EMERGENCY_ANSWER
+
+    async def test_dosage_without_dosage_section_says_not_found(self):
+        r = await answer_turn(ChatState(), [], "검증용무용법정 하루 몇 번 먹어요?")
+        assert "확인되지 않습니다" in r.summary and r.evidence == []
+
+    async def test_food_question_uses_structured_action_first(self):
+        r = await answer_turn(ChatState(), [], "자몽 주스 마셔도 돼요?", selected_item_seqs=[A])
+        assert r.evidence[0].section == "ACTION" and "자몽주스" in r.evidence[0].text
+
+    async def test_side_effect_question_lists_easy_terms(self):
+        r = await answer_turn(ChatState(), [], "테스트두통캡슐 부작용 뭐 있어요?")
+        assert r.evidence[0].section == "SIDE_EFFECT_LIST" and "눈앞이 흐려 보임" in r.evidence[0].text
+
+    async def test_original_sentence_evidence_keeps_text_id(self):
+        r = await answer_turn(ChatState(), [], "테스트소화정 먹고 운전해도 돼요?")
+        assert all(e.text_id for e in r.evidence if e.section in ("WARNING", "CAUTION", "SIDE_EFFECT"))

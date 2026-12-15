@@ -2,36 +2,49 @@ from httpx import ASGITransport, AsyncClient
 from starlette import status
 from tortoise.contrib.test import TestCase
 
+from app.core.utils.security import hash_token
 from app.main import app
+from app.models.users import RefreshToken
+from app.tests.helpers import extract_refresh_token, signup_and_login
 
 
 class TestLoginAPI(TestCase):
     async def test_login_success(self):
-        # 먼저 사용자 등록
-        signup_data = {
-            "email": "login_test@example.com",
-            "password": "Password123!",
-            "name": "로그인테스터",
-            "gender": "FEMALE",
-            "birth_date": "1995-05-05",
-            "phone_number": "01011112222",
-        }
-        login_data = {"email": "login_test@example.com", "password": "Password123!"}
-
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-            await client.post("/api/v1/auth/signup", json=signup_data)
-
-            # 로그인 시도
-            response = await client.post("/api/v1/auth/login", json=login_data)
+            response = await signup_and_login(client, "login@example.com")
         assert response.status_code == status.HTTP_200_OK
-        assert "access_token" in response.json()
-        # 쿠키 검증 대신 응답 헤더 확인
-        assert any("refresh_token" in header for header in response.headers.get_list("set-cookie"))
+        body = response.json()
+        assert body["access_token"]
+        assert body["is_demo"] is False
+        refresh_token = extract_refresh_token(response)
+        assert refresh_token
+        # DB에는 원문이 아닌 해시만 저장
+        assert await RefreshToken.filter(token_hash=hash_token(refresh_token)).exists()
+        assert not await RefreshToken.filter(token_hash=refresh_token).exists()
 
-    async def test_login_invalid_credentials(self):
-        login_data = {"email": "nonexistent@example.com", "password": "WrongPassword123!"}
+    async def test_login_wrong_password(self):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-            response = await client.post("/api/v1/auth/login", json=login_data)
+            await signup_and_login(client, "wrongpw@example.com")
+            response = await client.post(
+                "/api/v1/auth/login", json={"email": "wrongpw@example.com", "password": "Wrong123!"}
+            )
+        assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
-        # AuthService.authenticate 에서 실패 시 HTTP_400_BAD_REQUEST 발생
-        assert response.status_code == status.HTTP_400_BAD_REQUEST
+    async def test_login_unknown_email(self):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            response = await client.post(
+                "/api/v1/auth/login", json={"email": "nobody@example.com", "password": "Password123!"}
+            )
+        assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+    async def test_demo_login(self):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            response = await client.post("/api/v1/auth/demo")
+            assert response.status_code == status.HTTP_201_CREATED
+            assert response.json()["is_demo"] is True
+            me = await client.get(
+                "/api/v1/users/me", headers={"Authorization": f"Bearer {response.json()['access_token']}"}
+            )
+        assert me.status_code == status.HTTP_200_OK
+        assert me.json()["is_demo"] is True
+        assert me.json()["email"] is None

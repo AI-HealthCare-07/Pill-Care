@@ -3,58 +3,49 @@ from starlette import status
 from tortoise.contrib.test import TestCase
 
 from app.main import app
+from app.models.users import User
+from app.tests.helpers import DEFAULT_PASSWORD, auth_header, extract_refresh_token, signup_and_login
 
 
 class TestUserMeApis(TestCase):
-    async def test_get_user_me_success(self):
-        # 사용자 등록 및 로그인
-        email = "me@example.com"
-        signup_data = {
-            "email": email,
-            "password": "Password123!",
-            "name": "내정보테스터",
-            "gender": "FEMALE",
-            "birth_date": "1992-02-02",
-            "phone_number": "01055556666",
-        }
+    async def test_get_user_me(self):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-            await client.post("/api/v1/auth/signup", json=signup_data)
-
-            login_response = await client.post("/api/v1/auth/login", json={"email": email, "password": "Password123!"})
-            access_token = login_response.json()["access_token"]
-
-            # 내 정보 조회
-            headers = {"Authorization": f"Bearer {access_token}"}
-            response = await client.get("/api/v1/users/me", headers=headers)
+            login = await signup_and_login(client, "me@example.com")
+            response = await client.get("/api/v1/users/me", headers=auth_header(login))
         assert response.status_code == status.HTTP_200_OK
-        assert response.json()["email"] == email
-        assert response.json()["name"] == "내정보테스터"
+        body = response.json()
+        assert body["email"] == "me@example.com"
+        assert body["role"] == "USER"
+        assert "password_hash" not in body
 
-    async def test_update_user_me_success(self):
-        # 사용자 등록 및 로그인
-        email = "update_me@example.com"
-        signup_data = {
-            "email": email,
-            "password": "Password123!",
-            "name": "수정전",
-            "gender": "MALE",
-            "birth_date": "1990-10-10",
-            "phone_number": "01077778888",
-        }
-        update_data = {"name": "수정후"}
+    async def test_update_user_me(self):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-            await client.post("/api/v1/auth/signup", json=signup_data)
-
-            login_response = await client.post("/api/v1/auth/login", json={"email": email, "password": "Password123!"})
-            access_token = login_response.json()["access_token"]
-
-            # 내 정보 수정
-            headers = {"Authorization": f"Bearer {access_token}"}
-            response = await client.patch("/api/v1/users/me", json=update_data, headers=headers)
+            login = await signup_and_login(client, "update@example.com")
+            response = await client.patch(
+                "/api/v1/users/me",
+                json={"name": "수정후", "tts_enabled": True},
+                headers=auth_header(login),
+            )
         assert response.status_code == status.HTTP_200_OK
         assert response.json()["name"] == "수정후"
+        assert response.json()["tts_enabled"] is True
 
     async def test_get_user_me_unauthorized(self):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             response = await client.get("/api/v1/users/me")
         assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+    async def test_withdraw_user_me(self):
+        email = "withdraw@example.com"
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            login = await signup_and_login(client, email)
+            rt = extract_refresh_token(login)
+            response = await client.delete("/api/v1/users/me", headers=auth_header(login))
+            me = await client.get("/api/v1/users/me", headers=auth_header(login))
+            refresh = await client.post("/api/v1/auth/token/refresh", cookies={"refresh_token": rt})
+            relogin = await client.post("/api/v1/auth/login", json={"email": email, "password": DEFAULT_PASSWORD})
+        assert response.status_code == status.HTTP_200_OK
+        assert (await User.get(email=email)).deleted_at is not None
+        assert me.status_code == status.HTTP_401_UNAUTHORIZED
+        assert refresh.status_code == status.HTTP_401_UNAUTHORIZED
+        assert relogin.status_code == status.HTTP_401_UNAUTHORIZED

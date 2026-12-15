@@ -12,3 +12,7 @@ wheels/
 .coverage
 *.coverage
 .coverage.*
+.DS_Store
+media/
+chatbot-ui/node_modules
+chatbot-ui/dist
