@@ -45,6 +45,7 @@ class ParsedItem:
     # OCR 근거 필드(v9.7 형식 'p0_f12')와 OCR 파트 약 이름 엔진(Raw V2.2) 후보
     field_ids: list[str] = field(default_factory=list)
     engine_candidates: list[dict[str, Any]] = field(default_factory=list)
+    engine_evidence: list[str] = field(default_factory=list)  # 첫 사용 가능 후보의 근거 필드 (중복 항목 합치기용)
 
 
 @dataclass

@@ -136,11 +136,59 @@ def link_items(
 ) -> list[ParsedItem]:
     """기존 파서 항목(용량·횟수·일수)에 엔진 후보를 붙이고, 파서가 못 찾은 약은 항목으로 추가한다.
     연결 기준: v9.7 근거 필드가 겹치거나, 이름(정규화)이 서로 포함될 때.
-    package=True(포장 사진): 엔진 후보가 없는 파서 항목은 버림 (v9.7 포장 후보는 '남성형'처럼 큰 글씨 추정이라)."""
+    package=True(포장 사진): 엔진 후보가 없는 파서 항목은 버림 (v9.7 포장 후보는 '남성형'처럼 큰 글씨 추정이라).
+    포장 사진 한 장 = 제품 하나로 보고, 같은 제품은 한 항목만 남기며 파서가 놓친 약은 항목이 없을 때만 1개 추가."""
     linked_fields = _attach(items, hits, pages)
     if package:
         items = [i for i in items if i.engine_candidates]
-    return items + _missing_items(hits, pages, linked_fields, has_items=bool(items))
+    items = _merge_same(items, package=package)
+    missing = _missing_items(hits, pages, linked_fields, has_items=bool(items))
+    if package:
+        missing = missing[:1] if not items else []
+    return items + missing
+
+
+def _top_seq(item: ParsedItem) -> str | None:
+    usable = [c for c in item.engine_candidates if not c["selection_blocked"]]
+    return usable[0]["item_seq"] if usable else None
+
+
+def _merge_same(items: list[ParsedItem], *, package: bool) -> list[ParsedItem]:
+    """같은 인쇄 글자(엔진 근거 필드)에 연결된 파서 항목 = 같은 약 → 하나로 합침 (예: '나자케어' + '나잘스프레이액').
+    포장 사진이면 근거가 달라도 같은 제품이면 합침. 처방전에서 같은 약이 다른 줄에 두 번 나온 경우는 그대로 둠."""
+    kept: list[ParsedItem] = []
+    keys: list[tuple[str, frozenset[str]]] = []
+    for item in items:
+        seq = _top_seq(item)
+        key = (seq or "", frozenset(item.engine_evidence))
+        same = None
+        if seq:
+            for k, other in zip(keys, kept, strict=True):
+                if k[0] == seq and (package or (key[1] and k[1] & key[1])):
+                    same = other
+                    break
+        if same is None:
+            kept.append(item)
+            keys.append(key)
+            continue
+        for f in (
+            "dose_per_time",
+            "dose_per_time_max",
+            "dose_unit",
+            "times_per_day",
+            "times_per_day_max",
+            "total_days",
+            "route",
+            "condition_text",
+        ):
+            if getattr(same, f) is None and getattr(item, f) is not None:
+                setattr(same, f, getattr(item, f))
+                if f in same.unconfirmed_fields and f not in item.unconfirmed_fields:
+                    same.unconfirmed_fields.remove(f)
+        same.field_ids = list(dict.fromkeys([*same.field_ids, *item.field_ids]))
+        if len(normalize_name(item.raw_name)) > len(normalize_name(same.raw_name)):
+            same.raw_name = item.raw_name
+    return kept
 
 
 def _attach(items: list[ParsedItem], hits: list[dict[str, Any]], pages: list[dict[str, Any]]) -> set[str]:
@@ -156,6 +204,7 @@ def _attach(items: list[ParsedItem], hits: list[dict[str, Any]], pages: list[dic
             ]
         item.engine_candidates = [brief(h) for h in linked[:MAX_CANDIDATES]]
         usable = [h for h in linked if not h.get("selection_blocked")]
+        item.engine_evidence = sorted(field_keys(usable[0])) if usable else []
         if usable:
             # 엔진이 이름 뒤 제형·함량까지 찾았으면 그 OCR 글자를 이름으로 (예: '피나윈' → '피나윈 정 1mg')
             full = ocr_name(usable[0], pages)
@@ -166,13 +215,21 @@ def _attach(items: list[ParsedItem], hits: list[dict[str, Any]], pages: list[dic
     return linked_fields
 
 
+def _in_parentheses(hit: dict[str, Any], pages: list[dict[str, Any]]) -> bool:
+    """이름 근거가 괄호 안 글자(포장의 성분명 '(피나스테리드)' 등)뿐이면 별도 약으로 보지 않음."""
+    ev = hit["evidence"][0]
+    tokens = {t["id"]: t["text"].strip() for t in pages[ev["page"]]["tokens"]}
+    words = [tokens.get(i, "") for i in (ev.get("name_field_ids") or ev["field_ids"])]
+    return bool(words) and words[0].startswith(("(", "（"))
+
+
 def _missing_items(
     hits: list[dict[str, Any]], pages: list[dict[str, Any]], linked_fields: set[str], *, has_items: bool
 ) -> list[ParsedItem]:
     """파서가 놓친 약 (포장 앞·뒷면, 표 복원 실패 등): 같은 글자 근거끼리 묶어 가장 좋은 후보를 항목으로."""
     groups: dict[frozenset[str], list[dict[str, Any]]] = {}
     for h in hits:
-        if h.get("selection_blocked") or field_keys(h) & linked_fields:
+        if h.get("selection_blocked") or field_keys(h) & linked_fields or _in_parentheses(h, pages):
             continue
         groups.setdefault(frozenset(field_keys(h)), []).append(h)
     strong = 1.0 if has_items else 0.69  # 파서 항목이 있으면 확실한 후보만 추가 (중복 방지)

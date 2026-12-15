@@ -118,5 +118,57 @@ class TestUploadWithEngine(TestCase):
         assert [c["item_seq"] for c in fina[0]["candidates"]] == ["T0003"]  # 함량 다른 5mg은 후보에서 제외
 
         naza = (await self.upload("nazacare"))["extracted_items"]
+        assert len(naza) == 1  # v9.7 '나자케어'·'나잘스프레이액' 두 항목이 같은 인쇄 글자 → 하나로 합침
         assert naza[0]["candidates"][0]["item_seq"] == "T0002"
         assert naza[0]["match_status"] == "NEEDS_CONFIRM"  # 괄호 성분명까지 일치하진 않음 → 사용자 확인
+
+
+def _hit(seq: str, ids: list[int], score: float = 1.0) -> dict:
+    ev = {"page": 0, "field_ids": ids, "name_field_ids": ids, "strength_status": "matched", "observed_strengths": []}
+    return {
+        "item_seq": seq,
+        "name": seq,
+        "score": score,
+        "match_type": "x",
+        "selection_blocked": False,
+        "evidence": [ev],
+    }
+
+
+class TestLinkRules(TestCase):
+    PAGES = [
+        {
+            "tokens": [
+                {"id": 0, "text": "피나윈"},
+                {"id": 1, "text": "정"},
+                {"id": 2, "text": "(피나스테리드)"},
+                {"id": 3, "text": "코푸"},
+                {"id": 4, "text": "시럽"},
+            ]
+        }
+    ]
+
+    async def test_parenthetical_ingredient_not_added(self):
+        from app.services.prescription_parser import ParsedItem
+
+        items = [ParsedItem(raw_text="피나윈", raw_name="피나윈", field_ids=["p0_f0"])]
+        out = ocr_yejin.link_items(items, [_hit("A", [0, 1]), _hit("B", [2], 1.2)], self.PAGES)
+        assert [i.engine_candidates[0]["item_seq"] for i in out] == ["A"]
+
+    async def test_package_keeps_one_product(self):
+        out = ocr_yejin.link_items([], [_hit("A", [0, 1]), _hit("C", [3, 4], 0.9)], self.PAGES, package=True)
+        assert [i.engine_candidates[0]["item_seq"] for i in out] == ["A"]
+        # 처방전은 서로 다른 약 모두 추가
+        out = ocr_yejin.link_items([], [_hit("A", [0, 1]), _hit("C", [3, 4], 0.9)], self.PAGES)
+        assert len(out) == 2
+
+    async def test_same_drug_on_two_lines_kept_for_prescription(self):
+        from app.services.prescription_parser import ParsedItem
+
+        items = [
+            ParsedItem(raw_text="코푸", raw_name="코푸", field_ids=["p0_f3"]),
+            ParsedItem(raw_text="코푸", raw_name="코푸", field_ids=["p0_f9"]),
+        ]
+        pages = [{"tokens": [*self.PAGES[0]["tokens"], {"id": 9, "text": "코푸"}]}]
+        out = ocr_yejin.link_items(items, [_hit("C", [3, 4]), _hit("C", [9])], pages)
+        assert len(out) == 2
