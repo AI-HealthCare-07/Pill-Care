@@ -7,6 +7,7 @@
 """
 
 import asyncio
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -62,6 +63,21 @@ def index_name(name: str) -> str:
     return s or name
 
 
+# 엔진 제형 목록(product_index.FORMS)에 없어 상표명 별칭이 안 만들어지던 제형 (포장 실사진에서 확인)
+EXTRA_FORMS = sorted(
+    "구강용해필름 구강붕해필름 필름 질좌제 좌제 질정 질연질캡슐 로션 외용액 안연고 점안겔 스프레이 산".split(),
+    key=len,
+    reverse=True,
+)
+# 허가 제품명은 영문 약어를 한글로 적음(락티케어에취씨로션), 포장에는 영문(HC)으로 인쇄됨
+_LATIN = {"에이치씨": "HC", "에취씨": "HC", "엑스알": "XR", "에스알": "SR", "씨알": "CR"}
+_LATIN_RE = re.compile(r"(" + "|".join(_LATIN) + r")(?=\d|서방정|정|캡슐|로션|크림|연고|액|겔)")
+
+
+def _latin(name: str) -> str:
+    return _LATIN_RE.sub(lambda m: _LATIN[m.group(1)], name)
+
+
 def _drug_type(is_prescription: bool | None) -> str | None:
     if is_prescription is None:
         return None
@@ -72,7 +88,7 @@ def _product(r: dict[str, Any]) -> dict[str, Any]:
     # 취하·유효기간만료 제품도 이미 유통돼 사용자가 갖고 있을 수 있으므로 후보에서 빼지 않는다.
     # 엔진은 status가 '정상'/None인 행만 쓰므로 '정상'으로 넘기고, 실제 상태는 permit_status로 따로 둔다.
     name = r["item_name"]
-    core = index_name(name)
+    core = _latin(index_name(name))
     product = product_index.derive(
         {
             "item_seq": str(r["item_seq"]),
@@ -82,9 +98,33 @@ def _product(r: dict[str, Any]) -> dict[str, Any]:
             "status": "정상",
         }
     )
+    if not product["brand_name"]:
+        base = product["base_name"]
+        form = next((f for f in EXTRA_FORMS if base.endswith(f) and len(base) > len(f)), "")
+        if form:
+            product["brand_name"] = base[: -len(form)]
+            product["dosage_form"] = form
     product["name"] = name
     product["permit_status"] = _status(r["cancel_status"])
     return product
+
+
+def _unit_kinds(strengths: list[str] | set[str]) -> set[str]:
+    return {"%" if s.endswith("%") else "mg" for s in strengths}
+
+
+def _fix_unit_conflict(hit: dict[str, Any], row: dict[str, Any]) -> None:
+    """함량 단위가 달라 비교할 수 없는데 막힌 경우 풀어 준다.
+
+    연고·겔처럼 제품 함량이 %인데 포장의 '15g', '10그램'(포장 용량)을 함량으로 읽어 선택이 막히던 문제.
+    """
+    if not hit.get("selection_blocked"):
+        return
+    ev = hit["evidence"][0]
+    product = set(row.get("strengths") or [])
+    if product and _unit_kinds(product) == {"%"} and _unit_kinds(ev.get("observed_strengths") or []) == {"mg"}:
+        hit["selection_blocked"] = False
+        ev["strength_status"] = "unverified"
 
 
 async def get_engine() -> DrugNameEngine:
@@ -159,7 +199,10 @@ async def name_candidates(payload: dict[str, Any]) -> tuple[list[dict[str, Any]]
         engine = await get_engine()
         hits = engine.candidates(pages)
         for h in hits:
-            h["status"] = engine.rows[str(h["item_seq"])].get("permit_status", "정상")
+            row = engine.rows[str(h["item_seq"])]
+            h["status"] = row.get("permit_status", "정상")
+            _fix_unit_conflict(h, row)
+        hits.sort(key=lambda h: (h["selection_blocked"], -h["score"], h["name"], h["item_seq"]))
         return hits, pages
     except Exception:
         default_logger.exception("OCR 약 이름 엔진 실패")

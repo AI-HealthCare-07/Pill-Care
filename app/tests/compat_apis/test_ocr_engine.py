@@ -210,3 +210,34 @@ class TestEngineNameIndex(TestCase):
         hits, _ = await ocr_yejin.name_candidates(clova("stiva"))
         assert hits and hits[0]["item_seq"] == "T0012"
         assert ocr_yejin.brief(hits[0])["permit_status"] == "취하"
+
+
+def test_latin_abbreviation_in_index_name():
+    assert ocr_yejin._latin("락티케어에취씨로션1%") == "락티케어HC로션1%"
+    assert ocr_yejin._latin("다이아벡스엑스알서방정500밀리그램") == "다이아벡스XR서방정500밀리그램"
+    assert ocr_yejin._latin("씨알리스정") == "씨알리스정"  # 제형·숫자 앞이 아니면 그대로
+
+
+class TestEngineFormsAndUnits(TestCase):
+    """포장 실사진: 제형 목록에 없는 제형(로션·필름), 영문 약어(HC), % 함량 제품의 포장 용량(g) 오인."""
+
+    async def asyncSetUp(self) -> None:
+        await super().asyncSetUp()
+        for seq, name in [
+            ("T0020", "더마톱연고0.25%(프레드니카르베이트)"),
+            ("T0021", "더마톱크림0.25%(프레드니카르베이트)"),
+            ("T0022", "락티케어에취씨로션1%(히드로코르티손)"),
+            ("T0023", "포르테라구강용해필름 50밀리그램(실데나필)"),
+        ]:
+            await Drug.create(item_seq=seq, item_name=name, item_name_normalized=normalize_name(name))
+
+    async def test_percent_product_not_blocked_by_package_weight(self):
+        hits, _ = await ocr_yejin.name_candidates(clova("dermatop"))  # '더마톱 R 연고 0.25% ... 10그램'
+        assert hits[0]["item_seq"] == "T0020" and not hits[0]["selection_blocked"]
+        assert hits[0]["evidence"][0]["strength_status"] == "unverified"
+
+    async def test_latin_abbreviation_and_extra_forms(self):
+        hits, _ = await ocr_yejin.name_candidates(clova("lacticare"))  # '락티케어 HC 로션 1%'
+        assert hits and hits[0]["item_seq"] == "T0022"
+        hits, _ = await ocr_yejin.name_candidates(clova("fortera"))  # '포르테라 R 50mg (실데나필) 구강용해필름'
+        assert hits and hits[0]["item_seq"] == "T0023"
