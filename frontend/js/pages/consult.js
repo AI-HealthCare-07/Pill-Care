@@ -1,15 +1,6 @@
-import { ApiError, NotReadyError, currentProfileId, exportQuestions, generateQuestions, getProfile } from "../api.js";
+import { ApiError, NotReadyError, exportQuestions, generateQuestions, getProfile } from "../api.js";
 import { state } from "../state.js";
 import { DISCLAIMER, errorNotice, field, h, icon, prepNotice } from "../ui.js";
-
-function download({ blob, filename }) {
-  const url = URL.createObjectURL(blob);
-  const a = h("a", { href: url, download: filename });
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
-}
 
 // 의료진 상담 질문지: 생활정보 + 확인한 약 → 카드뉴스 → PNG/PDF 저장 (저장·공유는 사용자가 직접)
 export default async function consult({ args }) {
@@ -29,20 +20,11 @@ export default async function consult({ args }) {
     else if (e instanceof ApiError && e.status === 404) profileNote = null;
     else profileNote = errorNotice(e.message);
   }
-  const profileId = (profile && profile.profile_id) || currentProfileId();
-  if (!profileId) {
-    return h("div", { class: "stack" }, head, profileNote,
-      h("div", { class: "card stack" }, h("h2", null, "생활정보를 먼저 입력해 주세요"),
-        h("p", { class: "muted" }, "직업, 운전 습관, 불편한 증상을 입력하면 상황에 맞는 질문을 만들 수 있어요. 입력하지 않은 내용은 질문에 넣지 않아요."),
-        h("a", { class: "btn", href: "#/me" }, "생활정보 입력하러 가기")));
-  }
-
   const result = h("div", { class: "stack", "aria-live": "polite" });
   const btn = h("button", { class: "btn lg block", type: "submit" }, "질문지 만들기");
   // 처방받은 약은 가이드(guide_id)로 서버가 알고 있으므로, 여기에는 "그 밖에" 먹는 약만 채웁니다(생활정보의 복용 약·건강기능식품).
-  const meds = ((profile && profile.supplements) || []).join(", ");
   const form = h("form", { class: "stack" },
-    field({ id: "existing", label: "함께 복용 중인 다른 약 (선택)", value: meds, hint: "쉼표(,)로 구분해 적어 주세요." }),
+    field({ id: "existing", label: "함께 복용 중인 다른 약·건강기능식품 (선택)", hint: "쉼표(,)로 구분해 적어 주세요." }),
     field({ id: "concern", label: "걱정되는 점 (선택)", tag: "textarea", placeholder: "예: 약을 먹고 나서 졸음이 와요", maxlength: "300" }),
     btn);
 
@@ -51,14 +33,15 @@ export default async function consult({ args }) {
       h("div", { class: "row" }, h("h2", null, "만들어진 질문지"), q.safety_verified ? h("span", { class: "chip" }, "안전성 검증 완료") : h("span", { class: "chip check" }, icon("alert"), "안전성 검증 미완료")),
       h("div", { class: "slides", role: "list", "aria-label": "카드뉴스" }, (q.card_news_slides || []).map((s) =>
         h("section", { class: "slide card", role: "listitem" }, h("div", { class: "small muted" }, `${s.slide_no} / ${(q.card_news_slides || []).length}`), h("h3", null, s.title), h("p", null, s.body)))),
-      h("section", { class: "card stack" }, h("h3", null, "전체 질문"), h("p", null, q.full_question_text)),
+      h("section", { class: "card stack" }, h("h3", null, "전체 질문"), h("p", { style: "white-space:pre-line" }, q.full_question_text)),
       h("div", { class: "row" },
-        ...["png", "pdf"].map((fmt) => h("button", { class: "btn secondary", type: "button", onclick: async (e) => {
+        h("button", { class: "btn secondary", type: "button", onclick: async (e) => {
           const b = e.currentTarget; b.disabled = true;
-          try { download(await exportQuestions(q.question_id, fmt)); }
+          try { const { blob } = await exportQuestions(q.question_id); window.open(URL.createObjectURL(blob), "_blank", "noopener"); }
           catch (err) { result.append(err instanceof NotReadyError ? prepNotice(err) : errorNotice(err.message || "저장하지 못했어요.")); }
           finally { b.disabled = false; }
-        } }, icon("upload"), `${fmt.toUpperCase()}로 저장`))),
+        } }, icon("upload"), "인쇄·PDF로 저장")),
+      h("p", { class: "muted small" }, "열린 창에서 인쇄 → PDF로 저장을 선택하세요."),
       q.privacy_notice ? h("p", { class: "disclaimer" }, q.privacy_notice) : null);
   }
 
@@ -69,8 +52,8 @@ export default async function consult({ args }) {
     const existing = String(new FormData(form).get("existing") || "").split(",").map((t) => t.trim()).filter(Boolean);
     try {
       const q = await generateQuestions({
-        driver_profile_id: profileId, guide_id: guideId,
-        existing_medications: existing.length ? existing : undefined, user_concern: String(new FormData(form).get("concern") || "").trim() || undefined,
+        other_medications_text: existing.length ? existing.join(", ") : undefined,
+        discomfort_text: String(new FormData(form).get("concern") || "").trim() || undefined,
       });
       showResult(q);
     } catch (err) {

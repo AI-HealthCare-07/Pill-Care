@@ -1,5 +1,5 @@
 import { ApiError, NotReadyError, uploadOcr } from "../api.js";
-import { DOC_TYPES, manualOcr, ocrFromResponse, state } from "../state.js";
+import { manualOcr, ocrFromResponse, state } from "../state.js";
 import { DISCLAIMER, h, icon } from "../ui.js";
 
 const MAX_FILES = 5;
@@ -9,17 +9,12 @@ const OK_TYPES = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
 export default function home() {
   const hasGuide = !!(state.guide && state.guide.guide_id);
   let files = [];
-  let docType = "PRESCRIPTION";
+  const docType = "PRESCRIPTION"; // 문서 종류 선택은 없앴고, 서버가 요구하는 값이라 처방전으로 고정합니다
   const status = h("div", { "aria-live": "polite" });
   const thumbs = h("div", { class: "thumbs" });
   const next = h("button", { class: "btn lg block", type: "button" }, icon("upload"), "다음 · 인식 결과 확인");
   const camera = h("input", { type: "file", accept: "image/*", capture: "environment", class: "sr", id: "cam", tabindex: "-1" });
   const album = h("input", { type: "file", accept: OK_TYPES.join(","), multiple: true, class: "sr", id: "album", tabindex: "-1" });
-
-  const seg = h("div", { class: "seg", role: "group", "aria-label": "문서 종류" });
-  const paintSeg = () => seg.replaceChildren(...DOC_TYPES.map(([v, l]) =>
-    h("button", { type: "button", "aria-pressed": String(v === docType), onclick: () => { docType = v; paintSeg(); } }, l)));
-  paintSeg();
 
   function paint() {
     thumbs.replaceChildren(...files.map((f, i) => {
@@ -50,6 +45,7 @@ export default function home() {
     icon("camera"),
     h("strong", null, "처방전·약봉투 사진 올리기"),
     h("span", { class: "muted small" }, `사진은 최대 ${MAX_FILES}장, 파일당 ${MAX_MB}MB까지 올릴 수 있어요`),
+    h("span", { class: "muted small" }, "의약품 상자는 제품명이 크게 보이는 면을 가까이에서 밝게, 글자가 똑바로 보이게 찍어 주세요"),
     h("div", { class: "row", style: "justify-content:center" },
       h("label", { class: "btn", for: "cam" }, icon("camera"), "사진 촬영"),
       h("label", { class: "btn secondary", for: "album" }, icon("upload"), "앨범·파일 선택")),
@@ -97,7 +93,6 @@ export default function home() {
       h("p", null, "처방전이나 약봉투를 올리면 공식 자료에서 운전 관련 주의사항을 찾아 드려요.")),
     h("nav", { class: "bento", "aria-label": "바로가기" },
       h("a", { class: "tile", style: "--img:url(../img/tile-search.jpg)", href: "#/search" }, "약 검색", icon("search")),
-      h("a", { class: "tile", style: "--img:url(../img/tile-meds.jpg)", href: "#/meds" }, "내 약", icon("pill")),
       h("a", { class: "tile", style: "--img:url(../img/tile-questions.jpg)", href: "#/questions" }, "질문지", icon("doc")),
       h("a", { class: hasGuide ? "tile" : "tile locked", style: "--img:url(../img/tile-ai.jpg)", href: "#/chat" }, h("span", null, "AI에게 물어보기", hasGuide ? null : h("small", null, "처방전 확인 후")), icon("chat")),
       h("button", { class: "tile shoot", style: "--img:url(../img/tile-shoot.jpg)", type: "button", onclick: goShoot }, "촬영하기", icon("camera"))),
@@ -108,8 +103,7 @@ export default function home() {
         h("li", null, "인식된 약 이름과 복용법을 확인하고, 틀린 곳은 고쳐서 제출해요"),
         h("li", null, "공식 자료에서 찾은 운전 관련 주의사항을 원문과 함께 확인해요"))),
     h("section", { class: "card stack", id: "upload", "aria-labelledby": "up-h" },
-      h("h2", { id: "up-h" }, "1. 문서 종류"), seg,
-      h("h2", null, "2. 사진 올리기"),
+      h("h2", { id: "up-h" }, "사진 올리기"),
       camera, album, drop, thumbs, next, status),
     h("div", { class: "notice drive", role: "note" }, icon("car"),
       h("div", null, h("b", null, "운전 중에는 사용하지 마세요"), "안전한 곳에 정차한 뒤 사진을 올리고 결과를 확인해 주세요.")),

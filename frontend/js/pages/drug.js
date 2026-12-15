@@ -9,7 +9,7 @@ const dose = (k, v) => h("div", { class: "dose" }, h("div", { class: "k" }, k), 
 // 주소: #/drug/<item_seq>/<guide_id>  (가이드 없이 검색에서 와도 열림)
 export default async function drug({ args }) {
   const [seq, gid] = args;
-  const g = state.guide && (!gid || state.guide.guide_id === gid) ? state.guide : null;
+  const g = state.guide && (!gid || String(state.guide.guide_id) === gid) ? state.guide : null;
   const mg = g && (g.medication_guides || []).find((m) => m.item_seq === seq);
   // 분석 결과는 같은 제출의 가이드(g)가 있을 때만 사용합니다(다른 처방의 분석이 섞이지 않게).
   const an = g && state.analysis && (state.analysis.drug_analyses || []).find((d) => d.item_seq === seq);
@@ -43,7 +43,7 @@ export default async function drug({ args }) {
     plain ? h("div", null, h("div", { class: "row", style: "margin-bottom:4px" }, srcLabel("ai")), h("p", { style: "font-weight:500" }, plain)) : null,
     code === "DW-04"
       ? h("p", { class: "muted small" }, analyzed
-        ? "공식 자료에서 운전 관련 주의문구를 찾지 못했어요. 문구가 없다고 해서 운전해도 안전하다는 뜻은 아니에요. 의사·약사에게 확인해 주세요."
+        ? "공식 자료에서 졸음 관련 주의사항을 확인하지 못했어요. 확인되지 않았다고 해서 졸음이 없거나 운전해도 안전하다는 뜻은 아니에요. 의사·약사에게 확인해 주세요."
         : "아직 운전 주의 분석 전이에요. 처방전을 제출하면 운전 관련 주의문구를 분석해 보여 드려요.")
       : null,
     spans.map((s) => h("blockquote", { style: "margin:0;padding-left:12px;border-left:3px solid var(--line)" },
@@ -75,7 +75,7 @@ export default async function drug({ args }) {
   ) : null;
 
   if (name) addCandidate(name, "search"); // 찾아본 약은 진료 질문지의 복용약 후보로 올라갑니다
-  const ingredients = (info && info.main_ingredients && info.main_ingredients.join(", ")) || "";
+  const ingredients = (info && ((info.main_ingredients && info.main_ingredients.join(", ")) || info.main_ingredient)) || "";
   return h("div", { class: "stack" }, back,
     h("header", null, h("h1", null, name), h("p", { class: "sub muted" }, [info && info.entp_name, ingredients].filter(Boolean).join(" · "))),
     h("div", { class: "detail-grid" },

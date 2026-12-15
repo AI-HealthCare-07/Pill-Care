@@ -32,6 +32,73 @@ export function icon(name, cls = "") {
   return svg;
 }
 
+/* 사진 확대 보기(모달). 네이티브 <dialog>라 포커스 가두기·Esc 닫기를 브라우저가 처리합니다.
+   images: [{ url, name }], start: 처음 보여 줄 번호. PDF처럼 url이 없는 항목은 건너뜁니다. */
+export function openImageViewer(images, start = 0) {
+  const shown = images.map((im, idx) => ({ ...im, idx })).filter((im) => im.url);
+  if (!shown.length) return;
+  let pos = Math.max(0, shown.findIndex((im) => im.idx === start));
+  let zoomed = false;
+  const opener = document.activeElement;
+
+  const img = h("img", { class: "iv-img", draggable: "false", onclick: () => setZoom(!zoomed) });
+  const stage = h("div", { class: "iv-stage" }, img);
+  const count = h("span", { class: "iv-count", "aria-live": "polite" });
+  const zoomBtn = h("button", { class: "iv-btn", type: "button", onclick: () => setZoom(!zoomed) });
+  const prev = h("button", { class: "iv-btn", type: "button", "aria-label": "이전 사진", onclick: () => go(-1) }, icon("chevron", "iv-prev"));
+  const next = h("button", { class: "iv-btn", type: "button", "aria-label": "다음 사진", onclick: () => go(1) }, icon("chevron"));
+  const close = h("button", { class: "iv-btn", type: "button", "aria-label": "닫기", onclick: dismiss }, icon("x"));
+  const dlg = h("dialog", { class: "iv", "aria-label": "올린 사진 확대 보기" },
+    h("div", { class: "iv-bar" }, count, h("span", { class: "iv-spacer" }), zoomBtn, close),
+    stage,
+    shown.length > 1 ? h("div", { class: "iv-nav" }, prev, next) : null);
+
+  function setZoom(on) {
+    zoomed = on;
+    img.classList.toggle("zoomed", on);
+    zoomBtn.textContent = on ? "축소" : "확대";
+    zoomBtn.setAttribute("aria-label", on ? "사진 축소" : "사진 확대");
+    if (!on) stage.scrollTo(0, 0);
+  }
+  function show() {
+    const im = shown[pos];
+    img.src = im.url;
+    img.alt = `올린 사진 ${im.idx + 1}${im.name ? ` (${im.name})` : ""}`;
+    count.textContent = `${pos + 1} / ${shown.length}`;
+    setZoom(false);
+  }
+  // 닫을 때: 사라지는 애니메이션이 끝난 뒤에 실제로 닫는다 (동작 줄이기 설정이면 바로 닫음)
+  let closing = false;
+  function dismiss() {
+    if (closing) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) { dlg.close(); return; }
+    closing = true;
+    dlg.classList.add("closing");
+    dlg.addEventListener("animationend", (e) => { if (e.target === dlg) dlg.close(); });
+    setTimeout(() => dlg.close(), 400); // animationend가 오지 않아도 닫히게 하는 안전장치
+  }
+  function go(d) { pos = (pos + d + shown.length) % shown.length; show(); }
+
+  dlg.addEventListener("keydown", (e) => {
+    if (shown.length > 1 && e.key === "ArrowLeft") go(-1);
+    else if (shown.length > 1 && e.key === "ArrowRight") go(1);
+  });
+  // 사진 바깥(어두운 배경)을 누르면 닫습니다.
+  dlg.addEventListener("click", (e) => { if (e.target === dlg || e.target === stage) dismiss(); });
+  dlg.addEventListener("cancel", (e) => { e.preventDefault(); dismiss(); }); // Esc도 닫힘 애니메이션을 거친다
+  dlg.addEventListener("close", () => {
+    document.documentElement.classList.remove("iv-open");
+    dlg.remove();
+    if (opener && opener.focus) opener.focus();
+  });
+
+  show();
+  document.body.append(dlg);
+  document.documentElement.classList.add("iv-open"); // 뒤 화면 스크롤 잠금
+  dlg.showModal();
+  zoomBtn.focus();
+}
+
 let toastTimer;
 export function toast(message) {
   const box = document.getElementById("toast");
@@ -83,9 +150,15 @@ export const DW = {
   "DW-01": { cls: "dw1", icon: "stop", label: "운전 회피 경고", short: "운전 회피" },
   "DW-02": { cls: "dw2", icon: "moon", label: "졸음 주의", short: "졸음" },
   "DW-03": { cls: "dw3", icon: "eye", label: "어지러움·시야 주의", short: "어지러움·시야" },
-  "DW-04": { cls: "dw4", icon: "help", label: "확인 필요", short: "확인 필요" },
+  "DW-04": { cls: "dw4", icon: "help", label: "졸음 주의사항 확인되지 않음", short: "졸음 주의 미확인" },
 };
 export const DW_ORDER = ["DW-01", "DW-02", "DW-03", "DW-04"];
+
+// 허가가 끝난 약(취하·유효기간만료 등)은 눈에 띄게 표시합니다. 정상이거나 값이 없으면 아무것도 보여주지 않습니다.
+export function cancelChip(status) {
+  if (!status || status === "정상") return null;
+  return h("span", { class: "chip check", title: "식약처 허가 상태" }, icon("alert"), status === "취하" ? "허가 취하" : status === "유효기간만료" ? "유효기간 만료" : status);
+}
 
 export function dwBadge(code) {
   const d = DW[code] || DW["DW-04"];
