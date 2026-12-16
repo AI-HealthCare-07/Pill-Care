@@ -30,7 +30,8 @@ DRIVING_CODE_BASIS = "broad"
 
 _AVOID = re.compile(r"운전|기계\s*조작|기계를\s*조작|위험한\s*기계|위험이\s*수반되는\s*작업")
 _DROWSY = re.compile(r"졸음|진정|나른|수면\s*유도|잠이\s*오")
-_DIZZY = re.compile(r"어지러|현기증|시야|흐려|눈의\s*조절|집중력\s*저하|저혈압|실신")
+# "암시야"(현미경 검사 이름)는 시야 증상이 아니므로 뺀다
+_DIZZY = re.compile(r"어지러|현기증|(?<!암)시야|흐려|눈의\s*조절|집중력\s*저하|저혈압|실신")
 
 DW_CODE = {
     DrivingWarningType.AVOID_DRIVING: "DW-01",
