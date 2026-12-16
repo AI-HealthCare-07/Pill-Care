@@ -2,7 +2,7 @@
 
 import re
 
-from app.models.drugs import DrugText, TextSection
+from app.models.drugs import DrugText, TextSection, TextSource
 
 # 원문은 의약품 DB 파트의 drug_texts 테이블(섹션별 한 행)에 있다. 섹션 값은 TextSection을 그대로 쓴다.
 SECTION_EFFICACY = TextSection.EFFICACY
@@ -21,19 +21,27 @@ SECTION_LABEL = {
 }
 
 
-async def load_sections(drug_id: int) -> dict[str, str]:
-    """약 하나의 원문을 {섹션: 원문} 으로 (출처가 여러 개면 먼저 들어온 것)."""
-    result: dict[str, str] = {}
-    for text in await DrugText.filter(drug_id=drug_id).order_by("id"):
-        result.setdefault(text.section, text.raw_text)
-    return result
+# 한 섹션에 출처가 여러 개면 앞의 출처를 쓴다. 모든 약을 같은 형식(허가정보 전처리본)으로 맞추고,
+# e약은요는 허가정보 원문이 없는 약에만 쓰는 보조 자료로 둔다.
+SOURCE_PRIORITY = [TextSource.MFDS_DETAIL, TextSource.E_YAK_EUN_YO]
+
+
+def source_rank(source: str) -> int:
+    return SOURCE_PRIORITY.index(TextSource(source)) if source in SOURCE_PRIORITY else len(SOURCE_PRIORITY)
 
 
 async def load_section_rows(drug_id: int) -> dict[str, DrugText]:
+    """약 하나의 원문 행을 {섹션: 행} 으로 (출처는 SOURCE_PRIORITY 순, 같은 출처면 먼저 들어온 것)."""
     rows: dict[str, DrugText] = {}
-    for text in await DrugText.filter(drug_id=drug_id).order_by("id"):
+    texts = await DrugText.filter(drug_id=drug_id).order_by("id")
+    for text in sorted(texts, key=lambda t: source_rank(t.source)):
         rows.setdefault(text.section, text)
     return rows
+
+
+async def load_sections(drug_id: int) -> dict[str, str]:
+    """약 하나의 원문을 {섹션: 원문} 으로."""
+    return {section: row.raw_text for section, row in (await load_section_rows(drug_id)).items()}
 
 
 _UNIT_MAP = [
