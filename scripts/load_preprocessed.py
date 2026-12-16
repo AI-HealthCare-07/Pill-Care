@@ -410,7 +410,8 @@ def build(dirs: list[Path]) -> dict[str, Any]:
         by, long_text = read_chunk(chunk, files)
         for seq, (raw,) in by["01_원문.csv"].items():
             one = {key[:2]: rows[seq] for key, rows in by.items()}
-            sheets = {k: (v if k in ("04", "05", "07") else v[0]) for k, v in one.items() if k != "14"}
+            # 04·05·07 시트는 약 하나에 여러 행(list), 나머지는 한 행(dict)
+            sheets: dict[str, Any] = {k: (v if k in ("04", "05", "07") else v[0]) for k, v in one.items() if k != "14"}
             flags = read_flags(seq, sheets["08"])
             drug = drug_row(seq, sheets, flags)
             upd = drug["source_updated_at"]
