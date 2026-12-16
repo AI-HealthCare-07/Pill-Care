@@ -21,6 +21,10 @@ TEST_DB_TZ = "Asia/Seoul"
 # DB_USER가 postgres가 아니면(예: ozcoding) 그런 DB가 없어 실패하므로, 항상 존재하는 postgres DB로 접속하도록 지정한다.
 os.environ.setdefault("PGDATABASE", "postgres")
 
+# 로컬 .env에 ANTHROPIC_API_KEY가 있어도 테스트는 실제 Claude를 부르지 않는다 (결과가 매번 달라지고 요금이 든다).
+# 키가 없을 때와 같은 템플릿·규칙 경로로 돌고, LLM 경로는 각 테스트가 키와 llm.parse를 직접 바꿔 확인한다.
+config.ANTHROPIC_API_KEY = None
+
 
 def get_test_db_config() -> dict[str, Any]:
     tortoise_config = generate_config(
