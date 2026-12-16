@@ -271,3 +271,10 @@ def test_indirect_driving_sentences():
         caution_type("치매 환자의 운전이나 기계 조작 능력은 담당의사에 의해 규칙적으로 평가되어야 한다.")
         == T.AVOID_DRIVING
     )
+
+
+def test_words_inside_other_words_are_not_highlighted():
+    from app.services.chatbot.retrieve import caution_type
+
+    assert caution_type("혈전이 생기면 이 약의 투여를 즉시 중지하고 의사와 상의한다.") is None
+    assert caution_type("자기면역성 질환이 있는 환자에서 이상반응 발현기간이 길어질 수 있다.") is None
