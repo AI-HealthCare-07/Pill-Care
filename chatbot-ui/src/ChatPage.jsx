@@ -86,6 +86,7 @@ export default function ChatPage() {
             citations: d.citations,
             safetyFlag: d.safety_flag,
             candidates: d.drug_candidates,
+            drivingCautions: d.driving_cautions,
           },
         ]);
       } catch (e) {
@@ -148,6 +149,7 @@ export default function ChatPage() {
                 citations={m.citations}
                 safetyFlag={m.safetyFlag}
                 candidates={m.candidates}
+                drivingCautions={m.drivingCautions}
                 onPickCandidate={(n) => send(`${n}번`)}
               />
             );

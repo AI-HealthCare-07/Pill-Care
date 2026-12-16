@@ -61,3 +61,25 @@ test("AnswerCard candidates show the driving caution label", () => {
   );
   expect(screen.getByText("운전 회피")).toHaveClass("chip", "danger");
 });
+
+test("AnswerCard highlights driving caution sentences above the summary", () => {
+  const { container } = render(
+    <AnswerCard
+      summary="자몽 주스는 피하는 편이 좋아요."
+      drivingCautions={[
+        {
+          item_seq: "1",
+          item_name: "콘택골드캡슐",
+          driving_class: "DW-02",
+          driving_label: "졸음 주의",
+          sentences: ["복용 후 졸음이 나타날 수 있으므로 운전 및 기계조작 시 주의하십시오."],
+        },
+      ]}
+    />,
+  );
+  const box = screen.getByRole("region", { name: "운전주의" });
+  expect(within(box).getByText(/운전 및 기계조작 시 주의하십시오/)).toBeInTheDocument();
+  expect(within(box).getByText("졸음 주의")).toBeInTheDocument();
+  // 요약보다 먼저 보인다
+  expect(container.querySelector(".driving-caution").nextElementSibling).toHaveClass("summary");
+});

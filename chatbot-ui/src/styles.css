@@ -112,3 +112,9 @@ button:disabled { cursor: default; }
 .tab.scan span.lbl { color: var(--ink-2); }
 
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; } }
+
+/* 운전주의 원문 강조 상자 (답변 맨 위) */
+.driving-caution { background: var(--amber-soft); border-left: 4px solid var(--amber); border-radius: 10px; padding: 10px 12px; margin: 6px 0 10px; }
+.driving-caution .dc-title { font-size: .8125rem; font-weight: 800; color: var(--amber); margin-bottom: 4px; }
+.driving-caution p { margin: 4px 0 0; line-height: 1.55; }
+.driving-caution .chip { margin: 0 4px; }
