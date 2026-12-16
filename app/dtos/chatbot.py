@@ -51,6 +51,31 @@ class Extracted(BaseModel):
     intent: str
 
 
+class DrivingCautionItem(BaseModel):
+    """운전주의 분류(DW-01~03) 약의 운전 관련 원문 문장. 화면에서 강조 상자로 보여 준다."""
+
+    item_seq: str
+    item_name: str
+    driving_class: str
+    driving_label: str
+    sentences: list[str]
+
+
+class CautionOriginal(BaseModel):
+    item_name: str
+    text: str
+
+
+class CautionCard(BaseModel):
+    """운전 질문 답변의 강조 카드 (frontend/js/pages/chat.js cautionCard). guide는 답변 전체, original은 운전주의 원문."""
+
+    title: str
+    guide: str
+    original: list[CautionOriginal]
+    source_label: str
+    original_caption: str
+
+
 class ChatMessageResponse(BaseModel):
     chat_session_id: int
     message_id: int
@@ -67,6 +92,8 @@ class ChatMessageResponse(BaseModel):
     latency_ms: int
     extracted: Extracted
     drug_candidates: list[NumberedDrug]
+    driving_cautions: list[DrivingCautionItem] = []
+    caution_card: CautionCard | None = None
 
 
 class Preset(BaseModel):

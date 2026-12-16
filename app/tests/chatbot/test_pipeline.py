@@ -30,7 +30,14 @@ class TestPipeline(TestCase):
         assert "졸음" in r2.summary and "야간 운전" in r2.summary
         assert r2.safety_flag == SafetyFlag.ESCALATED and r2.evidence
         assert r2.selected_drugs[0].item_seq == A
-        assert r2.answer.startswith(r2.summary)
+        # 답변 맨 앞은 운전주의 원문 한 줄, 그 뒤에 요약
+        first, rest = r2.answer.split("\n", 1)
+        assert (
+            first
+            == "[운전주의] 테스트코감정(클로르페니라민말레산염): 이 약은 졸음을 유발할 수 있으므로 자동차 운전 등 위험한 기계조작을 하지 마십시오."
+        )
+        assert rest.startswith(r2.summary)
+        assert [c.item_seq for c in r2.driving_cautions] == [A]
 
     async def test_multiple_candidates_then_choice(self):
         r1 = await answer_turn(ChatState(), [], "테스트코감 먹으면 졸려요?")
@@ -112,7 +119,9 @@ class TestPipeline(TestCase):
 
     async def test_dosage_without_dosage_section_says_not_found(self):
         r = await answer_turn(ChatState(), [], "검증용무용법정 하루 몇 번 먹어요?")
-        assert "확인되지 않습니다" in r.summary and r.evidence == []
+        assert "확인되지 않습니다" in r.summary
+        # 용법 근거는 없고, 운전주의(DW-01) 원문만 근거로 붙는다
+        assert [e.section for e in r.evidence] == ["WARNING"] and "운전" in r.evidence[0].text
 
     async def test_food_question_uses_structured_action_first(self):
         r = await answer_turn(ChatState(), [], "자몽 주스 마셔도 돼요?", selected_item_seqs=[A])

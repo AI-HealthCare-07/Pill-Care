@@ -3,10 +3,17 @@
 from typing import Any
 
 from app.models.chat import SafetyFlag
+from app.models.drugs import DrugSafetyFlag
 from app.repositories.drug_repository import drug_summaries, get_drug_bundles
 from app.services.chatbot.drug_lookup import find_candidates, guess_mentions
 from app.services.chatbot.generate import generate, to_answer_text
-from app.services.chatbot.retrieve import drug_info, select_evidence
+from app.services.chatbot.retrieve import (
+    caution_card,
+    driving_caution_lines,
+    driving_cautions,
+    drug_info,
+    select_evidence,
+)
 from app.services.chatbot.state import merge
 from app.services.chatbot.text_utils import TAG_PATTERNS
 from app.services.chatbot.types import ChatState, DrugCandidate, Evidence, Extraction, Intent, TurnResult
@@ -19,6 +26,8 @@ from app.services.chatbot.validate import (
     finalize,
     required_notices,
 )
+
+DRIVING_INTENTS: set[Intent] = {"driving", "drowsy", "dizzy"}  # 운전 질문: 강조 카드(caution_card)를 붙인다
 
 PRESETS: list[dict[str, Any]] = [
     {
@@ -69,6 +78,14 @@ FOLLOWUPS: dict[str, list[str]] = {
 }
 _ALERT_TAGS = ("driving", "drowsy", "dizzy")
 MAX_EVIDENCE = 6
+
+
+async def _safety_flags(item_seqs: list[str]) -> dict[str, dict[str, Any]]:
+    """전처리 주의 플래그(drug_safety_flags) {item_seq: 행}. 없는 약은 빠진다."""
+    rows = await DrugSafetyFlag.filter(item_seq__in=item_seqs).values(
+        "item_seq", "drive_caution", "drowsiness", "dizziness"
+    )
+    return {r["item_seq"]: r for r in rows}
 
 
 async def _selected(item_seqs: list[str]) -> list[DrugCandidate]:
@@ -206,9 +223,12 @@ async def answer_turn(
     if not state.item_seqs:
         return await _fixed(ASK_DRUG_ANSWER, state, ex, intent)
 
-    # 7. 근거 검색
+    # 7. 근거 검색 (운전주의 문장은 이번 질문 약이 아니어도 상담 중인 모든 약에서 찾아 맨 앞에 둔다)
     targets = turn_drugs or state.item_seqs
     bundles = await get_drug_bundles(targets)
+    all_bundles = bundles if set(targets) == set(state.item_seqs) else await get_drug_bundles(state.item_seqs)
+    flags = await _safety_flags(state.item_seqs)
+    cautions = [c for b in all_bundles if (c := driving_cautions(b, flags.get(b["item_seq"]))) is not None]
     evidence = _gather_evidence(bundles, intent, question)
 
     # 8. 생성 → 안전 고지
@@ -222,17 +242,21 @@ async def answer_turn(
 
     # 9. 안전 플래그
     alert = any(TAG_PATTERNS[t].search(e.text) for e in evidence for t in _ALERT_TAGS)
+    answer = "\n".join([*driving_caution_lines(cautions), to_answer_text(summary, gen.points)])
     return TurnResult(
-        answer=to_answer_text(summary, gen.points),
+        answer=answer,
         summary=summary,
         points=gen.points,
         selected_drugs=await _selected(state.item_seqs),
         state=state,
         extracted=ex,
-        evidence=evidence,
+        # 답변 속 [n] 번호가 어긋나지 않게 운전주의 근거는 뒤에 붙인다 (답변에서는 맨 앞 줄로 부각)
+        evidence=evidence + [e for c in cautions for e in c.evidence if e.text not in {x.text for x in evidence}],
         safety_flag=SafetyFlag.ESCALATED if alert else None,
         is_within_scope=True,
         medical_consult_recommended=True,
         suggested_followups=FOLLOWUPS.get(intent, FOLLOWUPS["general"]),
         engine=gen.engine,
+        driving_cautions=cautions,
+        caution_card=caution_card(cautions, answer) if intent in DRIVING_INTENTS else None,
     )

@@ -1,6 +1,6 @@
 """챗봇 파이프라인이 주고받는 데이터 형식. DB·FastAPI에 의존하지 않는다."""
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -92,6 +92,17 @@ class GeneratedAnswer(BaseModel):
     engine: str
 
 
+class DrivingCaution(BaseModel):
+    """운전주의 분류(DW-01~03) 약의 운전 관련 원문 문장. 답변 맨 앞과 응답 driving_cautions 칸에 쓴다."""
+
+    item_seq: str
+    item_name: str
+    driving_class: str
+    driving_label: str
+    sentences: list[str] = Field(default_factory=list)  # 원문 그대로 (없으면 분류만 표시)
+    evidence: list["Evidence"] = Field(default_factory=list, exclude=True)
+
+
 class TurnResult(BaseModel):
     """한 턴 처리 결과. API 응답과 DB 저장의 원천."""
 
@@ -108,3 +119,5 @@ class TurnResult(BaseModel):
     medical_consult_recommended: bool = False
     suggested_followups: list[str] = Field(default_factory=list)
     engine: str = "rule"
+    driving_cautions: list[DrivingCaution] = Field(default_factory=list)
+    caution_card: dict[str, Any] | None = None  # 운전 질문일 때 화면 강조 카드

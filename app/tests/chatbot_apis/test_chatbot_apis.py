@@ -6,9 +6,10 @@ from tortoise.contrib.test import TestCase
 
 from app.main import app
 from app.models.chat import ChatSession, MessageSource
+from app.models.drugs import DrugSafetyFlag
 from app.models.guides import SourceType
 from app.services.chatbot import llm
-from app.tests.chatbot.seed import A, C, make_guide, make_user, seed_drugs
+from app.tests.chatbot.seed import A, B, C, make_guide, make_user, seed_drugs
 
 URL = "/api/v1/chatbot"
 
@@ -65,6 +66,61 @@ class TestChatbotApis(TestCase):
         assert any("자몽" in c["excerpt"] for c in body["citations"])
         assert body["suggested_followups"] == ["같이 먹으면 안 되는 약", "복용 시간을 놓쳤어요"]
 
+    async def test_driving_caution_leads_every_answer(self):
+        # 운전과 상관없는 질문이어도 운전주의 약이면 답변 맨 앞에 원문 운전주의 문장을 둔다
+        body = (
+            await self.client.post(f"{URL}/messages", json={"question": "자몽 주스 마셔도 돼요?", "item_seqs": [A, B]})
+        ).json()
+        first = body["answer"].split("\n")[0]
+        assert first.startswith("[운전주의] 테스트코감정") and "자동차 운전 등 위험한 기계조작" in first
+        assert "테스트소화정" not in body["answer"].split("\n")[0]
+        assert body["driving_cautions"] == [
+            {
+                "item_seq": A,
+                "item_name": "테스트코감정(클로르페니라민말레산염)",
+                "driving_class": "DW-02",
+                "driving_label": "졸음 주의",
+                "sentences": ["이 약은 졸음을 유발할 수 있으므로 자동차 운전 등 위험한 기계조작을 하지 마십시오."],
+            }
+        ]
+        assert any("자동차 운전" in c["excerpt"] for c in body["citations"])
+
+    async def test_driving_question_gets_caution_card(self):
+        # 새봄 님 화면(frontend/js/pages/chat.js cautionCard)이 강조 카드로 보여 주는 형식
+        body = (
+            await self.client.post(f"{URL}/messages", json={"question": "운전해도 돼요?", "item_seqs": [A, B]})
+        ).json()
+        card = body["caution_card"]
+        assert card["title"] == "운전 전에 확인하세요: 테스트코감정(졸음 주의)"
+        assert card["guide"] == body["answer"]
+        assert card["original"] == [
+            {
+                "item_name": "테스트코감정(클로르페니라민말레산염)",
+                "text": "이 약은 졸음을 유발할 수 있으므로 자동차 운전 등 위험한 기계조작을 하지 마십시오.",
+            }
+        ]
+        assert card["source_label"] == "식약처 의약품개요정보(e약은요)" and card["original_caption"]
+
+    async def test_other_questions_have_no_card(self):
+        body = (
+            await self.client.post(f"{URL}/messages", json={"question": "자몽 주스 마셔도 돼요?", "item_seqs": [A]})
+        ).json()
+        assert body["caution_card"] is None and body["answer"].startswith("[운전주의]")
+
+    async def test_no_driving_caution_for_unconfirmed_drug(self):
+        body = (
+            await self.client.post(f"{URL}/messages", json={"question": "하루 몇 번 먹어요?", "item_seqs": [B]})
+        ).json()
+        assert body["driving_cautions"] == [] and not body["answer"].startswith("[운전주의]")
+
+    async def test_safety_flag_marks_unconfirmed_drug(self):
+        await DrugSafetyFlag.create(item_seq=B, drowsiness=True, source_name="test")
+        body = (
+            await self.client.post(f"{URL}/messages", json={"question": "하루 몇 번 먹어요?", "item_seqs": [B]})
+        ).json()
+        assert [c["driving_label"] for c in body["driving_cautions"]] == ["졸음"]
+        assert body["answer"].startswith("[운전주의]")
+
     async def test_drug_candidates_numbered(self):
         body = (await self.client.post(f"{URL}/messages", json={"question": "테스트코감 먹으면 졸려요?"})).json()
         assert [c["number"] for c in body["drug_candidates"]] == [1, 2]
@@ -104,6 +160,7 @@ class TestChatbotApis(TestCase):
         srcs = await MessageSource.filter(message_id=r.json()["message_id"]).order_by("id").prefetch_related("drug")
         assert srcs and all(s.drug.item_seq == A and s.excerpt for s in srcs)
         assert srcs[0].source_type == SourceType.DOSAGE and srcs[0].dosage_id  # type: ignore[attr-defined]
+        assert any(s.source_type == SourceType.DRUG_TEXT and "운전" in s.excerpt for s in srcs)  # 운전주의 근거도 저장
 
     async def test_sources_record_text_id_and_excerpt(self):
         r = await self.client.post(f"{URL}/messages", json={"question": "먹으면 졸릴까요?", "item_seqs": [A]})
