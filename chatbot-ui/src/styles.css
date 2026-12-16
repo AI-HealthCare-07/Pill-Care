@@ -73,6 +73,14 @@ button:disabled { cursor: default; }
 
 /* 대화 */
 .chat { display: flex; flex-direction: column; gap: 12px; }
+/* 운전주의 예시 약: 누르면 그 약으로 운전 질문을 바로 보냄 */
+.examples { display: flex; flex-direction: column; gap: 8px; }
+.examples-title { margin: 0; font-size: .8125rem; font-weight: 700; color: var(--ink-2); }
+.examples-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.examples-list button { flex: none; min-height: 44px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px; padding: 6px 12px; border-radius: 12px; border: 1px solid var(--red-soft); background: var(--surface); color: var(--ink); text-align: left; cursor: pointer; }
+.examples-list button:disabled { opacity: .6; cursor: default; }
+.examples-name { font-size: .875rem; font-weight: 700; }
+.examples-use { font-size: .75rem; color: var(--red); }
 .empty { margin: 0; color: var(--ink-2); font-size: .9375rem; }
 .msg { max-width: 88%; padding: 12px 14px; border-radius: 18px; font-size: .9375rem; overflow-wrap: anywhere; }
 .msg.me { align-self: flex-end; background: var(--teal); color: var(--teal-ink); border-bottom-right-radius: 6px; }

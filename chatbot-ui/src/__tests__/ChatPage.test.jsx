@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import ChatPage from "../ChatPage.jsx";
@@ -88,4 +88,25 @@ test("ChatPage asks to log in when the API answers 401", async () => {
   fireEvent.change(screen.getByLabelText("질문 입력"), { target: { value: "졸려요?" } });
   fireEvent.click(screen.getByRole("button", { name: "보내기" }));
   expect(await screen.findByText(/로그인이 필요해요/)).toBeInTheDocument();
+});
+
+test("ChatPage driving example starts a new chat with that drug and the driving question", async () => {
+  localStorage.setItem("pillcare.chatSessionId", "9");
+  fetch.mockImplementation((url) => {
+    if (url.includes("/presets")) return json(PRESETS);
+    if (url.includes("/sessions/9/messages")) return json({ messages: [], selected_drugs: [DRUG] });
+    if (url.includes("/messages")) return json(ANSWER);
+    return json({}, 404);
+  });
+  render(<ChatPage />);
+  const examples = await screen.findByRole("region", { name: "운전주의 예시 약" });
+  expect(within(examples).getAllByRole("button")).toHaveLength(5);
+
+  fireEvent.click(within(examples).getByRole("button", { name: /키미테패취/ }));
+
+  expect(await screen.findByText("이 약 먹고 운전해도 돼요?")).toBeInTheDocument();
+  const call = fetch.mock.calls.find(([u, o]) => u.includes("/chatbot/messages") && o?.method === "POST");
+  const body = JSON.parse(call[1].body);
+  expect(body).toMatchObject({ question: "이 약 먹고 운전해도 돼요?", item_seqs: ["198501415"] });
+  expect(body.chat_session_id).toBeUndefined();
 });
