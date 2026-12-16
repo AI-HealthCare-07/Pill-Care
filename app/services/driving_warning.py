@@ -29,9 +29,10 @@ from app.services.drug_text import (
 DRIVING_CODE_BASIS = "broad"
 
 _AVOID = re.compile(r"운전|기계\s*조작|기계를\s*조작|위험한\s*기계|위험이\s*수반되는\s*작업")
-_DROWSY = re.compile(r"졸음|진정|나른|수면\s*유도|잠이\s*오")
+# "졸리/기면"은 앞에 글자가 붙지 않을 때만 (세파졸린·생기면·자기면역은 빼기)
+_DROWSY = re.compile(r"졸음|졸림|(?<![가-힣])졸리|(?<![가-힣])기면|몽롱|진정|나른|수면\s*유도|잠이\s*오")
 # "암시야"(현미경 검사 이름)는 시야 증상이 아니므로 뺀다
-_DIZZY = re.compile(r"어지러|현기증|(?<!암)시야|흐려|눈의\s*조절|집중력\s*저하|저혈압|실신")
+_DIZZY = re.compile(r"어지러|어지럼|(?<!발)현기|현훈|(?<!암)시야|흐려|눈의\s*조절|집중력\s*저하|저혈압|실신")
 
 DW_CODE = {
     DrivingWarningType.AVOID_DRIVING: "DW-01",
@@ -72,7 +73,9 @@ class DetectedWarning:
 def classify_sentence(sentence: str) -> DrivingWarningType | None:
     if _AVOID.search(sentence) and (_DROWSY.search(sentence) or _DIZZY.search(sentence) or "주의" in sentence):
         return DrivingWarningType.AVOID_DRIVING
-    if _AVOID.search(sentence) and re.search(r"하지\s*(말|마십시오|않도록)|금지|피하", sentence):
+    if _AVOID.search(sentence) and re.search(
+        r"하지\s*(말|마십시오|않도록)|금지|피하|피해|삼가|(?:하면|해서는)\s*안\s*(?:된다|됩니다)", sentence
+    ):
         return DrivingWarningType.AVOID_DRIVING
     if _DROWSY.search(sentence):
         return DrivingWarningType.DROWSINESS
