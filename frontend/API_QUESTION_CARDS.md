@@ -2,6 +2,7 @@
 
 프론트(`js/api.js`의 `*QuestionCard` 함수, `js/pages/questions.js`)는 아래 형식을 기준으로 이미 만들어져 있습니다.
 **백엔드 API와 DB만 이 문서대로 구현해 연결하면 바로 동작합니다.** 연결 전에는 화면에 "준비중입니다. (원인)"이 표시됩니다.
+(데모 모드에서는 `js/demo.js`가 메모리로 대신 동작합니다.)
 
 ## 인증
 기존 API와 동일합니다. 로그인은 `Authorization: Bearer <JWT>`, 비로그인은 `X-Session-Token`.

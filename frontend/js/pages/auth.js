@@ -1,7 +1,8 @@
-import { CONSENT_LABELS, NotReadyError, REQUIRED_CONSENTS, login, signup } from "../api.js";
+import { NotReadyError, login, signup } from "../api.js";
 import { errorNotice, field, h, prepNotice, selectField } from "../ui.js";
 
-const GENDERS = [["MALE", "남성"], ["FEMALE", "여성"]];
+export const DRIVER_TYPES = [["TAXI", "택시"], ["DELIVERY", "택배·배달"], ["BUS", "버스"], ["TRUCK", "화물"], ["GENERAL", "일반 운전자"]];
+
 function formShell(title, sub, form, footer) {
   return h("div", { class: "stack", style: "max-width:480px" },
     h("header", { class: "page-head" }, h("div", null, h("h1", null, title), sub ? h("p", { class: "sub" }, sub) : null)),
@@ -45,25 +46,17 @@ export function signupPage() {
   const form = h("form", { class: "stack" },
     field({ id: "email", label: "이메일", type: "email", autocomplete: "username", required: true }),
     field({ id: "password", label: "비밀번호", type: "password", autocomplete: "new-password", required: true, hint: "영문 대·소문자, 숫자, 특수문자를 섞어 8자 이상으로 만들어 주세요." }),
-    field({ id: "name", label: "이름", required: true, maxlength: "50", autocomplete: "name" }),
-    field({ id: "birth_year", label: "출생연도 (선택)", type: "number", placeholder: "예: 1980", autocomplete: "bday-year" }),
-    selectField({ id: "gender", label: "성별 (선택)", options: GENDERS, placeholder: "선택 안 함" }),
-    h("fieldset", { class: "stack", style: "border:0;padding:0;margin:0" },
-      h("legend", { class: "small muted" }, "필수 동의"),
-      REQUIRED_CONSENTS.map((c) => h("label", { class: "row agree", for: `c_${c}`, style: "gap:10px;align-items:flex-start;flex-wrap:nowrap" },
-        h("input", { id: `c_${c}`, name: `c_${c}`, type: "checkbox", required: true, style: "width:20px;height:20px;flex:none;margin-top:3px;accent-color:var(--brand)" }),
-        h("span", null, `${CONSENT_LABELS[c]} (필수)`)))),
+    field({ id: "nickname", label: "닉네임", required: true, maxlength: "20", autocomplete: "nickname" }),
+    selectField({ id: "driver_type", label: "운전자 유형", options: DRIVER_TYPES, required: true, placeholder: "선택" }),
+    h("label", { class: "row agree", for: "agree", style: "gap:10px;align-items:flex-start;flex-wrap:nowrap" },
+      h("input", { id: "agree", name: "agree", type: "checkbox", required: true, style: "width:20px;height:20px;flex:none;margin-top:3px;accent-color:var(--brand)" }),
+      h("span", null, "서비스 제공을 위해 이메일·닉네임·운전자 유형 등 사용자 정보를 수집하고 이용하는 것에 동의해요 (필수)")),
     msg, btn);
   wire(form, btn, msg, async (fd) => {
-    if (REQUIRED_CONSENTS.some((c) => !fd.get(`c_${c}`))) throw new Error("필수 동의 항목에 모두 동의해 주세요.");
+    if (!fd.get("agree")) throw new Error("사용자 정보 이용에 동의해 주세요.");
     const email = String(fd.get("email")).trim();
     const password = String(fd.get("password"));
-    const birth = String(fd.get("birth_year") || "").trim();
-    await signup({
-      email, password, name: String(fd.get("name")).trim(),
-      birthYear: birth ? Number(birth) : undefined, gender: String(fd.get("gender") || "") || undefined,
-      consents: REQUIRED_CONSENTS.map((c) => ({ consent_type: c, agreed: true })),
-    });
+    await signup({ email, password, nickname: String(fd.get("nickname")).trim(), driverType: String(fd.get("driver_type")) });
     await login(email, password);
     location.hash = "#/";
   });

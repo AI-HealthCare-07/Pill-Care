@@ -1,5 +1,5 @@
-import { ApiError, NotReadyError, getGuide, getPresets, sendMessageFeedback, sendMessageStream } from "../api.js";
-import { autoAddMed, state } from "../state.js";
+import { ApiError, NotReadyError, getGuide, getPresets, sendMessage, sendMessageFeedback } from "../api.js";
+import { CARD_KINDS, addCandidate, addToCard, cardCount, state } from "../state.js";
 import { DISCLAIMER, errorNotice, h, icon, prepNotice, srcLabel, toast } from "../ui.js";
 
 const REASONS = [["HARD_TO_UNDERSTAND", "이해하기 어려워요"], ["WRONG_INFO", "내용이 달라요"], ["NOT_HELPFUL", "도움이 안 돼요"]];
@@ -17,7 +17,7 @@ export default async function chat({ args }) {
   }
 
   // 질문 버튼 목록과 가이드(약 목록)를 동시에 불러옵니다.
-  const cached = state.guide && String(state.guide.guide_id) === guideId ? state.guide : null;
+  const cached = state.guide && state.guide.guide_id === guideId ? state.guide : null;
   const [presetRes, guideRes] = await Promise.allSettled([getPresets(guideId), cached || getGuide(guideId)]);
 
   let presets = [], notice = DEFAULT_NOTICE, presetErr = null;
@@ -27,8 +27,8 @@ export default async function chat({ args }) {
   // 가이드의 약 목록(item_seq)을 질문과 함께 보내, 챗봇이 처방받은 약 기준으로 답하게 합니다.
   const g = guideRes.status === "fulfilled" ? guideRes.value : null;
   const itemSeqs = [...new Set(((g && g.medication_guides) || []).map((m) => m.item_seq).filter(Boolean))];
-  // 상담 중 나온 약(처방받은 약, 답변 근거의 약)은 진료 질문지의 "복용 중인 약"에 자동으로 담습니다. (질문지에서 뺄 수 있어요)
-  ((g && g.medication_guides) || []).forEach((m) => autoAddMed(m.item_name, "chat"));
+  // 상담 중 나온 약(처방받은 약, 답변 근거의 약)은 진료 질문지의 복용약 후보로 올려 둡니다.
+  ((g && g.medication_guides) || []).forEach((m) => addCandidate(m.item_name, "chat"));
   const noItemsNote = itemSeqs.length ? null
     : h("p", { class: "muted small", role: "status" }, "처방받은 약 목록을 불러오지 못했어요. 질문할 때 약 이름을 함께 적어 주세요.");
 
@@ -36,26 +36,9 @@ export default async function chat({ args }) {
   log.append(h("div", { class: "bubble" }, h("div", { class: "by" }, srcLabel("ai")),
     "복용 중인 약과 운전에 관해 궁금한 점을 골라 보세요. 진단이나 처방 변경, 운전 가능 여부 판단은 도와드릴 수 없어요."));
 
-  /* ---- 복약 주의사항 카드: 위에 AI 안내(크게), 구분선, 아래에 출처와 공식 원문(작게) ----
-     원문은 서버가 준 글자 그대로 큰따옴표로 감싸 보여 주고, 없으면 원문 칸을 만들지 않습니다(임의 생성 금지). */
-  function cautionCard(c) {
-    const orig = c.original || [];
-    return h("section", { class: "caution-card", "aria-label": c.title },
-      h("h3", { class: "cc-title" }, c.title),
-      h("p", { class: "cc-guide" }, c.guide),
-      orig.length ? h("details", { class: "cc-orig-box" },
-        h("summary", { class: "cc-sum" }, "공식 원문 보기"),
-        h("div", { class: "cc-orig" },
-          h("div", { class: "cc-meta" }, c.source_label),
-          orig.map((o) => h("blockquote", { class: "cc-quote" },
-            orig.some((x) => x.item_name !== o.item_name) ? h("div", { class: "cc-meta" }, o.item_name) : null,
-            `"${o.text}"`)),
-          h("div", { class: "cc-meta" }, c.original_caption))) : null);
-  }
-
   /* ---- 답변 말풍선 ---- */
   function answerBubble(a, asked) {
-    (a.citations || []).forEach((c) => autoAddMed(c.item_name, "chat"));
+    (a.citations || []).forEach((c) => addCandidate(c.item_name, "chat"));
     const fb = h("div", { class: "row small", style: "margin-top:8px" });
     const mk = (label, aria, fn) => h("button", { class: "btn ghost", type: "button", style: "min-height:36px;padding:0 12px", "aria-label": aria, onclick: fn }, label);
     const paintFb = (done) => {
@@ -80,15 +63,33 @@ export default async function chat({ args }) {
     }
     paintFb(false);
 
-    const card = a.caution_card;
     return h("div", { class: "bubble" },
       h("div", { class: "by" }, srcLabel("ai")),
-      card ? cautionCard(card) : h("p", null, a.answer),
+      h("p", null, a.answer),
       a.safety_flag === "REFUSED" || a.is_within_scope === false
         ? h("div", { class: "srcline" }, "이 질문은 서비스 범위 밖이라 답변하지 않았어요.") : null,
-      !card && (a.citations || []).length ? h("div", { class: "srcline" }, h("b", null, "근거"),
+      a.medical_consult_recommended ? h("div", { class: "srcline" }, icon("chat"), " 의사·약사와 상담해 보시길 권해요.") : null,
+      (a.citations || []).length ? h("div", { class: "srcline" }, h("b", null, "근거"),
         h("ul", { style: "margin:4px 0 0;padding-left:18px" }, a.citations.map((c) => h("li", null, `${c.item_name} · ${c.source_name}${c.excerpt ? ` — “${c.excerpt}”` : ""}`)))) : null,
+      (a.suggested_followups || []).length ? h("div", { class: "row", style: "margin-top:8px" }, a.suggested_followups.map((t) => h("button", { class: "chip", type: "button", style: "border:0;cursor:pointer;min-height:36px", onclick: () => ask(null, t, "TEXT") }, t))) : null,
+      a.driving_safety_notice ? h("div", { class: "srcline" }, icon("car"), " ", a.driving_safety_notice) : null,
+      cardAdder(asked, a),
       fb);
+  }
+
+  // 질문지 담기: 내가 한 말을 질문·증상·알러지·복용약 중 골라 진료 질문지(#/questions)에 추가합니다. 자동으로 넣지 않고 사용자가 고릅니다.
+  function cardAdder(text, a) {
+    const box = h("div", { class: "srcline cardadd" });
+    const paint = (msg) => box.replaceChildren(
+      h("b", null, "진료 질문지에 담기"),
+      h("div", { class: "row", style: "gap:6px;margin-top:6px" },
+        ...Object.entries(CARD_KINDS).map(([k, l]) => h("button", { class: "chip", type: "button", style: "border:0;cursor:pointer;min-height:32px", onclick: () => {
+          paint(addToCard(k, text, "chat") ? `${l}에 담았어요.` : "이미 담겨 있어요.");
+        } }, `+ ${l}`)),
+        h("a", { class: "small", href: "#/questions" }, `질문지 보기 (${cardCount()})`)),
+      msg ? h("div", { class: "small", role: "status", style: "margin-top:4px;color:var(--brand)" }, msg) : null);
+    paint("");
+    return text ? box : null;
   }
 
   // 답변을 기다리는 동안에는 새 질문을 보내지 않습니다(대화 세션이 여러 개 생기는 것 방지).
@@ -102,8 +103,6 @@ export default async function chat({ args }) {
   async function ask(presetId, text, mode) {
     if (busy) return;
     setBusy(true);
-    qbtns.hidden = true; // 질문을 고르면 다른 질문 버튼은 숨기고 답변을 보여 줍니다
-    moreQ.hidden = true;
     log.append(h("div", { class: "bubble me" }, text));
     const pending = h("div", { class: "bubble muted" }, "답변을 찾는 중이에요…");
     log.append(pending);
@@ -111,21 +110,7 @@ export default async function chat({ args }) {
     try {
       // 다른 가이드의 대화 세션은 이어 쓰지 않습니다.
       const sessionId = state.chatGuideId === guideId ? state.chatSessionId : null;
-      // 답변 글이 이어 붙는 동안 임시 말풍선에 보여 주고, 끝나면 카드·근거가 있는 최종 말풍선으로 바꿉니다.
-      let live = null;
-      const a = await sendMessageStream({ chat_session_id: sessionId || undefined, guide_id: guideId, item_seqs: itemSeqs.length ? itemSeqs : undefined, question: text, preset_id: presetId || undefined, input_mode: mode }, {
-        onStatus: (t) => { if (!live) pending.textContent = t; },
-        onDelta: (t) => {
-          if (!live) {
-            const body = h("p", { style: "white-space:pre-wrap;margin:0" });
-            live = { body };
-            pending.className = "bubble";
-            pending.replaceChildren(h("div", { class: "by" }, srcLabel("ai")), body);
-          }
-          live.body.textContent += t;
-          pending.scrollIntoView({ block: "nearest" });
-        },
-      });
+      const a = await sendMessage({ chat_session_id: sessionId || undefined, guide_id: guideId, item_seqs: itemSeqs.length ? itemSeqs : undefined, question: text, preset_id: presetId || undefined, input_mode: mode });
       state.chatSessionId = a.chat_session_id;
       state.chatGuideId = guideId;
       pending.replaceWith(answerBubble(a, text));
@@ -133,16 +118,12 @@ export default async function chat({ args }) {
       pending.replaceWith(e instanceof NotReadyError ? prepNotice(e) : errorNotice(e instanceof ApiError ? e.message : "답변을 가져오지 못했어요."));
     } finally {
       setBusy(false);
-      moreQ.hidden = presets.length === 0;
     }
   }
 
   const qbtns = h("div", { class: "qbtns", role: "group", "aria-label": "자주 묻는 질문" },
     presets.map((p) => h("button", { class: "qbtn", type: "button", onclick: () => ask(p.preset_id, p.question_text, "BUTTON") },
       h("span", { class: "no" }, p.button_number), p.question_text)));
-
-  // 답변을 본 뒤 다른 질문을 고르고 싶을 때 버튼 목록을 다시 엽니다.
-  const moreQ = h("button", { class: "btn ghost", type: "button", hidden: true, onclick: () => { qbtns.hidden = false; moreQ.hidden = true; qbtns.scrollIntoView({ block: "nearest" }); } }, "다른 질문 보기");
 
   const form = h("form", { class: "composer", onsubmit: (e) => {
     e.preventDefault();
@@ -159,7 +140,7 @@ export default async function chat({ args }) {
     h("div", { class: "notice drive" }, icon("car"), h("div", null, h("b", null, "운전 중에는 사용하지 마세요"), notice)),
     presetErr ? (presetErr instanceof NotReadyError ? prepNotice(presetErr) : errorNotice(presetErr.message)) : null,
     noItemsNote,
-    log, qbtns, moreQ, form,
+    log, qbtns, form,
     h("button", { class: "btn ghost", type: "button", disabled: true, "aria-disabled": "true" }, icon("mic"), "음성으로 선택 (2차 개발 예정)"),
     h("p", { class: "disclaimer" }, DISCLAIMER),
   );

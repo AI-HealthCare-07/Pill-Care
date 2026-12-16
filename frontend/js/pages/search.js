@@ -1,6 +1,5 @@
-import { lazyRawDrawers } from "./raw-drawer.js";
 import { NotReadyError, searchDrugs } from "../api.js";
-import { cancelChip, errorNotice, h, icon, prepNotice } from "../ui.js";
+import { errorNotice, h, icon, prepNotice } from "../ui.js";
 
 const SIZE = 10;
 
@@ -10,7 +9,6 @@ export default async function search({ args }) {
   const form = h("form", { class: "row", role: "search", onsubmit: (e) => {
     e.preventDefault();
     const v = e.target.q.value.trim();
-    if (v.length === 1) { foot.replaceChildren(errorNotice("검색어는 2글자 이상 입력해 주세요.")); return; }
     location.hash = v ? `#/search/${encodeURIComponent(v)}` : "#/search";
   } },
     h("div", { class: "field", style: "flex:1;min-width:200px" },
@@ -24,21 +22,11 @@ export default async function search({ args }) {
   const foot = h("div", { class: "stack", "aria-live": "polite" });
   const page = h("div", { class: "stack" }, head, form, list, foot);
   if (!q) return page;
-  if (q.length < 2) { foot.replaceChildren(errorNotice("검색어는 2글자 이상 입력해 주세요.")); return page; }
 
-  // 검색 결과도 다른 페이지로 넘어가지 않고, 누르면 아래로 펼쳐져 원문 서랍을 보여 줍니다.
-  const row = (d) => {
-    const body = h("div", { class: "stack", style: "gap:8px" });
-    const host = h("details", { class: "med-more" },
-      h("summary", { class: "item" },
-        h("div", { class: "grow" }, h("div", { class: "name" }, d.item_name),
-          h("div", { class: "meta" }, [d.entp_name, d.main_ingredient, d.strength, d.dosage_form].filter(Boolean).join(" · ")),
-          cancelChip(d.cancel_status) ? h("div", { style: "margin-top:6px" }, cancelChip(d.cancel_status)) : null),
-        icon("chevron", "go")),
-      h("div", { class: "stack med-body" }, body));
-    lazyRawDrawers(host, body, d.item_seq);
-    return h("li", null, host);
-  };
+  const row = (d) => h("li", null, h("a", { class: "item", href: `#/drug/${encodeURIComponent(d.item_seq)}` },
+    h("div", { class: "grow" }, h("div", { class: "name" }, d.item_name),
+      h("div", { class: "meta" }, [d.entp_name, d.main_ingredient, d.strength, d.dosage_form].filter(Boolean).join(" · "))),
+    icon("chevron", "go")));
 
   let pageNo = 0, shown = 0;
   async function load() {

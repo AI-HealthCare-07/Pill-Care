@@ -39,6 +39,8 @@
 .notice.err { background: var(--dw1-bg); border-color: color-mix(in srgb, var(--dw1) 35%, transparent); color: var(--dw1); }
 .notice .actions { margin-top: 10px; display: flex; gap: 8px; flex-wrap: wrap; }
 .wip-emoji { font-size: 1.25rem; line-height: 1.4; }
+.demo-banner { background: var(--src-ai-bg); color: var(--src-ai); border-radius: 12px; padding: 8px 14px; font-size: .875rem; font-weight: 500; margin-bottom: 16px; display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.demo-banner button { background: none; border: 1px solid currentColor; color: inherit; border-radius: 8px; padding: 4px 10px; cursor: pointer; min-height: 32px; }
 
 /* ===== 운전 주의 분류 배지 (색 + 아이콘 + 글자를 함께 사용) ===== */
 .badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: .8125rem; font-weight: 700; white-space: nowrap; }
@@ -152,6 +154,7 @@ body.bare #view { margin: 0 auto; padding-bottom: 48px; max-width: 520px; }
 mark { background: color-mix(in srgb, var(--dw2) 28%, transparent); color: inherit; padding: 0 2px; border-radius: 4px; }
 .slides { display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 8px; }
 .slide { flex: 0 0 min(86%, 360px); scroll-snap-align: start; min-height: 180px; display: grid; align-content: start; gap: 8px; }
+.demo-entry { border: 1px dashed var(--line); border-radius: var(--radius); padding: 12px; display: grid; gap: 6px; text-align: center; }
 .notice > div > span { display: block; }
 .notice > div > .actions { display: flex; }
 
@@ -201,6 +204,21 @@ mark { background: color-mix(in srgb, var(--dw2) 28%, transparent); color: inher
   .qcard { break-inside: avoid; box-shadow: none; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
 .qedit .row .btn { flex: none; white-space: nowrap; padding: 0 16px; }
+
+/* ===== 모바일 플로팅 질문지 버튼 ===== */
+.qfab {
+  position: fixed; right: 16px; z-index: 20;
+  bottom: calc(var(--tab-h) + 16px + env(safe-area-inset-bottom, 0px));
+  width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--brand); color: var(--brand-ink); box-shadow: 0 4px 16px rgba(15, 42, 44, .28); text-decoration: none;
+}
+.qfab .ic { width: 26px; height: 26px; }
+.qfab[hidden] { display: none; }
+.qfab-n { position: absolute; top: -4px; right: -4px; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: var(--dw1); color: #fff; font-size: .75rem; font-weight: 800; display: grid; place-items: center; border: 2px solid var(--bg); }
+.qfab-n[hidden] { display: none; }
+@media (min-width: 900px) { .qfab { display: none; } }
+body.bare .qfab { display: none; }
+@media print { .qfab { display: none !important; } }
 
 /* ===== 질문지 가독성 개선 ===== */
 .qviews { width: 100%; }
