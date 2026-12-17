@@ -145,3 +145,24 @@ def test_prompt_uses_korean_section_labels():
     p = build_user_prompt(ST, [DRUG_A], [EV_A_DROWSY, rule], "몇 번 먹어요?")
     assert "[1] A감기약 / 주의사항:" in p and "[2] A감기약 / 용법 규칙: 성인: 1회 1정" in p
     assert "CAUTION" not in p and "DOSAGE_RULE" not in p
+
+
+def test_rule_answer_no_caution_drug_with_drowsy_word_is_not_contradictory():
+    # DW-04(주의 없음)인데 원문에 졸음 단어만 있는 약: '(주의 없음): 주의사항이 있습니다' 같은 모순 문장을 만들지 않는다
+    drowsy_word_only = DRUG_B.model_copy(update={"has_drowsiness": True})
+    a = rule_answer(ChatState(), [drowsy_word_only], [], "drowsy")
+    assert "주의 없음" not in a.summary and not a.summary.startswith("⚠")
+    assert "B소화정: 운전 주의 문구는 없지만 공식 문서에 졸음 관련 내용이 있습니다." in a.summary
+
+
+def test_rule_answer_mixes_warned_and_drowsy_word_only_drugs():
+    drowsy_word_only = DRUG_B.model_copy(update={"has_drowsiness": True})
+    a = rule_answer(ChatState(), [DRUG_A, drowsy_word_only], [], "driving")
+    assert a.summary.startswith("⚠ A감기약(졸음 주의): 운전 관련 주의사항이 있습니다.")
+    assert "B소화정(" not in a.summary
+
+
+def test_prompt_marks_unanalyzed_drug():
+    unanalyzed = DRUG_B.model_copy(update={"driving_class": ""})
+    p = build_user_prompt(ChatState(), [unanalyzed], [], "운전해도 돼요?")
+    assert "운전주의 분류 없음 (분석 전)" in p and "주의 없음" not in p

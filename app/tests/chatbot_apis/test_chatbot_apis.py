@@ -114,7 +114,7 @@ class TestChatbotApis(TestCase):
         assert body["driving_cautions"] == [] and not body["answer"].startswith("[운전주의]")
 
     async def test_caution_follows_driving_class_not_flags(self):
-        # 전처리 플래그가 Y여도 운전주의 분류가 확인 필요(DW-04)면 부각하지 않는다 (결과 화면과 같은 등급)
+        # 전처리 플래그가 Y여도 운전주의 분류가 주의 없음(DW-04)이면 부각하지 않는다 (결과 화면과 같은 등급)
         await DrugSafetyFlag.create(item_seq=B, drowsiness=True, source_name="test")
         body = (
             await self.client.post(f"{URL}/messages", json={"question": "하루 몇 번 먹어요?", "item_seqs": [B]})

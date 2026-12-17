@@ -23,7 +23,7 @@ class TestDrivingCautions(TestCase):
 
     async def test_warning_section_for_avoid_driving(self):
         c = driving_cautions(self.b[F])
-        assert c is not None and c.driving_class == "DW-01" and c.driving_label == "운전 회피"
+        assert c is not None and c.driving_class == "DW-01" and c.driving_label == "운전 삼가"
         assert c.sentences == ["이 약을 복용한 후에는 자동차 운전을 하지 마십시오."]
         assert c.evidence[0].section == "WARNING"
 
@@ -53,7 +53,7 @@ class TestDrivingCautions(TestCase):
     async def test_flagged_without_sentence_still_listed(self):
         bundle = {**self.b[F], "texts": {}}
         c = driving_cautions(bundle)
-        assert c is not None and c.sentences == [] and c.driving_label == "운전 회피"
+        assert c is not None and c.sentences == [] and c.driving_label == "운전 삼가"
 
     async def test_long_list_sentence_is_trimmed_around_driving_item(self):
         side = (

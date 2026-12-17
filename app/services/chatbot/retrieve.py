@@ -12,7 +12,7 @@ from typing import Any
 from app.models.drugs import DrivingWarningType
 from app.services.chatbot.text_utils import TAG_PATTERNS, chunk_tags, split_chunks, split_sentences
 from app.services.chatbot.types import DrivingCaution, DrugInfo, Evidence, Intent
-from app.services.chatbot.validate import DRIVING_LABELS, SOURCE_NAME
+from app.services.chatbot.validate import DRIVING_LABELS, NOT_ANALYZED, SOURCE_NAME
 from app.services.driving_warning import classify_driving_sentence, is_heading, is_no_effect
 
 SENTENCE_CHARS = 250
@@ -44,14 +44,17 @@ def raw_texts(bundle: dict[str, Any]) -> dict[str, str]:
 
 
 def drug_info(bundle: dict[str, Any]) -> DrugInfo:
-    """안전 규칙용 약 요약. 운전주의 분류는 '넓게' 기준(경고를 놓치지 않는 쪽)을 쓴다."""
-    driving_class = (bundle.get("driving") or {}).get("code_broad") or "DW-04"
+    """안전 규칙용 약 요약. 운전주의 분류는 '넓게' 기준(경고를 놓치지 않는 쪽)을 쓴다.
+
+    분류가 아직 없는 약(dw_code_broad NULL)은 DW-04(주의 없음)로 바꾸지 않고 빈 값으로 둔다.
+    결과 화면도 분석 전 약에는 '주의 없음' 이름표를 숨긴다 (#34)."""
+    driving_class = (bundle.get("driving") or {}).get("code_broad") or NOT_ANALYZED
     combined = " ".join(raw_texts(bundle).values())
     return DrugInfo(
         item_seq=bundle["item_seq"],
         item_name=bundle["item_name"],
         driving_class=driving_class,
-        has_driving_warning=driving_class != "DW-04",
+        has_driving_warning=driving_class in CODE_TYPE,
         has_drowsiness=driving_class == "DW-02" or bool(TAG_PATTERNS["drowsy"].search(combined)),
         has_alcohol=bool(TAG_PATTERNS["alcohol"].search(combined)),
     )
@@ -216,7 +219,7 @@ def select_evidence(bundle: dict[str, Any], intent: Intent, question: str, k: in
 # 운전주의 문구 부각
 DRIVING_SECTIONS = ["WARNING", "CAUTION", "SIDE_EFFECT"]
 # 화면 부각용 문장 판별: 운전·기계 조작 문장은 운전주의 API와 같은 기준(classify_driving_sentence, 12/17 회의:
-# '피하라·하지 마라'만 운전 회피, '주의하라'는 졸음이면 졸음 주의, 그 밖은 증상 주의)으로 보고,
+# '피하라·하지 마라'만 운전 회피, '주의하라'는 졸음이면 졸음 주의, 그 밖은 집중 주의)으로 보고,
 # 운전 단어가 없는 부작용 문장은 아래 단어로 본다 ('어지럼'·'졸림'·'현훈' 보완, 단독 '저혈압'·'암시야' 오탐 제외 등)
 # 운전주의 API의 운전 단어에 없는 표현 ("자동차, 기계 등을 작동할 시에는 주의한다")
 _DRIVE_MORE = re.compile(r"자동차|기계(?:\s*등)?[을를]\s*(?:조작|작동)|기계적인\s*(?:조작|사용)")
@@ -293,7 +296,7 @@ def _is_driving(text: str) -> bool:
 def _word_type(text: str) -> DrivingWarningType | None:
     """단어만 보고 고른 종류 (문장 길이·문맥은 보지 않음).
 
-    운전·기계 조작 문장은 운전주의 API 기준(회피 → 졸음 → 그 밖의 운전 주의는 증상 주의),
+    운전·기계 조작 문장은 운전주의 API 기준(회피 → 졸음 → 그 밖의 운전 주의는 집중 주의),
     그 밖의 문장은 졸음 → 어지러움·시야 단어로."""
     if _is_driving(text):
         wtype = classify_driving_sentence(text)

@@ -39,7 +39,7 @@ export default function DrugPicker({ selected, onChange }) {
       <div className="picker-row">
         <span className="picker-label">상담할 약</span>
         {selected.map((d) => (
-          <span key={d.item_seq} className={`chip ${drivingTone(d.driving_class) === "mute" ? "ok" : drivingTone(d.driving_class)}`}>
+          <span key={d.item_seq} className={`chip ${drivingTone(d.driving_class)}`}>
             {shortName(d.item_name)}
             {d.driving_label && ` · ${d.driving_label}`}
             <button
