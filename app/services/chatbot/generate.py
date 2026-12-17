@@ -44,7 +44,7 @@ def clip(text: str, limit: int = POINT_CHARS) -> str:
 CHAT_SYSTEM = """너는 '운전해도 되약?' 서비스의 복약 상담 챗봇이다.
 - [참고 문서]로 주어진 식약처 공식 문구(e약은요)만 근거로 답한다. 문서에 없는 내용은 '공식 자료에서 확인되지 않습니다'라고 말하고 의사·약사 상담을 권한다.
 - 운전 관련 문구가 없는 약을 '운전해도 안전하다'고 말하지 않는다.
-- [약 정보]의 운전주의 분류를 따른다: DW-01 운전 회피 경고, DW-02 졸음 주의, DW-03 운전 관련 증상 주의, DW-04 확인 필요(정보 미확인).
+- [약 정보]의 운전주의 분류를 따른다: DW-01 운전 삼가, DW-02 졸음 주의, DW-03 집중 주의, DW-04 주의 없음(공식 자료에 운전 주의 문구가 없을 뿐, 안전하다는 뜻이 아님).
 - 진단, 처방 변경, 복용 중단, 용량 변경을 지시하지 않는다.
 - 복용량·횟수·단위 숫자는 원문 그대로 쓰고 바꾸거나 계산하지 않는다.
 - 응급 증상(호흡곤란, 의식저하, 심한 알레르기 반응 등)이 언급되면 즉시 119 또는 가까운 응급실을 안내한다.
@@ -65,7 +65,7 @@ def build_user_prompt(state: ChatState, drugs: list[DrugInfo], evidence: list[Ev
     if state.driving_planned:
         situation.append(f"- 운전 예정: 예 ({state.driving_time or '시간대 미상'})")
     drug_lines = [
-        f"- {d.item_name}: 운전주의 분류 {d.driving_class} ({DRIVING_TYPES.get(d.driving_class, '미확인')}), "
+        f"- {d.item_name}: 운전주의 분류 {d.driving_class or '없음'} ({DRIVING_TYPES.get(d.driving_class, '분석 전')}), "
         f"졸음 문구 {'있음' if d.has_drowsiness else '없음'}, "
         f"음주 문구 {'있음' if d.has_alcohol else '없음'}"
         for d in drugs
@@ -92,10 +92,20 @@ def build_user_prompt(state: ChatState, drugs: list[DrugInfo], evidence: list[Ev
 
 def rule_answer(state: ChatState, drugs: list[DrugInfo], evidence: list[Evidence], intent: Intent) -> AnswerOut:
     names = ", ".join(d.item_name for d in drugs) or "이 약"
-    warned = [d for d in drugs if d.has_drowsiness or d.has_driving_warning]
-    if intent in ("driving", "drowsy", "dizzy") and warned:
-        labeled = ", ".join(f"{d.item_name}({DRIVING_LABELS.get(d.driving_class, '졸음 주의')})" for d in warned)
-        summary = f"⚠ {labeled}: 운전 관련 주의사항이 있습니다."
+    # 운전주의 분류(DW-01~03)가 있는 약만 분류 이름을 붙인다. DW-04(주의 없음)인데 원문에 졸음 단어만 있는 약은
+    # '주의 없음' 이름표와 "주의사항이 있습니다"가 한 문장에 같이 나오지 않게 따로 말한다
+    warned = [d for d in drugs if d.has_driving_warning]
+    drowsy_only = [d for d in drugs if not d.has_driving_warning and d.has_drowsiness]
+    if intent in ("driving", "drowsy", "dizzy") and (warned or drowsy_only):
+        parts = []
+        if warned:
+            labeled = ", ".join(f"{d.item_name}({DRIVING_LABELS.get(d.driving_class, '')})" for d in warned)
+            parts.append(f"⚠ {labeled}: 운전 관련 주의사항이 있습니다.")
+        if drowsy_only:
+            parts.append(
+                f"{', '.join(d.item_name for d in drowsy_only)}: 운전 주의 문구는 없지만 공식 문서에 졸음 관련 내용이 있습니다."
+            )
+        summary = " ".join(parts)
         if state.driving_planned:
             summary += (
                 f" 앞서 {state.driving_time + ' ' if state.driving_time else ''}운전을 하신다고 말씀하셨는데요,"

@@ -14,25 +14,30 @@ OVERDOSE_ANSWER = (
 )
 ASK_DRUG_ANSWER = "복용 중이거나 복용하려는 의약품 이름을 알려주세요."
 NO_DRIVING_TEXT_NOTICE = (
-    "공식 문서에서 운전 관련 정보가 확인되지 않았습니다(확인 필요). "
-    "운전해도 안전하다는 뜻은 아니므로 의사·약사에게 확인하세요."
+    "공식 자료에 운전 관련 주의 안내가 없어요(주의 없음). "
+    "운전해도 안전하다는 뜻은 아니므로 졸리거나 어지러우면 운전을 멈추고 의사·약사에게 확인하세요."
 )
+NOT_ANALYZED_NOTICE = "아직 운전 주의 분석 전인 약이에요. 운전해도 안전하다는 뜻은 아니므로 의사·약사에게 확인하세요."
 DRIVING_SAFETY_NOTICE = "주행 중 휴대전화 조작은 위험합니다. 반드시 안전한 곳에 정차한 후 이용해 주세요."
 SOURCE_NAME = "식약처 의약품개요정보(e약은요)"
 
-# 팀 주의정보 분류체계 (주의정보 분류체계.webp): 유형과 결과 화면 표시
+# 팀 주의정보 분류체계: 유형과 계기판 4단계 이름 (12/17 팀 확정, 결과 화면 DRIVING_CODE_INFO와 같은 값)
+# DW-04 '주의 없음'은 공식 자료에 운전 주의 문구가 없다는 뜻이지 운전해도 안전하다는 뜻이 아니다 (SAF-002)
 DRIVING_TYPES = {
     "DW-01": "운전 회피 관련 명시적 경고",
     "DW-02": "졸음·진정 관련 주의",
-    "DW-03": "어지러움·시각·인지기능 관련 주의",
-    "DW-04": "운전 관련 정보 미확인",
+    "DW-03": "어지러움, 시야, 인지 등 운전 관련 주의",
+    "DW-04": "공식 자료에 운전 주의 문구 없음",
 }
 DRIVING_LABELS = {
-    "DW-01": "운전 회피",
+    "DW-01": "운전 삼가",
     "DW-02": "졸음 주의",
-    "DW-03": "운전 관련 증상 주의",
-    "DW-04": "확인 필요",
+    "DW-03": "집중 주의",
+    "DW-04": "주의 없음",
 }
+# 운전주의 분류가 아직 없는 약 (dw_code_broad NULL). '주의 없음'(녹색)과 섞지 않는다
+NOT_ANALYZED = ""
+NOT_ANALYZED_LABEL = "분석 전"
 
 # LLM이 만든 문장에만 적용한다 (규칙 답변은 공식 원문을 그대로 인용하므로 검사하지 않음)
 FORBIDDEN_PATTERNS: list[re.Pattern[str]] = [
@@ -56,9 +61,14 @@ def has_forbidden(text: str) -> bool:
 
 def required_notices(drugs: list[DrugInfo], intent: Intent) -> list[str]:
     notices: list[str] = []
+    if intent not in _DRIVING_INTENTS:
+        return notices
     for d in drugs:
-        if intent in _DRIVING_INTENTS and not d.has_driving_warning and NO_DRIVING_TEXT_NOTICE not in notices:
-            notices.append(NO_DRIVING_TEXT_NOTICE)
+        if d.has_driving_warning:
+            continue
+        notice = NOT_ANALYZED_NOTICE if d.driving_class == NOT_ANALYZED else NO_DRIVING_TEXT_NOTICE
+        if notice not in notices:
+            notices.append(notice)
     return notices
 
 
