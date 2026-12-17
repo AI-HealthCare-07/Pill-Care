@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(fileURLToPath(new URL(".", import.meta.url)));
 const PORT = Number(process.env.PORT || 5178);
+const HOST = process.env.HOST || "127.0.0.1"; // 기본은 이 컴퓨터에서만 접속 (같은 네트워크의 다른 기기에서 열려면 HOST=0.0.0.0)
 const BACKEND = new URL(process.env.BACKEND || "http://localhost:8000");
 
 const TYPES = {
@@ -46,6 +47,6 @@ async function serveStatic(req, res) {
 }
 
 createServer((req, res) => {
-  if (req.url.startsWith("/api/")) proxy(req, res);
+  if (req.url.startsWith("/api/") && !/(^|\/)\.\.(\/|$)|%2e%2e/i.test(req.url)) proxy(req, res);
   else serveStatic(req, res).catch(() => { if (!res.headersSent) res.writeHead(500); res.end(); });
-}).listen(PORT, () => console.log(`프론트  http://localhost:${PORT}\n프록시  /api → ${BACKEND.origin}`));
+}).listen(PORT, HOST, () => console.log(`프론트  http://localhost:${PORT}\n프록시  /api → ${BACKEND.origin}`));

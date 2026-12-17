@@ -1,19 +1,20 @@
 # 필케어 프론트엔드
 
 순수 HTML + CSS + JavaScript(ES 모듈)로 만든 반응형 웹 화면입니다. 빌드 도구가 필요 없습니다.
-모바일은 하단 탭, 넓은 화면(900px 이상)은 좌측 사이드바로 바뀝니다.
+모바일은 하단 탭 + 오른쪽 아래 약 검색 버튼, 넓은 화면(900px 이상)은 상단 메뉴입니다.
+차 안에서 창밖 도시를 보는 디자인(v5)이고, 기기의 다크/라이트에 맞춰 밤/낮, 날씨는 도시 단위로만 반영합니다(GPS 미사용).
 기준 문서: 요구사항 정의서, **API 명세서(03_필케어_API명세서)**. 호출 형식은 모두 명세서를 따릅니다.
 
 ## 실행
 
 ```bash
-cd frontend
+cd frontend_v5
 node dev-server.mjs
 ```
 
-- 화면: http://localhost:5173
+- 화면: http://localhost:5178
 - `/api/*` 요청은 백엔드(`http://localhost:8000`)로 전달됩니다. 같은 도메인처럼 동작하므로 CORS 설정이 필요 없습니다.
-- 백엔드 주소 변경: `BACKEND=http://localhost:8000 PORT=5173 node dev-server.mjs`
+- 백엔드 주소 변경: `BACKEND=http://localhost:8000 PORT=5178 node dev-server.mjs`
 
 ## 사용 흐름
 
@@ -58,7 +59,7 @@ OCR이 준비되지 않아도 사진을 올리면 1차 확인 화면으로 이�
 ## 파일 구조
 
 ```
-frontend/
+frontend_v5/
 ├── index.html          # 앱 틀, 아이콘 스프라이트
 ├── dev-server.mjs      # 개발 서버 + /api 프록시
 ├── css/                # tokens(색·간격) / base(레이아웃) / components

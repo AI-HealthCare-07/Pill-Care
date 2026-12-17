@@ -86,7 +86,7 @@ class TestChatbotApis(TestCase):
         assert any("자동차 운전" in c["excerpt"] for c in body["citations"])
 
     async def test_driving_question_gets_caution_card(self):
-        # 새봄 님 화면(frontend/js/pages/chat.js cautionCard)이 강조 카드로 보여 주는 형식
+        # 새봄 님 화면(frontend_v5/js/pages/chat.js cautionCard)이 강조 카드로 보여 주는 형식
         body = (
             await self.client.post(f"{URL}/messages", json={"question": "운전해도 돼요?", "item_seqs": [A, B]})
         ).json()
