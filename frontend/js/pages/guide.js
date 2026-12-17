@@ -1,7 +1,7 @@
 import { NotReadyError, discardGuide, getGuide } from "../api.js";
 import { autoAddMed, forgetResult, persistResult, state } from "../state.js";
 import { lazyRawDrawers } from "./raw-drawer.js";
-import { DISCLAIMER, DW, DW_ORDER, dwBadge, errorNotice, fmtDate, h, icon, prepNotice, toast, warnLamps, driveGauge } from "../ui.js";
+import { DISCLAIMER, DW, DW_DESC, DW_ORDER, dwBadge, errorNotice, fmtDate, h, icon, prepNotice, toast, warnLamps, driveGauge } from "../ui.js";
 
 // 제출 결과: 처방 요약 + 약별 운전 주의정보 + 증상 안전수칙
 // 복용량·횟수가 비어 있으면(null) 글자로 찍지 않고 있는 값만 보여 줍니다.
@@ -40,7 +40,7 @@ export default async function guide({ args }) {
         m.driving_guide_plain ? h("p", null, m.driving_guide_plain) : null,
         m.official_caution_raw ? h("details", { class: "orig", open: true }, h("summary", null, "공식 주의문구 원문"),
           h("blockquote", { style: "white-space:pre-line;overflow-wrap:anywhere" }, m.official_caution_raw)) : null,
-        !m.driving_guide_plain && !m.official_caution_raw ? h("p", { class: "muted small" }, "공식 자료에서 졸음 관련 주의사항을 확인하지 못했어요. 의사·약사에게 확인해 주세요.") : null,
+        !m.driving_guide_plain && !m.official_caution_raw ? h("p", { class: "muted small" }, DW_DESC["DW-04"]) : null,
         more));
     lazyRawDrawers(host, more, m.item_seq, { caution: !m.official_caution_raw });
     return host;
@@ -103,9 +103,9 @@ export default async function guide({ args }) {
     h("section", { class: "card stack", "aria-labelledby": "sm-h" },
       h("h2", { id: "sm-h" }, "한눈에 보기"),
       lamps,
-      (counts["DW-01"] || counts["DW-02"] || counts["DW-03"]) ? h("p", { class: "drowsy-note", role: "note" }, icon("alert"), "졸음 관련 약품이 있으니 참고하세요. 자세한 사항은 의사, 약사에게 문의해 주세요.") : null,
+      (counts["DW-01"] || counts["DW-02"] || counts["DW-03"]) ? h("p", { class: "drowsy-note", role: "note" }, icon("alert"), "운전 시 주의가 필요한 약이 있어요. 자세한 사항은 의사, 약사에게 문의해 주세요.") : null,
       analysis && analysis.integrated_summary ? h("p", null, analysis.integrated_summary) : null,
-      h("p", { class: "muted small" }, (analysis && analysis.safety_notice) || "‘졸음 주의사항 확인되지 않음’은 공식 자료에서 졸음 관련 주의문구를 찾지 못했다는 뜻이며, 졸음이 없어 안전하다는 뜻이 아니에요.")),
+      h("p", { class: "muted small" }, (analysis && analysis.safety_notice) || "‘주의 없음’은 공식 자료에서 운전 관련 주의문구를 찾지 못했다는 뜻이며, 운전해도 안전하다는 뜻은 아니에요.")),
 
     h("section", { class: "card stack", "aria-labelledby": "ps-h" },
       h("h2", { id: "ps-h" }, sum.otc ? "약 요약" : "처방 요약"),

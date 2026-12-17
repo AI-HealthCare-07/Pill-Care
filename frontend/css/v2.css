@@ -9,7 +9,7 @@
   --btn: linear-gradient(135deg, #6C5CFF, #A06BFF);
   --accent: linear-gradient(135deg, #8B7BFF, #FF9E8A);
   --dw1: #FF9B90; --dw1-bg: #3E1814; --dw2: #FFC866; --dw2-bg: #3A2A08;
-  --dw3: #BDB4FF; --dw3-bg: #262150; --dw4: #B5C7C7; --dw4-bg: #22393A;
+  --dw3: #FFC866; --dw3-bg: #3A2A08; --dw4: #7FDCA4; --dw4-bg: #163324;
   --src-ocr: #FFC866; --src-ocr-bg: #3A2A08; --src-official: #8FD0FF; --src-official-bg: #0F2D42; --src-ai: #CDBFFF; --src-ai-bg: #2A2150;
   --wip-bg: #302407; --wip-line: #5E4A14; --wip-ink: #FFD98A;
   --radius: 24px; --radius-sm: 14px; --shadow: none; --tab-h: 72px;
@@ -233,7 +233,7 @@ details.med-more .med-body { padding: 4px 16px 16px; gap: 10px; }
 .lamp .lamp-n { font-size: 1.35rem; font-weight: 800; color: #e9ecf5; margin-top: 4px; }
 .lamp.on { border-color: color-mix(in srgb, var(--c) 55%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--c) 25%, transparent), 0 0 22px color-mix(in srgb, var(--c) 35%, transparent); }
 .lamp.on .lamp-art { opacity: 1; filter: drop-shadow(0 0 8px color-mix(in srgb, var(--c) 70%, transparent)); }
-.lamp.lamp-red { --c: #ff4d4f; } .lamp.lamp-amber { --c: #ffa726; } .lamp.lamp-yellow { --c: #ffe03d; } .lamp.lamp-gray { --c: #9aa3b8; }
+.lamp.lamp-red { --c: #ff4d4f; } .lamp.lamp-amber { --c: #ffc53d; } .lamp.lamp-green { --c: #3ddc84; }
 @media (prefers-reduced-motion: no-preference) { .lamp.lamp-red.on .lamp-art { animation: lamp-pulse 1.8s ease-in-out infinite; } }
 @keyframes lamp-pulse { 50% { opacity: .55; } }
 
@@ -251,8 +251,9 @@ details.med-more .med-body { padding: 4px 16px 16px; gap: 10px; }
 .gauge .gticks line.mj { stroke: rgba(255,255,255,.6); stroke-width: 2.5; }
 .gauge .gneedle { transform-box: view-box; transform-origin: 200px 204px; transition: transform 1.6s cubic-bezier(.3,1.5,.5,1); filter: drop-shadow(0 3px 4px rgba(0,0,0,.55)); }
 .gauge-now { font-size: 1.5rem; font-weight: 800; padding: 8px 22px; border-radius: 999px; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.14); box-shadow: inset 0 1px 0 rgba(255,255,255,.08); }
-.gauge-now.g0 { color: #ff7b7d; border-color: rgba(255,77,79,.55); } .gauge-now.g1 { color: #ffb74d; border-color: rgba(255,167,38,.55); }
-.gauge-now.g2 { color: #ffe95e; border-color: rgba(255,224,61,.55); } .gauge-now.g3 { color: #5de59a; border-color: rgba(61,220,132,.5); }
+.gauge-now.g0 { color: #ff7b7d; border-color: rgba(255,77,79,.55); }
+.gauge-now.g1, .gauge-now.g2 { color: #ffd36b; border-color: rgba(255,197,61,.55); } .gauge-now.g3 { color: #5de59a; border-color: rgba(61,220,132,.5); }
+.gauge-desc { margin: 0; text-align: center; color: #c9cee0; font-size: .9375rem; max-width: 30em; }
 @media (prefers-reduced-motion: reduce) { .gauge .gneedle { transition: none; } }
 
 /* 경고등 칸은 눌러서 해당 약을 목록 맨 위로 올린다 */
