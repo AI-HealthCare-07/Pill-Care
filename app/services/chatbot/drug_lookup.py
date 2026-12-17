@@ -8,6 +8,7 @@ from app.models.drugs import Drug
 from app.services.chatbot.text_utils import normalize_name
 from app.services.chatbot.types import DrugCandidate
 from app.services.chatbot.understand import GENERIC_WORDS
+from app.services.chatbot.validate import NOT_ANALYZED
 
 _FIELDS = ("item_seq", "item_name", "item_name_normalized", "dw_code_broad")
 Row = dict[str, Any]
@@ -22,7 +23,7 @@ def _candidate(row: Row) -> DrugCandidate:
     return DrugCandidate(
         item_seq=row["item_seq"],
         item_name=row["item_name"],
-        driving_class=getattr(code, "value", code) or "DW-04",
+        driving_class=getattr(code, "value", code) or NOT_ANALYZED,
     )
 
 

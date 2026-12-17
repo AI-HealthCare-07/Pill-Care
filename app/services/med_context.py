@@ -7,7 +7,7 @@ from typing import Any
 from app.models.drugs import Drug, DrugDosage, DrugDrivingWarning, DrugSideEffect
 from app.models.medications import Medication
 from app.models.users import UserLifeProfile
-from app.services.driving_warning import DW_LABEL, drug_code, ensure_warnings, source_citation
+from app.services.driving_warning import DW_LABEL, drug_code, ensure_warnings, relevant_warnings, source_citation
 from app.services.drug_text import SECTION_DOSAGE, SECTION_EFFICACY, load_sections
 
 _UNIT_WORD = {"정": "정", "캡슐": "캡슐", "포": "포", "ml": "mL", "mL": "mL", "g": "g"}
@@ -63,11 +63,12 @@ class DrugContext:
 
     def driving(self) -> dict[str, Any]:
         code = self.driving_code
+        shown = relevant_warnings(code, self.warnings)
         return {
             "caution_code": code,
             "display_label": DW_LABEL[code][1],
-            "sentences": [w.source_text for w in self.warnings],
-            "warning_ids": [w.id for w in self.warnings],
+            "sentences": [w.source_text for w in shown],
+            "warning_ids": [w.id for w in shown],
         }
 
     def citation(self) -> dict[str, Any] | None:
@@ -89,6 +90,7 @@ class DrugContext:
             "route": m.route,
             "total_days": m.total_days,
             "condition_text": m.condition_text,
+            "driving_code": self.driving_code,  # 운전 분류가 다시 정해지면 가이드도 새로 만든다
         }
 
 

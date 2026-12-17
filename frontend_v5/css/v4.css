@@ -1,0 +1,224 @@
+/* ===== 디자인 ver.4 — 프리미엄 헬스케어 모빌리티 =====
+   화면 위쪽 "스테이지"에는 3D 도시와 달리는 자동차, 그 아래 "시트"에 실제 서비스 콘텐츠가 있습니다.
+   색은 화이트·아이보리 + 소프트 블루/민트 + 실버, 강조는 딥 네이비. 기기의 다크/라이트 모드(html[data-time])를 따릅니다.
+   기능(DOM·클래스·JS 로직)은 v2와 같고, 이 파일은 그 위에 보이는 모습만 다시 입힙니다. */
+
+/* ---------- 색 (낮 = 라이트 모드, 밤 = 다크 모드) ---------- */
+html[data-time="day"]:root:root:root {
+  color-scheme: light;
+  --bg: #f4f1e8; --surface: #ffffff; --surface-2: #ecefe9; --ink: #14213a; --ink-2: #566175; --line: #d9d8cf;
+  --brand: #2a5a8c; --brand-ink: #ffffff; --brand-soft: #e3edf6;
+  --btn: #1f2d4a; --btn-ink: #ffffff; --accent: #1f2d4a; --mint: #cfe9df; --silver: #c9d0d9;
+  --dw1: #b42318; --dw1-bg: #fde9e7; --dw2: #8a5200; --dw2-bg: #ffefcf; --dw3: #4b3fa6; --dw3-bg: #ece9fb; --dw4: #3f5252; --dw4-bg: #e6ecec;
+  --src-ocr: #7a4b00; --src-ocr-bg: #fff3dc; --src-official: #0b5c8a; --src-official-bg: #e0f0fa; --src-ai: #5a3fa0; --src-ai-bg: #efeafb;
+  --wip-bg: #fff7e0; --wip-line: #f0d68a; --wip-ink: #6b4a00;
+  --radius: 18px; --radius-sm: 12px; --shadow: 0 1px 2px rgba(20, 33, 58, .05); --tab-h: 64px;
+}
+html[data-time="night"]:root:root:root {
+  color-scheme: dark;
+  --bg: #0e1626; --surface: #16213a; --surface-2: #1e2b49; --ink: #eef2f7; --ink-2: #a9b4c6; --line: #2a3858;
+  --brand: #8fc4ea; --brand-ink: #0e1626; --brand-soft: #1a3350;
+  --btn: #a6dccb; --btn-ink: #0e1626; --accent: #a6dccb; --mint: #1d3a39; --silver: #6c7a92;
+  --dw1: #ff9b90; --dw1-bg: #3e1814; --dw2: #ffc866; --dw2-bg: #3a2a08; --dw3: #bdb4ff; --dw3-bg: #262150; --dw4: #b5c7c7; --dw4-bg: #22393a;
+  --src-ocr: #ffc866; --src-ocr-bg: #3a2a08; --src-official: #8fd0ff; --src-official-bg: #0f2d42; --src-ai: #cdbfff; --src-ai-bg: #2a2150;
+  --wip-bg: #302407; --wip-line: #5e4a14; --wip-ink: #ffd98a;
+  --radius: 18px; --radius-sm: 12px; --shadow: none; --tab-h: 64px;
+}
+
+/* ---------- 스테이지(3D 배경) + 시트(콘텐츠) ---------- */
+body { --stage-h: clamp(300px, 42vh, 430px); background: var(--bg); }
+body.bare { --stage-h: clamp(340px, 50vh, 500px); background: var(--bg); }
+@media (max-width: 899px) { body { --stage-h: clamp(190px, 27dvh, 250px); } body.bare { --stage-h: clamp(220px, 36dvh, 330px); } }
+
+.stage, #world { position: fixed; top: 0; left: 0; width: 100%; height: var(--stage-h); pointer-events: none; }
+.stage { z-index: 0; }
+html[data-time="day"] .stage { background: linear-gradient(180deg, #c9deef 0%, #e3edf3 60%, #f6f2e8 100%); }
+html[data-time="night"] .stage { background: linear-gradient(180deg, #0a1430 0%, #1b2c52 60%, #3a4a6e 100%); }
+#world { z-index: 1; display: block; opacity: 0; transition: opacity .9s ease; }
+#world.on { opacity: 1; }
+body.no-3d #world { display: none; }
+.app { position: relative; z-index: 2; }
+
+/* 콘텐츠 시트: 스테이지 아래에서 시작하고, 스크롤하면 스테이지를 덮으며 올라옵니다 */
+body #view, body.bare #view {
+  position: relative; max-width: none; width: 100%; margin: var(--stage-h) 0 0; min-height: calc(100dvh - var(--stage-h));
+  padding: 36px max(20px, calc((100% - 880px) / 2)) calc(var(--tab-h) + 56px + env(safe-area-inset-bottom));
+  background: var(--bg); border-radius: 28px 28px 0 0; box-shadow: 0 -14px 40px rgba(20, 33, 58, .12);
+}
+html[data-time="night"] body #view { box-shadow: 0 -14px 40px rgba(0, 0, 0, .35); }
+@media (min-width: 900px) { body #view, body.bare #view { padding-bottom: 80px; } }
+@media (max-width: 899px) { body #view { padding-top: 26px; border-radius: 24px 24px 0 0; } body::before { content: "필케어"; position: fixed; z-index: 3; top: calc(14px + env(safe-area-inset-top)); left: 20px; font-weight: 800; font-size: 1.125rem; letter-spacing: -.02em; color: var(--ink); pointer-events: none; } body.bare::before { content: none; } }
+
+/* 웹: 상단 메뉴 바 (스테이지 위에 얹힘) */
+@media (min-width: 900px) {
+  .app { display: block; }
+  .side { position: fixed; z-index: 10; top: 0; left: 0; right: 0; height: 68px; flex-direction: row; align-items: center; gap: 4px; padding: 0 76px 0 max(28px, 4vw); background: none; border: 0; }
+  .side .brand { margin-right: auto; padding: 0; color: var(--ink); }
+  .side .nav-link { min-height: 40px; padding: 0 16px; border-radius: 999px; color: var(--ink); font-weight: 600; gap: 8px; }
+  .side .nav-link:hover { background: color-mix(in srgb, var(--surface) 70%, transparent); }
+  .side .nav-link[aria-current="page"] { background: var(--btn); color: var(--btn-ink); }
+  .side .foot { position: fixed; left: max(28px, 4vw); top: calc(var(--stage-h) - 40px); margin: 0; padding: 5px 12px; font-size: .75rem; border-radius: 999px; background: color-mix(in srgb, var(--bg) 82%, transparent); color: var(--ink-2); }
+}
+.side .brand .logo, .logo-lg { background: var(--btn); color: var(--btn-ink); border-radius: 12px; box-shadow: none; }
+
+/* 모바일 하단 탭 */
+.tabs { left: 0; right: 0; bottom: 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: var(--surface); box-shadow: none; padding-bottom: env(safe-area-inset-bottom); }
+.tab { color: var(--ink-2); min-height: var(--tab-h); }
+.tab[aria-current="page"] { color: var(--brand); }
+.tab.center { color: var(--ink); }
+.tab.center .ic { background: var(--btn); color: var(--btn-ink); margin-top: -26px; box-shadow: 0 6px 16px rgba(20, 33, 58, .22); }
+#toast { bottom: calc(var(--tab-h) + 24px + env(safe-area-inset-bottom)); }
+#toast .t { background: var(--ink); color: var(--bg); }
+@media (min-width: 900px) { #toast { bottom: 28px; } }
+
+/* ---------- 공통 UI: 버튼·입력·카드 ---------- */
+:focus-visible { outline: 3px solid var(--brand); }
+.btn { background: var(--btn); color: var(--btn-ink); border: 0; border-radius: 14px; box-shadow: none; min-height: 52px; font-weight: 700; }
+.btn:hover { filter: brightness(1.08); }
+.btn.secondary { background: var(--surface); color: var(--ink); border: 1px solid var(--line); box-shadow: none; }
+.btn.ghost { background: none; color: var(--ink-2); border: 1px solid var(--line); box-shadow: none; }
+.btn.danger { background: #b4372b; color: #fff; }
+.input, select.input, textarea.input { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+.input:focus, select.input:focus, textarea.input:focus { border-color: var(--brand); }
+.card, .item, .qhist, .qpane-edit, .points, .qcard { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); backdrop-filter: none; -webkit-backdrop-filter: none; }
+a.item:hover { background: var(--surface-2); }
+.item { border-radius: 16px; }
+.notice { border: 1px solid var(--line); border-radius: 16px; }
+.disclaimer, details.orig { background: var(--surface-2); border-radius: 14px; }
+.drop { background: var(--surface-2); border-radius: 20px; border-color: color-mix(in srgb, var(--brand) 45%, transparent); }
+.cand, .qbtn { background: var(--surface-2); border-color: transparent; border-radius: 14px; }
+.cand:has(input:checked) { background: var(--brand-soft); border-color: var(--brand); }
+.bubble { background: var(--surface-2); border: 0; border-radius: 16px; }
+.bubble.me { background: var(--btn); color: var(--btn-ink); }
+.seg, .seg[role] { background: var(--surface-2); border-radius: 999px; }
+.seg button { border-radius: 999px; }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--bg); box-shadow: none; }
+.chip { background: var(--surface-2); }
+.qcard.cover, .qcand .plus, .skip { background: var(--btn); color: var(--btn-ink); }
+.qcard.cover { background: linear-gradient(135deg, #1f2d4a, #3a5a86); color: #fff; border: 0; }
+.cchip { color: #1f2d4a; }
+.qcand { background: var(--surface-2); }
+.pickbar { background: var(--surface-2); border: 1px solid var(--line); }
+@keyframes pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(143, 196, 234, 0); } 50% { box-shadow: 0 0 0 10px rgba(143, 196, 234, .4); } }
+
+/* 사진 히어로·타일: 차분한 네이비 필름 */
+.hero { background: linear-gradient(180deg, rgba(14, 22, 38, .05) 0%, rgba(14, 22, 38, .88) 100%), var(--hero-img, none) center/cover, var(--surface); border-radius: 24px; }
+.hero.compact { background: linear-gradient(90deg, rgba(14, 22, 38, .86) 0%, rgba(14, 22, 38, .4) 100%), var(--hero-img, none) center/cover, var(--surface); }
+.bento .tile { background: linear-gradient(180deg, rgba(14, 22, 38, .15) 0%, rgba(14, 22, 38, .75) 100%), var(--img, none) center/cover, var(--surface-2); border-radius: 18px; }
+.bento .tile.shoot { box-shadow: 0 6px 18px rgba(31, 78, 122, .28); background: linear-gradient(180deg, rgba(31, 78, 122, .72) 0%, rgba(62, 140, 170, .42) 100%), var(--img, none) center/cover, var(--surface-2); }
+
+/* 시작 화면 */
+body.bare { background: var(--bg); }
+body.bare #view { padding-top: 40px; }
+.landing { justify-content: flex-start; gap: 20px; padding-top: 0; min-height: 0; max-width: 520px; margin: 0 auto; }
+.landing-hero h1 { background: none; -webkit-text-fill-color: currentColor; color: var(--ink); filter: none; animation: none; font-size: clamp(3rem, 12vw, 4.25rem); }
+.landing .tagline { color: var(--ink-2); text-shadow: none; animation: none; }
+.landing .logo-lg { width: 60px; height: 60px; box-shadow: none; }
+.landing .points { background: var(--surface); border: 1px solid var(--line); backdrop-filter: none; -webkit-backdrop-filter: none; }
+
+/* ---------- 운전 주의: 자동차 계기판 느낌 (아이콘 + 글자, 색만으로 구분하지 않음) ---------- */
+.lamp { border-color: rgba(201, 208, 217, .3); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .03); }
+html[data-time="day"] .gauge .gticks line { stroke: rgba(20, 33, 58, .3); } html[data-time="day"] .gauge .gticks line.mj { stroke: rgba(20, 33, 58, .6); }
+html[data-time="day"] .gauge-now { background: var(--surface); border-color: var(--line); box-shadow: none; }
+html[data-time="day"] .gauge-now.g0 { color: #b42318; } html[data-time="day"] .gauge-now.g1 { color: #8a5200; } html[data-time="day"] .gauge-now.g2 { color: #6b5a00; } html[data-time="day"] .gauge-now.g3 { color: #0f6b46; }
+html[data-time="day"] .gauge-art { filter: drop-shadow(0 6px 14px rgba(20, 33, 58, .18)); }
+
+/* ---------- 모달 ---------- */
+dialog.consent-dlg { background: var(--surface); color: var(--ink); border: 1px solid var(--line); box-shadow: 0 24px 60px rgba(14, 22, 38, .35); }
+dialog.consent-dlg::backdrop { background: rgba(14, 22, 38, .55); }
+.consent-dlg .agree.all { background: var(--surface-2); }
+
+/* ---------- 3D 켜기/끄기, 날씨 표시 ---------- */
+#fx-toggle {
+  position: fixed; z-index: 30; top: calc(14px + env(safe-area-inset-top)); right: 18px; width: 42px; height: 42px; border-radius: 50%;
+  border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; font-weight: 800; font-size: .75rem; display: grid; place-items: center;
+}
+#fx-toggle:hover { background: var(--surface-2); }
+#fx-toggle.off { color: var(--ink-2); text-decoration: line-through; }
+#wx-chip { position: fixed; z-index: 30; top: calc(20px + env(safe-area-inset-top)); right: 68px; padding: 4px 12px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); color: var(--ink); font-size: .8125rem; font-weight: 700; }
+#wx-chip[hidden], body.no-3d #wx-chip { display: none; }
+
+@media (prefers-reduced-motion: reduce) { #world { transition: none; } }
+
+/* ===== v4.1: 3D 도시를 페이지 전체 배경으로 — 콘텐츠 뒤쪽 도로 위를 자동차가 지나갑니다 ===== */
+html body, html body.bare { --stage-h: 100dvh; }
+html body #view, html body.bare #view {
+  margin: 84px auto 0; width: min(920px, calc(100% - 40px)); max-width: 920px; min-height: 0; border-radius: 26px;
+  padding: 32px 28px calc(var(--tab-h) + 40px); box-shadow: none;
+  background: color-mix(in srgb, var(--bg) 52%, transparent); /* 읽기 편하도록 은은한 막, 뒤의 도로·자동차가 비쳐 보임 */
+}
+html body.bare #view { width: min(560px, calc(100% - 32px)); }
+@media (min-width: 900px) { html body #view, html body.bare #view { margin-bottom: 48px; padding-bottom: 36px; } }
+@media (max-width: 899px) {
+  html body #view, html body.bare #view { margin: 56px auto 0; width: calc(100% - 20px); padding: 22px 16px calc(var(--tab-h) + 32px + env(safe-area-inset-bottom)); border-radius: 22px 22px 0 0; }
+}
+html body .side .foot { top: auto; bottom: 14px; }
+html body .tabs { background: color-mix(in srgb, var(--surface) 94%, transparent); }
+@media (max-width: 899px) { html body #view, html body.bare #view { background: color-mix(in srgb, var(--bg) 30%, transparent); } }
+
+/* ===== v4.2: 자동차 안에서 창밖을 보는 구도 =====
+   자동차 내부(.cabin)와 창문 프레임은 고정, 창문(.cab-win, overflow:hidden) 안의 풍경 층만 이동 버튼을 누를 때 움직입니다. */
+html body { --nav-h: 0px; --cabin-h: clamp(210px, 34vh, 360px); --stage-h: calc(var(--nav-h) + var(--cabin-h)); }
+html body.bare { --cabin-h: clamp(240px, 40vh, 400px); }
+@media (min-width: 900px) { html body { --nav-h: 60px; } }
+@media (max-width: 899px) { html body { --cabin-h: clamp(200px, 28dvh, 260px); } html body.bare { --cabin-h: clamp(230px, 34dvh, 320px); } }
+.stage, #world { display: none; }
+#cabin { position: fixed; z-index: 1; left: 0; right: 0; top: var(--nav-h); height: var(--cabin-h); overflow: hidden; pointer-events: none; opacity: 0; transition: opacity .5s ease; background: #16233f; }
+#cabin.on { opacity: 1; }
+#cabin[data-theme="night"] { background: #0a101e; }
+body.no-3d #cabin { display: none; }
+body.no-3d { --cabin-h: 0px; }
+body.no-3d #view { margin-top: calc(var(--nav-h) + 16px); }
+
+/* 창문 프레임(은색 몰딩) + 유리 */
+.cab-trim { position: absolute; inset: 14px 4% 30px; background: linear-gradient(180deg, #e8ecf1, #aab4c2); clip-path: polygon(2.6% 0, 97.4% 0, 100% 100%, 0 100%); border-radius: 18px 18px 4px 4px; }
+.cab-win { position: absolute; inset: 4px 4px 0; overflow: hidden; clip-path: polygon(2.4% 0, 97.6% 0, 100% 100%, 0 100%); border-radius: 15px 15px 2px 2px; background: linear-gradient(180deg, var(--sky-top, #bcd7ec), var(--sky-bot, #f4efe2)); }
+.cab-sky { position: absolute; inset: 0; }
+.cab-scene { position: absolute; left: 0; top: 0; height: 400px; transform-origin: 0 0; }
+.cab-l { position: absolute; left: 0; top: 0; width: 6000px; height: 400px; background-repeat: repeat-x; background-size: 1200px 400px; will-change: transform; }
+.cab-road { width: 100%; }
+.cab-glass { position: absolute; inset: 0; background: linear-gradient(115deg, rgba(255, 255, 255, .22) 0%, rgba(255, 255, 255, 0) 32%, rgba(255, 255, 255, 0) 70%, rgba(255, 255, 255, .1) 100%); }
+/* 날씨: 유리 위의 빗방울·눈 (풍경이 멈춰 있어도 유리에 맺히는 효과) */
+.cab-wx { position: absolute; inset: 0; opacity: 0; transition: opacity .6s; }
+.cab-wx[data-kind="rain"] { opacity: 1; background: repeating-linear-gradient(100deg, rgba(220, 235, 250, .55) 0 1px, transparent 1px 22px); background-size: 220px 220px; animation: wxrain .55s linear infinite; }
+.cab-wx[data-kind="snow"] { opacity: 1; background: radial-gradient(circle, #fff 0 2px, transparent 3px) 0 0 / 46px 52px, radial-gradient(circle, rgba(255,255,255,.8) 0 1.5px, transparent 2.5px) 20px 26px / 70px 64px; animation: wxsnow 6s linear infinite; }
+.cab-wx[data-kind="wind"] { opacity: 1; background: repeating-linear-gradient(0deg, transparent 0 38px, rgba(255, 255, 255, .5) 38px 39px) 0 0 / 120px 100%; animation: wxwind 1.4s linear infinite; }
+/* 안개: 멀리 있는 풍경이 뿌옇게 가려지고, 옅은 안개 띠가 천천히 흘러감 (transform/opacity만 사용) */
+.cab-wx[data-kind="fog"] { opacity: 1; overflow: hidden; background: linear-gradient(180deg, rgba(232, 238, 244, .62) 0%, rgba(232, 238, 244, .5) 55%, rgba(232, 238, 244, .72) 100%); }
+.cab-wx[data-kind="fog"]::before, .cab-wx[data-kind="fog"]::after { content: ""; position: absolute; left: -30%; width: 160%; border-radius: 50%; background: radial-gradient(closest-side, rgba(250, 252, 255, .75), rgba(250, 252, 255, 0)); }
+.cab-wx[data-kind="fog"]::before { top: 18%; height: 46%; animation: wxfog 16s ease-in-out infinite alternate; }
+.cab-wx[data-kind="fog"]::after { top: 48%; height: 40%; animation: wxfog 22s ease-in-out -8s infinite alternate-reverse; opacity: .8; }
+#cabin[data-theme="night"] .cab-wx[data-kind="fog"] { background: linear-gradient(180deg, rgba(60, 76, 104, .62) 0%, rgba(48, 62, 90, .5) 55%, rgba(60, 76, 104, .74) 100%); }
+#cabin[data-theme="night"] .cab-wx[data-kind="fog"]::before, #cabin[data-theme="night"] .cab-wx[data-kind="fog"]::after { background: radial-gradient(closest-side, rgba(150, 170, 200, .5), rgba(150, 170, 200, 0)); }
+@keyframes wxfog { from { transform: translateX(-6%); } to { transform: translateX(8%); } }
+@media (prefers-reduced-motion: reduce) { .cab-wx[data-kind="fog"]::before, .cab-wx[data-kind="fog"]::after { animation: none; } }
+@keyframes wxrain { to { background-position: -40px 220px; } }
+@keyframes wxsnow { to { background-position: 14px 520px, 34px 560px; } }
+@keyframes wxwind { to { background-position: 240px 0; } }
+
+/* 실내: 룸미러·캡슐 장식·대시보드(고정) */
+.cab-mirror { position: absolute; left: 50%; top: 0; width: clamp(90px, 16%, 170px); height: 18px; transform: translateX(-50%); background: #0d1730; border-radius: 0 0 14px 14px; }
+.cab-mirror i { position: absolute; left: 10%; right: 10%; top: 3px; bottom: 3px; border-radius: 0 0 10px 10px; background: linear-gradient(180deg, #c9d0d9, #8895a8); }
+.cab-charm { position: absolute; left: calc(50% + clamp(70px, 11%, 130px)); top: 16px; width: 2px; height: 26px; background: #aab4c2; }
+.cab-charm b { position: absolute; left: -9px; top: 22px; width: 20px; height: 20px; border-radius: 10px 10px 0 0; background: #f4f7fa; box-shadow: inset 0 -1px 0 rgba(0,0,0,.08); transform: rotate(-30deg); }
+.cab-charm span { position: absolute; left: -9px; top: 42px; width: 20px; height: 20px; border-radius: 0 0 10px 10px; background: #a9ddcc; transform: rotate(-30deg); transform-origin: 50% -100%; display: none; }
+.cab-charm b::after { content: ""; position: absolute; left: 0; top: 20px; width: 20px; height: 20px; background: #a9ddcc; border-radius: 0 0 10px 10px; }
+.cab-dash { position: absolute; left: 0; right: 0; bottom: 0; height: 32px; background: linear-gradient(180deg, #1e2d4c, #101a30); }
+.cab-dash i { position: absolute; left: 3%; right: 3%; top: 8px; height: 2px; border-radius: 2px; background: linear-gradient(90deg, transparent, #c9d0d9 20%, #c9d0d9 80%, transparent); }
+#cabin[data-theme="night"] .cab-dash { background: linear-gradient(180deg, #101a30, #070b14); }
+@media (max-width: 899px) { .cab-trim { inset: 38px 2% 22px; } .cab-dash { height: 24px; } .cab-mirror { height: 16px; } .cab-charm { top: 14px; } }
+@media (prefers-reduced-motion: reduce) { #cabin { transition: none; } .cab-wx { animation: none !important; } }
+
+/* 모바일 상단 로고는 지붕(실내) 위에 */
+@media (max-width: 899px) { html body::before { color: #eef2f7; text-shadow: none; } }
+
+/* 콘텐츠: 창문 아래 시트에 불투명하게 — 배경과 겹치지 않아 읽기 쉽습니다 */
+html body #view, html body.bare #view { margin: calc(var(--stage-h) - 6px) 0 0; width: 100%; max-width: none; min-height: calc(100dvh - var(--stage-h)); border-radius: 26px 26px 0 0; background: var(--bg); box-shadow: 0 -10px 30px rgba(14, 22, 38, .16); padding: 32px max(20px, calc((100% - 880px) / 2)) calc(var(--tab-h) + 48px + env(safe-area-inset-bottom)); }
+@media (max-width: 899px) { html body #view, html body.bare #view { margin-top: calc(var(--stage-h) - 6px); width: 100%; padding: 24px 16px calc(var(--tab-h) + 32px + env(safe-area-inset-bottom)); } }
+@media (min-width: 900px) {
+  .side { height: var(--nav-h); background: var(--surface); border-bottom: 1px solid var(--line); }
+  html body .side .foot { top: auto; bottom: 14px; }
+}
+/* 날씨 칩: 도시 선택(select)을 칩 위에 투명하게 덮어, 눌렀을 때 기본 선택창이 열리게 */
+#wx-chip { overflow: hidden; }
+#wx-chip .wx-city { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px; }

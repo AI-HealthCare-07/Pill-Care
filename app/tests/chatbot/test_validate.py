@@ -4,6 +4,8 @@ from app.services.chatbot.types import DrugInfo
 from app.services.chatbot.validate import (
     DRIVING_LABELS,
     NO_DRIVING_TEXT_NOTICE,
+    NOT_ANALYZED,
+    NOT_ANALYZED_NOTICE,
     finalize,
     has_forbidden,
     required_notices,
@@ -62,11 +64,17 @@ def test_no_permit_notice_anymore():
 
 def test_driving_labels_cover_all_classes():
     assert DRIVING_LABELS == {
-        "DW-01": "운전 회피",
+        "DW-01": "운전 삼가",
         "DW-02": "졸음 주의",
-        "DW-03": "운전 관련 증상 주의",
-        "DW-04": "확인 필요",
+        "DW-03": "집중 주의",
+        "DW-04": "주의 없음",
     }
+
+
+def test_no_caution_notice_never_says_safe():
+    # SAF-002: DW-04 이름이 '주의 없음'이 되어도 고지는 '안전하다는 뜻은 아님'을 유지한다
+    assert "주의 없음" in NO_DRIVING_TEXT_NOTICE and "안전하다는 뜻은 아니" in NO_DRIVING_TEXT_NOTICE
+    assert not has_forbidden(NO_DRIVING_TEXT_NOTICE)
 
 
 def test_finalize_appends_and_does_not_duplicate():
@@ -91,3 +99,15 @@ def test_finalize_appends_and_does_not_duplicate():
 )
 def test_polite_forbidden_forms_detected(t):
     assert has_forbidden(t)
+
+
+def test_unanalyzed_drug_gets_its_own_notice_not_no_caution():
+    # 운전주의 분류 전 약(dw_code_broad NULL)은 '주의 없음'이 아니라 '분석 전' 고지 (결과 화면 #34와 같게)
+    notices = required_notices([_drug(driving_class=NOT_ANALYZED)], "driving")
+    assert notices == [NOT_ANALYZED_NOTICE]
+    assert "안전하다는 뜻은 아니" in NOT_ANALYZED_NOTICE and not has_forbidden(NOT_ANALYZED_NOTICE)
+
+
+def test_unanalyzed_and_no_caution_drugs_get_both_notices_once():
+    drugs = [_drug(driving_class=NOT_ANALYZED), _drug(), _drug(item_seq="2")]
+    assert required_notices(drugs, "drowsy") == [NOT_ANALYZED_NOTICE, NO_DRIVING_TEXT_NOTICE]

@@ -1,6 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { SESSION_KEY, captureTokenFromUrl, getHistory, getPresets, loadValue, saveValue, sendMessage } from "./api.js";
+import {
+  SESSION_KEY,
+  TOKEN_KEY,
+  captureTokenFromUrl,
+  demoLogin,
+  getHistory,
+  getPresets,
+  loadValue,
+  saveValue,
+  sendMessage,
+} from "./api.js";
 import AnswerCard from "./components/AnswerCard.jsx";
 import DrivingExamples, { DRIVING_QUESTION } from "./components/DrivingExamples.jsx";
 import DrugPicker from "./components/DrugPicker.jsx";
@@ -8,7 +18,8 @@ import TabBar from "./components/TabBar.jsx";
 import Icon from "./icons.jsx";
 
 const ERROR_TEXT = "답변을 가져오지 못했어요. 잠시 후 다시 시도해 주세요.";
-const LOGIN_TEXT = "로그인이 필요해요. 로그인 후 받은 토큰을 주소 끝에 ?token=... 으로 붙여 다시 열어 주세요.";
+const LOGIN_TEXT = "로그인이 필요해요. 회원으로 로그인하거나, 데모 계정으로 바로 둘러볼 수 있어요.";
+const DEMO_FAIL_TEXT = "데모 계정을 만들지 못했어요. 잠시 후 다시 시도해 주세요.";
 
 captureTokenFromUrl();
 
@@ -95,7 +106,12 @@ export default function ChatPage() {
         ]);
       } catch (e) {
         const login = e?.status === 401 || e?.status === 403;
-        setMessages((ms) => [...ms, { id: `e${Date.now()}`, role: "error", question: q, presetId, login }]);
+        if (login) saveValue(TOKEN_KEY, null); // 만료되거나 잘못된 토큰은 버린다
+        // 다시 보낼 때 예시 약(itemSeqs)·새 상담(fresh)도 그대로 쓰도록 같이 남긴다
+        setMessages((ms) => [
+          ...ms,
+          { id: `e${Date.now()}`, role: "error", question: q, presetId, itemSeqs, fresh, login },
+        ]);
       } finally {
         setLoading(false);
       }
@@ -133,19 +149,38 @@ export default function ChatPage() {
               );
             }
             if (m.role === "error") {
+              const resend = () => {
+                setMessages((ms) => ms.filter((x) => x.id !== m.id && !(x.role === "user" && x.text === m.question)));
+                send(m.question, m.presetId, { itemSeqs: m.itemSeqs, fresh: m.fresh });
+              };
               return (
                 <div key={m.id} className="msg ai error">
-                  <p className="summary">{m.login ? LOGIN_TEXT : ERROR_TEXT}</p>
-                  <button
-                    type="button"
-                    className="retry"
-                    onClick={() => {
-                      setMessages((ms) => ms.filter((x) => x.id !== m.id && !(x.role === "user" && x.text === m.question)));
-                      send(m.question, m.presetId);
-                    }}
-                  >
-                    다시 보내기
-                  </button>
+                  <p className="summary">{m.demoFailed ? DEMO_FAIL_TEXT : m.login ? LOGIN_TEXT : ERROR_TEXT}</p>
+                  {m.login ? (
+                    <button
+                      type="button"
+                      className="retry primary"
+                      disabled={loading}
+                      onClick={async () => {
+                        try {
+                          await demoLogin();
+                        } catch {
+                          setMessages((ms) => ms.map((x) => (x.id === m.id ? { ...x, demoFailed: true } : x)));
+                          return;
+                        }
+                        // 새 계정이므로 예전 대화 ID 없이 새 상담으로 보낸다
+                        setSessionId(null);
+                        setMessages((ms) => ms.filter((x) => x.id !== m.id && !(x.role === "user" && x.text === m.question)));
+                        send(m.question, m.presetId, { itemSeqs: m.itemSeqs, fresh: true });
+                      }}
+                    >
+                      데모 계정으로 시작
+                    </button>
+                  ) : (
+                    <button type="button" className="retry" onClick={resend}>
+                      다시 보내기
+                    </button>
+                  )}
                 </div>
               );
             }

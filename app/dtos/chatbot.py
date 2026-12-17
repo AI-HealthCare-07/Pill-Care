@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field, computed_field
 
 from app.models.chat import ChatInputType, ChatRole, SafetyFlag
 from app.models.guides import FeedbackReason, RatingType
-from app.services.chatbot.validate import DRIVING_LABELS
+from app.services.chatbot.validate import DRIVING_LABELS, NOT_ANALYZED_LABEL
 
 
 class ChatMessageRequest(BaseModel):
@@ -36,7 +36,7 @@ class DrugItem(BaseModel):
     @computed_field  # type: ignore[prop-decorator]
     @property
     def driving_label(self) -> str:
-        return DRIVING_LABELS.get(self.driving_class, "확인 필요")
+        return DRIVING_LABELS.get(self.driving_class, NOT_ANALYZED_LABEL)
 
 
 class NumberedDrug(DrugItem):
@@ -67,7 +67,7 @@ class CautionOriginal(BaseModel):
 
 
 class CautionCard(BaseModel):
-    """운전 질문 답변의 강조 카드 (frontend/js/pages/chat.js cautionCard). guide는 답변 전체, original은 운전주의 원문."""
+    """운전 질문 답변의 강조 카드 (frontend_v5/js/pages/chat.js cautionCard). guide는 답변 전체, original은 운전주의 원문."""
 
     title: str
     guide: str

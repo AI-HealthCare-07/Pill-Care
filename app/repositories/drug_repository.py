@@ -192,7 +192,7 @@ async def drug_summaries(item_seqs: list[str]) -> list[dict[str, Any]]:
         {
             "item_seq": s,
             "item_name": by_seq[s]["item_name"],
-            "driving_class": plain(by_seq[s]["dw_code_broad"]) or "DW-04",
+            "driving_class": plain(by_seq[s]["dw_code_broad"]) or "",  # 분석 전 (validate.NOT_ANALYZED)
         }
         for s in item_seqs
         if s in by_seq
