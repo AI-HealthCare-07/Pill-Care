@@ -256,7 +256,16 @@ def test_ingredient_fuzzy_hit_dropped():
 def test_drop_noise_items_for_package_without_candidates():
     from app.services.prescription_parser import ParsedItem
 
-    names = ["변경되었습니다", "상호작용항에", "Only", "동아에스티", "서울특별시", "살리실산(EP) -", "(티볼론)", "연질캡슐"]
+    names = [
+        "변경되었습니다",
+        "상호작용항에",
+        "Only",
+        "동아에스티",
+        "서울특별시",
+        "살리실산(EP) -",
+        "(티볼론)",
+        "연질캡슐",
+    ]
     names += ["Monurol", "오엔지", "LactiCare-HC"]
     items = [ParsedItem(raw_text=n, raw_name=n) for n in names]
     kept = [i.raw_name for i in ocr_yejin.drop_noise_items(items)]

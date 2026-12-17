@@ -378,7 +378,10 @@ class TestIntegrationUpgrades(TestCase):
             )
             assert chat.status_code == 200, chat.text
             answer = chat.json()["answer"]
-            assert answer.startswith("처방전(직접 확인한 내용) 기준:")
+            # 운전주의 원문 문장이 맨 앞(develop #25), 그다음 처방 복용법
+            lines = answer.split("\n")
+            assert lines[0].startswith("[운전주의] 코메키나캡슐")
+            assert lines[1].startswith("처방전(직접 확인한 내용) 기준:")
             assert "코메키나캡슐: 1회 1캡슐, 하루 3번, 3일분" in answer
             from app.models.chat import ChatSession
 
