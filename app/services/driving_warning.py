@@ -44,13 +44,19 @@ _DRIVE = re.compile(
 )
 # 운전 회피 (DW-01): 운전 단어 뒤 가까이에 '피하라·하지 마라·금지' 같은 말이 있을 때만. '주의하라'는 회피가 아니다 (12/17 회의)
 # '하지 않도록·삼가도록·피하도록 주의한다'는 하지 말라는 행동을 명시했으므로 회피 (12/17 확인)
-_AVOID_WORDS = re.compile(
-    rf"(?:{_DRIVE.pattern}).{{0,40}}?"
-    r"(?:피[하해할함한합]|삼[가갈]|자제|금지|하지\s*(?:말|마|않도록|않아야|않는\s*것이)|"
-    r"(?:하면|해서는|해선|하여서는)\s*안\s*(?:된다|됩니다|되며|됨))"
+_AVOID_VERB = re.compile(
+    r"피[하해할함한합]|삼[가갈]|자제|금지|중지|멈[추춰]|"
+    r"하지\s*(?:말|마|않도록|않아야|않는다|않습니다|않을\s*것|않는\s*것이)|"
+    r"(?:하면|해서는|해선|하여서는)\s*안\s*(?:된다|됩니다|되며|됨)|(?:권장|권고)(?:되지|하지)\s*않"
 )
+_AVOID_WINDOW = 50  # 회피 단어 앞 이 글자 수 안에 운전 단어가 있어야 한다
+# 회피 단어 바로 앞이 운전이 아닌 다른 대상이면 회피가 아니다
+# ("운전 시 저혈당을 피하기 위해 주의", "운전 시에는 용량을 초과하여 복용하지 마십시오", "운전 능력을 저하하지 않는다")
+_OTHER_TARGET = re.compile(r"저혈당|용량|과량|초과|음주|알코올|술을|저하|손상|방해|악화|영향|변화")
 # "졸리/기면"은 앞에 글자가 붙지 않을 때만 (세파졸린·생기면·자기면역은 빼기)
-_DROWSY = re.compile(r"졸음|졸림|(?<![가-힣])졸리|(?<![가-힣])기면|몽롱|진정|나른|수면\s*유도|잠이\s*오|반수\s*상태")
+_DROWSY = re.compile(
+    r"졸음|졸림|(?<![가-힣])졸리|(?<![가-힣])기면|(?<!시야)몽롱|진정(?!제)|나른|수면\s*유도|잠이\s*오|반수\s*상태"
+)
 # "암시야"(현미경 검사 이름)는 시야 증상이 아니므로 뺀다
 _DIZZY = re.compile(r"어지러|어지럼|(?<!발)현기|현훈|(?<!암)시야|흐려|눈의\s*조절|집중력\s*저하|저혈압|실신")
 # 운전 문장 안에서만 보는 시각·인지 기능 단어 (DW-03). 일반 부작용 문장에서는 너무 넓어서 쓰지 않는다
@@ -60,11 +66,11 @@ _COGNITIVE = re.compile(
 )
 # 운전 문장이지만 운전 주의 근거가 아닌 것: 영향이 없다·연구되지 않았다 (12/17 회의: 이런 약은 DW-04)
 _NO_EFFECT = re.compile(
-    r"영향(?:은|이|을)?\s*(?:전혀\s*)?(?:없|미미|관찰되지\s*않|연구되지\s*않|알려지지\s*않|알려진\s*바\s*없|평가되지\s*않)|"
+    r"(?:영향|효과)(?:은|는|이|을)?\s*(?:전혀\s*)?(?:없|미미|관찰되지\s*않|연구되지\s*않|알려지지\s*않|알려진\s*바\s*없|평가되지\s*않)|"
     r"(?:시험|연구)(?:이|은|가|는)?\s*(?:수행|실시|시행)?(?:되|하)지\s*않|미치는\s*것으로는\s*보이지\s*않|"
     r"(?:시험|연구|자료|보고|근거|결과)(?:은|는|가|이)?\s*없|알려져\s*있지\s*않|무관|상관(?:이)?\s*없|적이\s*없|"
     r"(?:검토|평가|조사|확인)되지\s*않|이루어지지\s*않|"  # 수행된 시험은 없다, 관련된 자료는 없다
-    r"(?:저하시키|손상시키)지(?:는)?\s*않|차이가\s*없|"
+    r"(?:저하시키|손상시키)지(?:는)?\s*않|차이가\s*없|(?:장애|이상)(?:를|을)?\s*(?:일으키|유발하)지\s*않|"
     r"(?:된|한|진)\s*바(?:는|가)?\s*없|"  # 연구된·평가된·확인된·시행된 바 없다
     r"(?:영향|효과)(?:을|를|도)?\s*(?:주|미치|끼치)지\s*(?:는\s*)?않|"  # 영향을 주지 않는다, 미치지 않거나
     r"(?:예측|예상)되지(?:는)?\s*않|(?:예측|예견)할\s*수\s*(?:도\s*)?없|증거(?:는|가)?\s*없|거의\s*(?:없|미치지)"
@@ -117,6 +123,16 @@ def is_heading(sentence: str) -> bool:
     return len(text) < _HEADING_MAX_CHARS or (len(text) < _HEADING_END_MAX_CHARS and bool(_HEADING_END.search(text)))
 
 
+def has_avoid_wording(sentence: str) -> bool:
+    """운전 단어 뒤에 '피하라·하지 마라·하지 않는다·금지' 같은 회피 문구가 있는지 (회피 대상이 운전일 때만)."""
+    for m in _AVOID_VERB.finditer(sentence):
+        before = sentence[max(0, m.start() - _AVOID_WINDOW) : m.start()]
+        target = " ".join(before.split()[-2:])  # 회피 단어 바로 앞 두 낱말 (예: "저혈당을", "용량을 초과하여 복용")
+        if _DRIVE.search(before) and not _OTHER_TARGET.search(target):
+            return True
+    return False
+
+
 def classify_driving_sentence(sentence: str) -> DrivingWarningType | None:
     """운전·기계 조작이 나오는 문장의 종류. 운전 문장이 아니거나, 소제목·'영향 없음' 문장이면 None.
 
@@ -125,9 +141,9 @@ def classify_driving_sentence(sentence: str) -> DrivingWarningType | None:
     if not _DRIVE.search(sentence) or is_heading(sentence):
         return None
     # 회피 문구를 먼저 본다: "…연구되지 않았으나 어지러움을 경험하는 환자는 운전을 피해야 한다"는 회피
-    if _AVOID_WORDS.search(sentence):
+    if has_avoid_wording(sentence):
         return DrivingWarningType.AVOID_DRIVING
-    if _NO_EFFECT.search(sentence):
+    if _NO_EFFECT.search(sentence) and not _UNTIL_SURE.search(sentence):
         # "…연구되지 않았으나, 졸음, 어지러움이 나타날 수 있으므로 … 주의해야 한다"는 뒤쪽이 주의 문장
         sentence = _caution_after_but(sentence) or ""
         if not sentence:
@@ -137,14 +153,18 @@ def classify_driving_sentence(sentence: str) -> DrivingWarningType | None:
     return DrivingWarningType.DIZZINESS_VISION
 
 
-_BUT = re.compile(r"(?:으나|지만|하나|나),?\s")
+# '영향 없음' 표현 바로 뒤의 '으나·지만' ("운전이나"의 '나'는 아님)
+_BUT = re.compile(r"(?:으나|지만),?\s")
 _CAUTION_WORD = re.compile(r"주의|유의|조심|신중")
+# "영향을 끼치지 않는다는 것이 확인될 때까지 … 주의해야 한다"는 '영향 없음'이 아니라 주의
+_UNTIL_SURE = re.compile(r"(?:확인|확신|확실|분명|알\s*수\s*있)[가-힣\s]{0,12}(?:때까지|전까지)")
 
 
 def _caution_after_but(sentence: str) -> str | None:
     """'영향 없음·연구 안 됨 … 으나/지만' 뒤에 주의 문장이 이어지면 그 뒤쪽, 아니면 None."""
-    m = _BUT.search(sentence)
-    if not m or not _NO_EFFECT.search(sentence[: m.start()]):
+    no_effect = _NO_EFFECT.search(sentence)
+    m = _BUT.search(sentence, no_effect.end()) if no_effect else None
+    if not m:
         return None
     tail = sentence[m.end() :]
     if _NO_EFFECT.search(tail) or not (_CAUTION_WORD.search(tail) or has_symptom_word(tail)):

@@ -194,3 +194,64 @@ def test_no_effect_then_caution_is_caution() -> None:
     assert code_of(sentence, flags(True, False, True)) == DrivingCode.DW_02
     tail_dizzy = "운전 능력에 대한 영향은 연구된 바 없으나 어지러움이 나타날 수 있으므로 운전 시 주의한다."
     assert code_of(tail_dizzy, flags(False, False, False)) == DrivingCode.DW_03
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        # 지영 님이 찾은 것 (12/17): '하지 않는다'
+        "이러한 증상이 나타나는 경우 가급적이면 기계조작이나 운전을 하지 않는다.",
+        "1) 이 약을 복용 후 차량 또는 기계 장치의 운전 조작을 하지 않습니다.",
+        "증상이 사라질 때까지 운전을 하거나 기계를 사용하지 않을 것을 권장한다.",
+        "시력이 정상으로 회복될 때까지는 운전이나 위험한 기계 조작이 권장되지 않는다는 것을 환자에게 알려야 한다.",
+        "시각적 증상이 발생하면 운전이나 기계 조작과 같은 활동을 일시적으로 중지하도록 한다.",
+        "잠드는 증상이 나타나면, 운전이나 잠재적 위험성이 있는 활동을 멈추고 의사와 상의해야 한다.",
+    ],
+)
+def test_more_avoid_wording_is_dw01(sentence: str) -> None:
+    assert code_of(sentence, flags(False, False, False)) == DrivingCode.DW_01
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        # 피하거나 하지 말라는 대상이 운전이 아님
+        "환자들은 인슐린과 병용할 때 운전 또는 기계를 조작시 저혈당을 피하기 위해 주의하여야 한다.",
+        "운전이나 기계조작 시에는 용량을 초과하지 않는다.",
+        "운전이나 기계조작 시에는 용량을 초과하여 복용하지 마십시오.",
+    ],
+)
+def test_avoid_word_for_other_target_is_not_dw01(sentence: str) -> None:
+    assert code_of(sentence, flags(False, False, False)) != DrivingCode.DW_01
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        # '운전이나'의 '나'를 '…으나'로 오인하지 않기
+        "자동차 운전이나 기계조작 등에 미치는 영향은 관찰되지 않았으나, 인플루엔자에 의한 이러한 능력 손상 가능성을 유의해야 한다.",
+        # '영향이 없다는 것이 확인될 때까지 주의'는 주의
+        "환자는 이 약이 운전 및 기계 조작에 부정적인 영향을 끼치지 않는다는 것이 확인될 때까지, "
+        "자동차를 포함한 위험한 기계를 다룰 때 주의해야 한다.",
+    ],
+)
+def test_no_effect_wording_that_is_still_caution(sentence: str) -> None:
+    assert code_of(sentence, flags(False, False, False)) == DrivingCode.DW_03
+
+
+def test_more_no_effect_wording_is_dw04() -> None:
+    """'효과는 관찰되지 않았다', '장애를 일으키지 않았다'는 영향 없음."""
+    for sentence in (
+        "- 운전이나 기계 사용능력에 대한 효과는 관찰되지 않았다.",
+        "1) 정신운동성 테스트 결과 이 약은 환자의 운전 또는 기계조작 능력에 장애를 일으키지 않았으며 "
+        "진정작용도 유발하지 않았다.",
+    ):
+        assert code_of(sentence, flags(False, False, False)) == DrivingCode.DW_04
+
+
+def test_blurred_vision_and_sedative_drug_are_not_drowsiness() -> None:
+    """'시야몽롱'은 시야 증상, '진정제'는 약 이름이라 졸음이 아님."""
+    blurred = "복용 후 시야몽롱, 눈부심 등이 나타날 수 있으므로 운전 및 기계조작 시 주의하십시오."
+    assert code_of(blurred, flags(False, False, False)) == DrivingCode.DW_03
+    sedative = "다른 진정제와 병용할 경우 운전 및 기계조작 능력에 영향을 줄 수 있으므로 주의한다."
+    assert code_of(sedative, flags(False, False, False)) == DrivingCode.DW_03
