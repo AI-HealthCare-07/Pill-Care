@@ -1,4 +1,4 @@
-"""frontend/js/api.js가 호출하는 주소·요청 형식 그대로 전체 흐름을 확인한다."""
+"""이전 프론트엔드(v2) frontend/js/api.js가 호출하던 주소·요청 형식 그대로 전체 흐름을 확인한다."""
 
 from httpx import ASGITransport, AsyncClient
 from tortoise.contrib.test import TestCase

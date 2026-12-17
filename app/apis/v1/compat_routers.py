@@ -1,4 +1,4 @@
-"""프론트엔드(frontend/js/api.js, 1주차 API 명세서) 호환 API.
+"""이전 프론트엔드(v2 frontend/js/api.js, develop에서 frontend_v5로 교체) 호환 API.
 
 통합 브랜치에서 프론트 코드를 고치지 않고 백엔드에 연결하기 위한 얇은 계층.
 기능은 기존 서비스(Auth·Document·Medication·Guide·Consultation)를 그대로 호출하고 응답 모양만 맞춘다.

@@ -1,4 +1,4 @@
-"""진료 질문지 카드 API (frontend/API_QUESTION_CARDS.md), 생활정보 알러지, 로그인 닉네임."""
+"""진료 질문지 카드 API (frontend_v5/API_QUESTION_CARDS.md), 생활정보 알러지, 로그인 닉네임."""
 
 from httpx import ASGITransport, AsyncClient
 from tortoise.contrib.test import TestCase

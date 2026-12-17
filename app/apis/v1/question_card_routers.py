@@ -1,4 +1,4 @@
-"""진료 질문지 카드 저장 API (프론트 2차 #/questions, 형식: frontend/API_QUESTION_CARDS.md).
+"""진료 질문지 카드 저장 API (프론트 2차 #/questions, 형식: frontend_v5/API_QUESTION_CARDS.md).
 
 로그인(JWT)·비로그인(X-Session-Token) 모두 get_request_user로 사용자를 찾고, 본인 카드만 조회·수정·삭제한다.
 약·알러지·증상은 건강정보라 로그에 남기지 않는다.

@@ -10,7 +10,7 @@ from app.services.jwt import JwtService
 
 security = HTTPBearer(auto_error=False)
 
-# 프론트(frontend/js/api.js) 비로그인 모드: 브라우저마다 만든 X-Session-Token으로 임시(데모) 사용자를 이어 쓴다
+# 프론트(frontend_v5/js/api.js) 비로그인 모드: 브라우저마다 만든 X-Session-Token으로 임시(데모) 사용자를 이어 쓴다
 _SESSION_TOKEN = re.compile(r"^sess_[A-Za-z0-9]{8,64}$")
 GUEST_EMAIL_DOMAIN = "guest.pillcare.local"
 
