@@ -16,8 +16,8 @@
   /* 운전 주의 분류 */
   --dw1: #B42318; --dw1-bg: #FDE9E7;   /* DW-01 운전 회피 */
   --dw2: #8A5200; --dw2-bg: #FFEFCF;   /* DW-02 졸음·진정 */
-  --dw3: #4B3FA6; --dw3-bg: #ECE9FB;   /* DW-03 어지러움·시야·인지 */
-  --dw4: #3F5252; --dw4-bg: #E6ECEC;   /* DW-04 정보 미확인 */
+  --dw3: #8A5200; --dw3-bg: #FFEFCF;   /* DW-03 집중 주의 (졸음 주의와 같은 등급이라 같은 색) */
+  --dw4: #1E6B43; --dw4-bg: #E3F4EA;   /* DW-04 주의 없음 */
 
   /* 출처 라벨 */
   --src-ocr: #7A4B00; --src-ocr-bg: #FFF3DC;
@@ -41,8 +41,8 @@
     --brand: #3CC2B3; --brand-ink: #062320; --brand-soft: #123C38;
     --dw1: #FF9B90; --dw1-bg: #3E1814;
     --dw2: #FFC866; --dw2-bg: #3A2A08;
-    --dw3: #BDB4FF; --dw3-bg: #262150;
-    --dw4: #B5C7C7; --dw4-bg: #22393A;
+    --dw3: #FFC866; --dw3-bg: #3A2A08;
+    --dw4: #7FDCA4; --dw4-bg: #163324;
     --src-ocr: #FFC866; --src-ocr-bg: #3A2A08;
     --src-official: #8FD0FF; --src-official-bg: #0F2D42;
     --src-ai: #CDBFFF; --src-ai-bg: #2A2150;

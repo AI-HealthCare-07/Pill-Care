@@ -31,13 +31,14 @@ class DrivingCode(StrEnum):
 
 # 운전주의 분류 설명 (요구사항 정의서 8. 주의정보 분류 체계). DB 컬럼이 아니라 코드 상수.
 #   type : 유형
-#   label: 결과 화면 표시. 실제 안내는 팀 결정에 따라 원문 문장(drug_driving_warnings)을 우선 보여 주고,
-#          문장이 없을 때 이 문구를 쓴다. DW-01은 정의서에 짧은 문구 없이 "공식 문구에 따른 운전 회피 안내"로만 돼 있음
+#   label: 결과 화면 표시 이름 (계기판 4단계, 12/17 팀 확정: 운전 삼가 / 졸음 주의 / 집중 주의 / 주의 없음).
+#          실제 안내는 원문 문장(drug_driving_warnings)을 우선 보여 주고, 문장이 없을 때 이 이름을 쓴다.
+#   DW-04 '주의 없음'은 공식 자료에 운전 주의 문구가 없다는 뜻이지 운전해도 안전하다는 뜻이 아니다 (SAF-002)
 DRIVING_CODE_INFO = {
-    DrivingCode.DW_01: {"type": "운전 회피 관련 명시적 경고", "label": "공식 문구에 따른 운전 회피 안내"},
+    DrivingCode.DW_01: {"type": "운전 회피 관련 명시적 경고", "label": "운전 삼가"},
     DrivingCode.DW_02: {"type": "졸음·진정 관련 주의", "label": "졸음 주의"},
-    DrivingCode.DW_03: {"type": "어지러움·시각·인지기능 관련 주의", "label": "운전 관련 증상 주의"},
-    DrivingCode.DW_04: {"type": "운전 관련 정보 미확인", "label": "확인 필요"},
+    DrivingCode.DW_03: {"type": "어지러움, 시야, 인지 등 운전 관련 주의", "label": "집중 주의"},
+    DrivingCode.DW_04: {"type": "공식 자료에 운전 주의 문구 없음", "label": "주의 없음"},
 }
 
 
