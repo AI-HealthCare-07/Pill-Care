@@ -172,6 +172,11 @@ def _caution_after_but(sentence: str) -> str | None:
     return tail
 
 
+def is_no_effect(sentence: str) -> bool:
+    """'운전 능력에 영향이 없다·연구되지 않았다' 같은 문장인지 (운전 주의 근거가 아님)."""
+    return bool(_NO_EFFECT.search(sentence))
+
+
 def has_symptom_word(sentence: str) -> bool:
     """운전 문장에 졸음·어지러움·시각·인지 단어가 있는지 (없으면 '증상 없이 주의만' 문장)."""
     return bool(_DROWSY.search(sentence) or _DIZZY.search(sentence) or _COGNITIVE.search(sentence))

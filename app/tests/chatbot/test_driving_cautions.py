@@ -85,39 +85,43 @@ class TestDrivingCautions(TestCase):
         ]
 
 
-def _flags(drive=None, drowsy=None, dizzy=None) -> dict:
-    return {"drive_caution": drive, "drowsiness": drowsy, "dizziness": dizzy}
+def _with(bundle: dict, code: str, **texts: str) -> dict:
+    """시드 약 묶음의 운전주의 분류(dw_code_broad)와 원문을 바꾼 것. texts: 섹션=원문."""
+    out = {**bundle, "driving": {**bundle["driving"], "code_broad": code, "warnings": []}}
+    if texts:
+        out["texts"] = {sec: {"text_id": 1, "raw_text": raw} for sec, raw in texts.items()}
+    return out
 
 
-class TestSafetyFlags(TestCase):
-    """전처리 주의 플래그(drug_safety_flags)가 있으면 그것으로 부각 대상과 이름을 정한다."""
+class TestCodeBasis(TestCase):
+    """부각 대상·이름은 운전주의 분류(dw_code_broad)로 정한다 (결과 화면과 같은 등급, 전처리 플래그는 안 봄)."""
 
     async def asyncSetUp(self):
         await super().asyncSetUp()
         await seed_drugs()
-        self.b = {x["item_seq"]: x for x in await get_drug_bundles([A, B, C])}
+        self.c = (await get_drug_bundles([C]))[0]
 
-    async def test_all_no_flags_hide_caution(self):
-        assert driving_cautions(self.b[A], _flags(False, False, False)) is None
+    async def test_unconfirmed_class_has_no_caution(self):
+        assert driving_cautions(_with(self.c, "DW-04")) is None
 
-    async def test_yes_flag_overrides_unconfirmed_class(self):
-        bundle = {**self.b[B], "texts": {"CAUTION": {"text_id": 1, "raw_text": "졸음이 올 수 있습니다."}}}
-        c = driving_cautions(bundle, _flags(drowsy=True))
-        assert c is not None and c.driving_label == "졸음" and c.sentences == ["졸음이 올 수 있습니다."]
+    async def test_label_follows_class(self):
+        c = driving_cautions(_with(self.c, "DW-02", CAUTION="졸음이 올 수 있습니다."))
+        assert c is not None and c.driving_class == "DW-02" and c.driving_label == "졸음 주의"
+        assert c.sentences == ["졸음이 올 수 있습니다."]
 
-    async def test_label_lists_yes_flags(self):
-        c = driving_cautions(self.b[A], _flags(True, True, False))
-        assert c is not None and c.driving_label == "운전주의·졸음"
-
-    async def test_unknown_flags_fall_back_to_class(self):
-        c = driving_cautions(self.b[A], _flags(None, False, None))
-        assert c is not None and c.driving_label == "졸음 주의"
-
-    async def test_flagged_type_sentence_first(self):
+    async def test_same_type_sentence_when_no_driving_sentence(self):
         caution = "복용 후 졸음이 올 수 있습니다. 어지러움이 나타날 수 있습니다."
-        bundle = {**self.b[C], "texts": {"CAUTION": {"text_id": 1, "raw_text": caution}}}
-        c = driving_cautions(bundle, _flags(dizzy=True))
+        c = driving_cautions(_with(self.c, "DW-03", CAUTION=caution))
         assert c is not None and c.sentences == ["어지러움이 나타날 수 있습니다."]
+
+    async def test_driving_sentence_first_and_other_types_dropped(self):
+        caution = "졸음이 나타날 수 있습니다. 이 약을 복용한 후 운전 및 기계조작 시 주의하십시오."
+        c = driving_cautions(_with(self.c, "DW-03", CAUTION=caution))
+        assert c is not None and c.sentences == ["이 약을 복용한 후 운전 및 기계조작 시 주의하십시오."]
+
+    async def test_other_sentence_only_when_nothing_else(self):
+        c = driving_cautions(_with(self.c, "DW-02", CAUTION="드물게 실신이 나타날 수 있습니다."))
+        assert c is not None and c.sentences == ["드물게 실신이 나타날 수 있습니다."]
 
 
 class TestHighlightLength(TestCase):
@@ -131,7 +135,7 @@ class TestHighlightLength(TestCase):
     async def test_long_plain_sentence_is_clipped_around_keyword(self):
         long = "가" * 200 + " 복용 후 어지러움이 나타날 수 있으므로 주의한다 " + "나" * 200 + "."
         bundle = {**self.c, "texts": {"CAUTION": {"text_id": 1, "raw_text": long}}}
-        c = driving_cautions(bundle, _flags(dizzy=True))
+        c = driving_cautions(bundle)
         assert c is not None and c.evidence[0].text == long
         shown = c.sentences[0]
         assert "어지러움" in shown and shown.startswith("…") and shown.endswith("…") and len(shown) <= 152
@@ -139,7 +143,7 @@ class TestHighlightLength(TestCase):
     async def test_markup_sentence_is_skipped(self):
         text = '정신 신경계: 어지러움. "}]},{"cp":"0001","ch":[{"t":"졸음"}]}'
         bundle = {**self.c, "texts": {"SIDE_EFFECT": {"text_id": 1, "raw_text": text}}}
-        c = driving_cautions(bundle, _flags(drowsy=True, dizzy=True))
+        c = driving_cautions(bundle)
         assert c is not None and c.sentences == ["정신 신경계: 어지러움."]
 
 
@@ -154,7 +158,8 @@ class TestCautionType:
         assert caution_type("정신신경계: 때때로 졸림, 두통이 나타날 수 있다.") == T.DROWSINESS
         assert caution_type("드물게 전신권태감, 현훈이 나타날 수 있다.") == T.DIZZINESS_VISION
         assert caution_type("이 약은 운전 또는 중장비 조작을 피해야 한다.") == T.AVOID_DRIVING
-        assert caution_type("이 약은 운전능력, 기계조작능력 등에 영향을 줄 수 있다.") == T.AVOID_DRIVING
+        # 12/17 회의: 운전 문장이라도 '피하라·하지 마라'가 없으면 운전 회피가 아니다
+        assert caution_type("이 약은 운전능력, 기계조작능력 등에 영향을 줄 수 있다.") == T.DIZZINESS_VISION
 
     def test_false_hits_are_dropped(self):
         from app.services.chatbot.retrieve import caution_type
@@ -200,19 +205,18 @@ class TestSecondSentence(TestCase):
     async def test_second_sentence_only_for_new_type(self):
         caution = (
             "이 약은 졸음을 유발할 수 있으므로 운전을 하지 마십시오. 졸음이 나타날 수 있습니다. "
-            "드물게 어지러움이 나타날 수 있습니다."
+            "드물게 어지러움이 나타날 수 있으므로 운전 시 주의한다."
         )
-        bundle = {**self.c, "texts": {"CAUTION": {"text_id": 1, "raw_text": caution}}}
-        c = driving_cautions(bundle, _flags(True, True, True))
+        c = driving_cautions(_with(self.c, "DW-01", CAUTION=caution))
         assert c is not None and c.sentences == [
             "이 약은 졸음을 유발할 수 있으므로 운전을 하지 마십시오.",
-            "드물게 어지러움이 나타날 수 있습니다.",
+            "드물게 어지러움이 나타날 수 있으므로 운전 시 주의한다.",
         ]
 
-    async def test_drowsy_only_flag_does_not_show_dizzy_sentence(self):
-        bundle = {**self.c, "texts": {"CAUTION": {"text_id": 1, "raw_text": "드물게 실신이 나타날 수 있습니다."}}}
-        c = driving_cautions(bundle, _flags(drowsy=True))
-        assert c is not None and c.sentences == []
+    async def test_avoid_class_skips_unrelated_side_effects(self):
+        caution = "이 약을 복용한 후에는 운전을 하지 마십시오. 드물게 실신이 나타날 수 있습니다."
+        c = driving_cautions(_with(self.c, "DW-01", CAUTION=caution))
+        assert c is not None and c.sentences == ["이 약을 복용한 후에는 운전을 하지 마십시오."]
 
 
 class TestReauditFixes:
@@ -255,7 +259,7 @@ class TestMixedSentence(TestCase):
     async def test_mixed_list_counts_for_dizziness_flag(self):
         side = "신경계: 어지러움, 감각 저하, 감각 이상, 졸림이 나타날 수 있다."
         bundle = {**self.c, "texts": {"SIDE_EFFECT": {"text_id": 1, "raw_text": side}}}
-        c = driving_cautions(bundle, _flags(dizzy=True))
+        c = driving_cautions(bundle)
         assert c is not None and c.sentences == [side]
 
 
@@ -263,14 +267,39 @@ def test_indirect_driving_sentences():
     from app.models.drugs import DrivingWarningType as T
     from app.services.chatbot.retrieve import caution_type
 
+    # '운전'이라는 말 없이 자동차·기계 작동을 말하는 문장도 운전 문장 ('주의'라서 증상 주의)
     assert (
         caution_type("이 약은 어지러움과 같은 이상반응을 일으킬 수 있으므로, 자동차, 기계 등을 작동할 시에는 주의한다.")
+        == T.DIZZINESS_VISION
+    )
+    assert caution_type("어지러움이 나타나면 자동차, 기계 등을 작동하는 것을 피하십시오.") == T.AVOID_DRIVING
+    assert caution_type("어지러움이 나타나면 자동차, 기계 등을 작동하는 것을 피한다.") == T.AVOID_DRIVING
+    assert (
+        caution_type("치매 환자의 운전이나 기계 조작 능력은 담당의사에 의해 규칙적으로 평가되어야 한다.")
+        == T.DIZZINESS_VISION
+    )
+
+
+def test_meeting_rule_avoid_only_when_explicit():
+    """12/17 회의: 운전 회피는 '피하라·하지 마라'가 있을 때만, '주의하라'는 졸음이면 졸음 주의."""
+    from app.models.drugs import DrivingWarningType as T
+    from app.services.chatbot.retrieve import caution_type
+
+    assert caution_type("복용 후 졸음이 나타날 수 있으므로 운전 및 기계조작 시 주의하십시오.") == T.DROWSINESS
+    assert caution_type("복용 후 졸음이 나타날 수 있으므로 운전 및 기계조작을 피하십시오.") == T.AVOID_DRIVING
+    assert caution_type("이 약은 운전 및 기계 사용 능력에 영향을 미치지 않거나 거의 미치지 않는다.") is None
+    # 운전주의 API와 같이: '연구되지 않았으나' 뒤에 회피·주의가 이어지면 근거 문장
+    assert (
+        caution_type("운전 능력에 대한 영향은 연구되지 않았으나, 어지러움을 경험하는 환자는 운전을 피해야 한다.")
         == T.AVOID_DRIVING
     )
     assert (
-        caution_type("치매 환자의 운전이나 기계 조작 능력은 담당의사에 의해 규칙적으로 평가되어야 한다.")
-        == T.AVOID_DRIVING
+        caution_type(
+            "운전 능력에 대한 연구는 실시되지 않았으나, 때때로 실신, 현훈이 나타날 수 있으므로 운전 시 주의해야 한다."
+        )
+        == T.DIZZINESS_VISION
     )
+    assert caution_type("이 약은 운반 시 운전기사가 응급조치 요령을 숙지해야 한다.") is None
 
 
 def test_words_inside_other_words_are_not_highlighted():
