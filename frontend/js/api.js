@@ -310,7 +310,8 @@ export const analyzeDriving = (itemSeqs) => run("analyzeDriving", [itemSeqs], ()
 // 약별 안내는 화면이 읽는 이름(driving_caution_code 등)을 함께 채웁니다.
 const normMedGuide = (m) => {
   const d = m.driving || {};
-  const raw = (m.cautions || []).map((c) => c.text).filter(Boolean).join("\n") || (d.sentences || []).join("\n");
+  // "공식 주의문구 원문"에는 운전 근거 문장을 먼저 씁니다 (일반 주의사항 목록은 운전과 관계없는 문장일 수 있어요).
+  const raw = (d.sentences || []).join("\n") || (m.cautions || []).map((c) => c.text).filter(Boolean).join("\n");
   return { ...m, driving_caution_code: m.driving_caution_code || d.caution_code, driving_guide_plain: m.driving_guide_plain || d.display_label || "", official_caution_raw: m.official_caution_raw || raw };
 };
 const flattenGuide = (g) => {

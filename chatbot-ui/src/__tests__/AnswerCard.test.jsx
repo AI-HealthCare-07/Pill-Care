@@ -40,7 +40,7 @@ test("AnswerCard candidate buttons send the chosen number", () => {
       points={[]}
       citations={[]}
       candidates={[
-        { number: 1, item_seq: "1", item_name: "가정", driving_class: "DW-04", driving_label: "확인 필요" },
+        { number: 1, item_seq: "1", item_name: "가정", driving_class: "DW-04", driving_label: "주의 없음" },
         { number: 2, item_seq: "2", item_name: "나정", driving_class: "DW-02", driving_label: "졸음 주의" },
       ]}
       onPickCandidate={onPick}
@@ -56,10 +56,20 @@ test("AnswerCard candidates show the driving caution label", () => {
       summary="번호로 골라 주세요."
       points={[]}
       citations={[]}
-      candidates={[{ number: 1, item_seq: "2", item_name: "나정", driving_class: "DW-01", driving_label: "운전 회피" }]}
+      candidates={[
+        { number: 1, item_seq: "2", item_name: "나정", driving_class: "DW-01", driving_label: "운전 삼가" },
+        { number: 2, item_seq: "3", item_name: "다정", driving_class: "DW-03", driving_label: "집중 주의" },
+        { number: 3, item_seq: "4", item_name: "라정", driving_class: "DW-04", driving_label: "주의 없음" },
+        { number: 4, item_seq: "5", item_name: "마정", driving_class: "", driving_label: "분석 전" },
+      ]}
     />,
   );
-  expect(screen.getByText("운전 회피")).toHaveClass("chip", "danger");
+  // 계기판 4단계 색 (12/17 팀 확정): 운전 삼가 빨강, 졸음·집중 주의 노랑, 주의 없음 녹색
+  expect(screen.getByText("운전 삼가")).toHaveClass("chip", "danger");
+  expect(screen.getByText("집중 주의")).toHaveClass("chip", "warn");
+  expect(screen.getByText("주의 없음")).toHaveClass("chip", "ok");
+  // 분류 전 약은 '주의 없음'(녹색)과 섞지 않고 회색
+  expect(screen.getByText("분석 전")).toHaveClass("chip", "mute");
 });
 
 test("AnswerCard highlights driving caution sentences above the summary", () => {
