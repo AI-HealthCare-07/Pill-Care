@@ -46,7 +46,8 @@ _DRIVE = re.compile(
 # '하지 않도록·삼가도록·피하도록 주의한다'는 하지 말라는 행동을 명시했으므로 회피 (12/17 확인)
 _AVOID_WORDS = re.compile(
     rf"(?:{_DRIVE.pattern}).{{0,40}}?"
-    r"(?:피[하해할함]|삼가|금지|하지\s*(?:말|마|않도록|않는\s*것이)|(?:하면|해서는|해선)\s*안\s*(?:된다|됩니다|되며|됨))"
+    r"(?:피[하해할함한합]|삼[가갈]|자제|금지|하지\s*(?:말|마|않도록|않아야|않는\s*것이)|"
+    r"(?:하면|해서는|해선|하여서는)\s*안\s*(?:된다|됩니다|되며|됨))"
 )
 # "졸리/기면"은 앞에 글자가 붙지 않을 때만 (세파졸린·생기면·자기면역은 빼기)
 _DROWSY = re.compile(r"졸음|졸림|(?<![가-힣])졸리|(?<![가-힣])기면|몽롱|진정|나른|수면\s*유도|잠이\s*오|반수\s*상태")
@@ -121,13 +122,34 @@ def classify_driving_sentence(sentence: str) -> DrivingWarningType | None:
 
     회피 문구 → DW-01, 졸음 → DW-02 (어지러움과 같이 있어도 졸음), 그 밖의 운전 주의 → DW-03
     (어지러움·시각·인지 단어가 있든 없든 넓은 의미의 운전 주의, 12/17 회의)."""
-    if not _DRIVE.search(sentence) or is_heading(sentence) or _NO_EFFECT.search(sentence):
+    if not _DRIVE.search(sentence) or is_heading(sentence):
         return None
+    # 회피 문구를 먼저 본다: "…연구되지 않았으나 어지러움을 경험하는 환자는 운전을 피해야 한다"는 회피
     if _AVOID_WORDS.search(sentence):
         return DrivingWarningType.AVOID_DRIVING
+    if _NO_EFFECT.search(sentence):
+        # "…연구되지 않았으나, 졸음, 어지러움이 나타날 수 있으므로 … 주의해야 한다"는 뒤쪽이 주의 문장
+        sentence = _caution_after_but(sentence) or ""
+        if not sentence:
+            return None
     if _DROWSY.search(sentence):
         return DrivingWarningType.DROWSINESS
     return DrivingWarningType.DIZZINESS_VISION
+
+
+_BUT = re.compile(r"(?:으나|지만|하나|나),?\s")
+_CAUTION_WORD = re.compile(r"주의|유의|조심|신중")
+
+
+def _caution_after_but(sentence: str) -> str | None:
+    """'영향 없음·연구 안 됨 … 으나/지만' 뒤에 주의 문장이 이어지면 그 뒤쪽, 아니면 None."""
+    m = _BUT.search(sentence)
+    if not m or not _NO_EFFECT.search(sentence[: m.start()]):
+        return None
+    tail = sentence[m.end() :]
+    if _NO_EFFECT.search(tail) or not (_CAUTION_WORD.search(tail) or has_symptom_word(tail)):
+        return None
+    return tail
 
 
 def has_symptom_word(sentence: str) -> bool:

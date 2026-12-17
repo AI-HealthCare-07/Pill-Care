@@ -30,6 +30,16 @@ def code_of(text: str, f: dict[str, bool | None] | None = NO_FLAGS) -> DrivingCo
         "자동차 운전 또는 기계류의 운전 조작은 피하십시오.",
         "투여 중에는 운전하거나 기계를 조작하면 안 된다.",
         "이 약을 복용하는 동안 운전을 하지 않도록 한다.",
+        # 지영 님이 찾은 것 (12/17): '피한다·피합니다'
+        "졸음이 올 수 있으므로 자동차 운전 또는 기계류의 운전 조작을 피한다.",
+        "복용하는 동안 자동차 운전 또는 기계류의 운전 조작을 피합니다.",
+        "해당하는 경우 운전이나 기계 조작을 하지 않아야 한다.",
+        "이 약을 사용하는 환자는 운전을 하거나 기계사용을 자제하여야 한다.",
+        "1) 이 약은 졸음을 유발할 수 있으므로 이 약 복용 중에는 운전 또는 기계조작을 삼갈 것.",
+        "환자들은 이 약이 어떻게 영향을 미치는지 알 때까지 위험한 기계 조작과 같은 활동을 수행하여서는 안된다.",
+        # '연구되지 않았으나'가 있어도 회피 문구가 있으면 회피
+        "이 약이 운전 및 기계 조작에 미치는 영향에 대해 연구되지 않았으나 이상반응으로 어지러움을 경험할 수 있는 "
+        "환자는 운전 또는 기계사용을 피해야 한다.",
     ],
 )
 def test_avoid_wording_is_dw01(sentence: str) -> None:
@@ -173,3 +183,14 @@ def test_do_not_drive_with_caution_is_dw01(sentence: str) -> None:
 
     '주의하십시오'처럼 하지 말라는 말 없이 조심하라고만 한 문장은 DW-02·03 (위 테스트)."""
     assert code_of(sentence, flags(True, True, True)) == DrivingCode.DW_01
+
+
+def test_no_effect_then_caution_is_caution() -> None:
+    """'연구되지 않았으나, … 주의해야 한다'는 뒤쪽 주의 문장으로 본다 (졸음이 있으면 DW-02)."""
+    sentence = (
+        "이 약이 운전 및 기계조작에 미치는 영향에 대한 연구는 실시되지 않았으나, 혈압강하제를 복용할 때 때때로 졸음, "
+        "어지러움이 나타날 수 있으므로 이 약을 투여중인 환자는 자동차 운전 또는 위험이 수반되는 기계의 조작시 주의해야 한다."
+    )
+    assert code_of(sentence, flags(True, False, True)) == DrivingCode.DW_02
+    tail_dizzy = "운전 능력에 대한 영향은 연구된 바 없으나 어지러움이 나타날 수 있으므로 운전 시 주의한다."
+    assert code_of(tail_dizzy, flags(False, False, False)) == DrivingCode.DW_03
