@@ -88,6 +88,59 @@ test("ChatPage asks to log in when the API answers 401", async () => {
   fireEvent.change(screen.getByLabelText("질문 입력"), { target: { value: "졸려요?" } });
   fireEvent.click(screen.getByRole("button", { name: "보내기" }));
   expect(await screen.findByText(/로그인이 필요해요/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "데모 계정으로 시작" })).toBeInTheDocument();
+});
+
+test("ChatPage demo login gets a token and resends the example question with its drug", async () => {
+  localStorage.setItem("pillcare.accessToken", "expired");
+  localStorage.setItem("pillcare.chatSessionId", "9");
+  let loggedIn = false;
+  fetch.mockImplementation((url, opts) => {
+    if (url.includes("/presets")) return json(PRESETS);
+    if (url.includes("/sessions/9/messages")) return json({}, 401);
+    if (url === "/api/v1/auth/demo") {
+      loggedIn = true;
+      return json({ access_token: "demo-token", is_demo: true }, 201);
+    }
+    if (url.includes("/chatbot/messages")) {
+      return opts?.headers?.Authorization === "Bearer demo-token" && loggedIn ? json(ANSWER) : json({}, 401);
+    }
+    return json({}, 404);
+  });
+  render(<ChatPage />);
+  const examples = await screen.findByRole("region", { name: "운전주의 예시 약" });
+  fireEvent.click(within(examples).getByRole("button", { name: /키미테패취/ }));
+
+  fireEvent.click(await screen.findByRole("button", { name: "데모 계정으로 시작" }));
+
+  expect(await screen.findByText("자몽 주스는 피하는 편이 좋아요.")).toBeInTheDocument();
+  expect(localStorage.getItem("pillcare.accessToken")).toBe("demo-token");
+  const posts = fetch.mock.calls.filter(([u, o]) => u.includes("/chatbot/messages") && o?.method === "POST");
+  const last = JSON.parse(posts.at(-1)[1].body);
+  // 예시 약을 그대로, 예전 사용자의 대화 ID 없이 새 상담으로
+  expect(last).toMatchObject({ question: "이 약 먹고 운전해도 돼요?", item_seqs: ["198501415"] });
+  expect(last.chat_session_id).toBeUndefined();
+  expect(screen.queryByText(/로그인이 필요해요/)).not.toBeInTheDocument();
+});
+
+test("ChatPage retry after a server error keeps the example drug", async () => {
+  let calls = 0;
+  fetch.mockImplementation((url, opts) => {
+    if (url.includes("/presets")) return json(PRESETS);
+    if (url.includes("/chatbot/messages") && opts?.method === "POST") {
+      calls += 1;
+      return calls === 1 ? json({}, 500) : json(ANSWER);
+    }
+    return json({}, 404);
+  });
+  render(<ChatPage />);
+  const examples = await screen.findByRole("region", { name: "운전주의 예시 약" });
+  fireEvent.click(within(examples).getByRole("button", { name: /키미테패취/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "다시 보내기" }));
+
+  expect(await screen.findByText("자몽 주스는 피하는 편이 좋아요.")).toBeInTheDocument();
+  const posts = fetch.mock.calls.filter(([u, o]) => u.includes("/chatbot/messages") && o?.method === "POST");
+  expect(JSON.parse(posts[1][1].body).item_seqs).toEqual(["198501415"]);
 });
 
 test("ChatPage driving example starts a new chat with that drug and the driving question", async () => {
