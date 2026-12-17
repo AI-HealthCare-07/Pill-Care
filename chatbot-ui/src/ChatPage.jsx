@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { SESSION_KEY, captureTokenFromUrl, getHistory, getPresets, loadValue, saveValue, sendMessage } from "./api.js";
 import AnswerCard from "./components/AnswerCard.jsx";
+import DrivingExamples, { DRIVING_QUESTION } from "./components/DrivingExamples.jsx";
 import DrugPicker from "./components/DrugPicker.jsx";
 import TabBar from "./components/TabBar.jsx";
 import Icon from "./icons.jsx";
@@ -60,17 +61,20 @@ export default function ChatPage() {
   }, [messages, loading]);
 
   const send = useCallback(
-    async (question, presetId) => {
+    // fresh: 예시 약처럼 지금 대화와 상관없이 새 상담으로 보낼 때 (itemSeqs로 약을 정해 줌)
+    async (question, presetId, { itemSeqs, fresh = false } = {}) => {
       const q = question.trim();
       if (!q || loading) return;
-      setMessages((ms) => [...ms.filter((m) => m.role !== "error"), { id: `u${Date.now()}`, role: "user", text: q }]);
+      const userMsg = { id: `u${Date.now()}`, role: "user", text: q };
+      setMessages((ms) => (fresh ? [userMsg] : [...ms.filter((m) => m.role !== "error"), userMsg]));
+      if (fresh) setFollowups(null);
       setInput("");
       setLoading(true);
       try {
         const d = await sendMessage({
           question: q,
-          chatSessionId: sessionId,
-          itemSeqs: selected.map((s) => s.item_seq),
+          chatSessionId: fresh ? null : sessionId,
+          itemSeqs: itemSeqs ?? selected.map((s) => s.item_seq),
           presetId,
         });
         setSessionId(d.chat_session_id);
@@ -86,6 +90,7 @@ export default function ChatPage() {
             citations: d.citations,
             safetyFlag: d.safety_flag,
             candidates: d.drug_candidates,
+            drivingCautions: d.driving_cautions,
           },
         ]);
       } catch (e) {
@@ -110,6 +115,10 @@ export default function ChatPage() {
         </header>
 
         <DrugPicker selected={selected} onChange={setSelected} />
+        <DrivingExamples
+          disabled={loading}
+          onPick={(ex) => send(DRIVING_QUESTION, undefined, { itemSeqs: [ex.item_seq], fresh: true })}
+        />
 
         <div className="chat" aria-live="polite">
           {messages.length === 0 && (
@@ -148,6 +157,7 @@ export default function ChatPage() {
                 citations={m.citations}
                 safetyFlag={m.safetyFlag}
                 candidates={m.candidates}
+                drivingCautions={m.drivingCautions}
                 onPickCandidate={(n) => send(`${n}번`)}
               />
             );

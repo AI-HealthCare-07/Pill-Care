@@ -47,6 +47,31 @@ LLM_TIMEOUT_SECONDS=30
 | DW-03 | 어지러움·시각·인지기능 관련 주의 | 운전 관련 증상 주의 |
 | DW-04 | 운전 관련 정보 미확인 | 확인 필요 (운전 질문이면 "안전하다는 뜻은 아님" 고지) |
 
+### 운전주의 문구 부각 (`retrieve.driving_cautions`)
+
+상담 중인 약 가운데 운전주의 대상 약이 있으면 **질문 종류와 상관없이** 그 약의 운전 관련 원문 문장을 맨 앞에 보여 줍니다.
+
+- 대상 정하기: 전처리 주의 플래그(`drug_safety_flags`의 `drive_caution`·`drowsiness`·`dizziness`)가 있으면 그것을 씁니다.
+  - Y가 하나라도 있으면 대상이고, 이름은 Y인 것만 이어 붙입니다 (예: `운전주의·졸음`).
+  - 셋 다 N이면 부각하지 않습니다.
+  - 플래그 행이 없거나 Y 없이 빈 값(모름)이 섞여 있으면 운전주의 분류(`dw_code_broad`, DW-01~03)로 정하고 이름도 분류 이름을 씁니다.
+- 문장 찾기: `drug_driving_warnings`에 저장된 문장을 먼저 쓰고, WARNING → CAUTION → SIDE_EFFECT 원문을 문장으로 나눠 `retrieve.caution_type`으로 고릅니다.
+  - 기본은 운전주의 API와 같은 규칙(`driving_warning.classify_sentence`)이고, 전처리 데이터 감사에서 나온 놓침·오탐을 챗봇 쪽에서 보완합니다.
+    - 더 잡는 표현: `어지럼`·`현훈`·`휘청`·`시력 장애`, `졸림`·`기면`, "운전…을 피해야/영향을 줄 수 있다/안 된다" 같은 운전 문장
+    - 빼는 문장: 영향이 없다·연구되지 않았다는 문장, 과량투여·쇽·아나필락시스·금단 문장(운전 문장이 아니면), 20자 미만 소제목, `암시야`, 환자군을 말하는 단독 `저혈압`("저혈압 환자")
+  - 플래그가 있으면 Y인 종류와 운전 회피 문장만 씁니다 (예: 졸음만 Y인 약에 실신 문장을 보여 주지 않음). 운전 회피 → 졸음 → 어지러움·시야 순이고, 표·통계 문장은 다른 문장이 없을 때만 씁니다.
+  - 최대 2문장이고, 두 번째 문장은 첫 문장에 없던 종류일 때만 붙입니다. 띄어쓰기만 다른 같은 문장은 한 번만 씁니다.
+- 원문은 그대로 씁니다. 화면용(`sentences`)은 150자 안팎으로 줄입니다 (근거 `citations`에는 문장 전체).
+  - 나열 문장은 운전 관련 항목 앞뒤 2개만 (괄호 안 쉼표에서는 자르지 않음), 그래도 길면 관련 단어를 가운데 두고 글자 수로 자르고 `…`를 붙입니다.
+  - 표 한 줄(`|`)은 숫자·빈도 칸을 빼고 `첫 칸: 관련 칸`으로 보여 줍니다.
+  - 원문에 섞여 들어온 편집기 데이터(JSON 조각)는 그 앞까지만 씁니다.
+- 전처리 데이터(42,661개) 기준: 플래그가 하나라도 Y인 약 31,359개 중 30,099개(96%)에서 문장을 찾습니다. 못 찾은 약은 이름만 보여 줍니다.
+- 응답에 쓰는 곳
+  - `answer` 첫 줄: `[운전주의] 약 이름: 원문 문장` (약마다 한 줄). `summary`·`points`는 그대로라 화면이 따로 꾸밀 수 있습니다.
+  - `driving_cautions`: `[{item_seq, item_name, driving_class, driving_label, sentences}]` — 챗봇 확인 화면(chatbot-ui)은 답변 위 강조 상자로 보여 줍니다.
+  - `caution_card`: 운전·졸음·어지러움 질문일 때만 `{title, guide, original[{item_name, text}], source_label, original_caption}` (프론트 `chat.js`의 `cautionCard` 형식, `guide`는 `answer` 전체). 다른 질문은 `null`.
+- 답변 속 `[n]` 번호가 어긋나지 않게, 운전주의 근거는 `citations` 뒤쪽에 붙습니다.
+
 ## 근거 고르기 (컨텍스트 빌더, `retrieve.py`)
 
 품목 묶음(평균 약 27KB)을 통째로 LLM에 넘기지 않고, 질문 의도마다 필요한 것만 고릅니다.
@@ -129,6 +154,16 @@ DELETE FROM aerich WHERE version LIKE '2_20261202172407%';
 SQL
 uv run aerich upgrade
 ```
+
+## LLM 가이드 생성기
+
+`ANTHROPIC_API_KEY`가 있으면 `get_guide_generator()`가 `LLMGuideGenerator`(`app/services/guide_llm.py`)를 돌려줍니다. 없으면 지금처럼 템플릿 가이드입니다.
+
+- 템플릿 생성기 결과를 먼저 만들고, LLM은 사람이 읽는 문장만 씁니다. 복용량·횟수(`dosage_card`), 운전주의 코드·원문(`driving`), 주의 원문(`cautions`), 출처, 근거(`guide_sources`)는 템플릿 값 그대로입니다.
+- 추가되는 칸: `content.overview`(전체 요약), `medication_guides[].ai_explanation`(쉬운 설명), `medication_guides[].key_points`(요점 0~3개), `content.generated_by`(`llm` 또는 `rule`). `life_guides[].body`는 사용자 생활 정보에 맞춰 다시 씁니다(제목은 그대로).
+- 문장마다 안전 검사를 합니다: 운전 가능·안전 단정, 복용 중단·용량 변경, 복용량 숫자(예: `2정`), 300자 초과면 그 문장만 버리고 템플릿 값을 씁니다. 모르는 `medication_id`나 초안에 없는 생활 가이드 제목도 버립니다.
+- LLM 호출이 실패하면 템플릿 결과에 `generated_by: "rule"`을 붙여 저장합니다.
+- `guides.model`에는 `LLM_MODEL`, `prompt_version`에는 `guide-llm-v1`이 들어가므로 템플릿 가이드와 캐시가 섞이지 않습니다.
 
 ## 알려진 한계
 - `drug_actions.action` 칸에 대상 이름이 섞인 행이 있어(예: 타이레놀정500 상호작용) `action_type`이 있으면 그것을 씁니다.

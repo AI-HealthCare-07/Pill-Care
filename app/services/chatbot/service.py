@@ -3,9 +3,11 @@
 import time
 
 from app.dtos.chatbot import (
+    CautionCard,
     ChatMessageRequest,
     ChatMessageResponse,
     Citation,
+    DrivingCautionItem,
     DrugItem,
     Extracted,
     FeedbackRequest,
@@ -156,6 +158,8 @@ class ChatbotService:
                 intent=ex.intent,
             ),
             drug_candidates=[NumberedDrug(number=i, **c.model_dump()) for i, c in enumerate(result.drug_candidates, 1)],
+            driving_cautions=[DrivingCautionItem(**c.model_dump()) for c in result.driving_cautions],
+            caution_card=CautionCard(**result.caution_card) if result.caution_card else None,
         )
 
     async def history(self, user: User, session_id: int) -> HistoryResponse:

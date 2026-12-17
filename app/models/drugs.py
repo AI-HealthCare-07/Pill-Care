@@ -20,6 +20,7 @@ class TextSection(StrEnum):
 class TextSource(StrEnum):
     E_YAK_EUN_YO = "E_YAK_EUN_YO"  # 식약처 e약은요
     MFDS_PERMIT = "MFDS_PERMIT"  # 식약처 의약품 허가정보 (전문·일반, scripts/load_mfds.py)
+    MFDS_DETAIL = "MFDS_DETAIL"  # 식약처 의약품 제품 허가정보 (전처리 01_원문)
 
 
 class DrivingCode(StrEnum):
@@ -313,3 +314,24 @@ class DrugAction(models.Model):
     class Meta:
         table = "drug_actions"
         unique_together = (("drug", "seq"),)
+
+
+class DrugSafetyFlag(models.Model):
+    """[신규] 주의사항 원문에서 뽑은 운전·졸음·어지러움·음주 주의 여부 (전처리 08_주의사항 시트).
+
+    drugs에 아직 없는 약도 담을 수 있게 drug_id 대신 item_seq를 키로 둔다.
+    값이 None이면 추출 결과가 비어 있던 것(모름)이고, N(False)과 다르다.
+    """
+
+    item_seq = fields.CharField(max_length=20, primary_key=True)
+    drive_caution = fields.BooleanField(null=True)  # 운전주의
+    drowsiness = fields.BooleanField(null=True)  # 졸음
+    dizziness = fields.BooleanField(null=True)  # 어지러움
+    alcohol_caution = fields.BooleanField(null=True)  # 음주주의
+    extracted_by = fields.CharEnumField(enum_type=ExtractedBy, default=ExtractedBy.MODEL)
+    verified = fields.BooleanField(default=False)
+    source_name = fields.CharField(max_length=50)  # 적재한 데이터 묶음 이름
+    loaded_at = fields.DatetimeField(auto_now=True)
+
+    class Meta:
+        table = "drug_safety_flags"

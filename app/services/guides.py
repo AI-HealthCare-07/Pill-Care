@@ -1,7 +1,7 @@
 """개인 맞춤 복약·운전 주의·생활 가이드 생성.
 
-기본 생성기는 템플릿 기반(TemplateGuideGenerator)이라 API 키 없이도 동작한다.
-LLM 담당은 GuideGenerator 형식으로 LLM 생성기를 만들고 get_guide_generator()에서 반환하면 된다.
+템플릿 생성기(TemplateGuideGenerator)는 API 키 없이도 동작한다.
+ANTHROPIC_API_KEY가 있으면 LLM 생성기(app/services/guide_llm.py)가 템플릿 결과의 문장만 쉽게 다시 쓴다.
 """
 
 import hashlib
@@ -14,7 +14,7 @@ from typing import Any, Protocol
 from fastapi import HTTPException, status
 from tortoise.transactions import in_transaction
 
-from app.core import default_logger
+from app.core import config, default_logger
 from app.models.documents import OcrResult
 from app.models.enums import JobStatus
 from app.models.guides import FeedbackReason, Guide, GuideFeedback, GuideSource, HealthContent, RatingType, SourceType
@@ -216,12 +216,12 @@ class TemplateGuideGenerator:
 
 
 def get_guide_generator() -> GuideGenerator:
-    """ANTHROPIC_API_KEY가 있으면 LLM 생성기(쉬운 설명만 LLM, 근거·수치는 템플릿), 없으면 템플릿.
-    model·prompt_version이 캐시 키(input_hash)에 들어가므로 생성기가 바뀌면 새로 만들어진다."""
+    """LLM 키가 있으면 LLM 생성기(문장만 LLM, 숫자·근거는 템플릿), 없으면 템플릿 생성기.
+    model·prompt_version이 캐시 키에 들어가므로 생성기가 바뀌면 가이드도 새로 만든다."""
     from app.services.chatbot import llm
-    from app.services.guide_llm import LlmGuideGenerator
+    from app.services.guide_llm import LLMGuideGenerator  # guide_llm이 이 모듈을 import하므로 여기서 불러옴
 
-    return LlmGuideGenerator() if llm.is_available() else TemplateGuideGenerator()
+    return LLMGuideGenerator() if llm.is_available() else TemplateGuideGenerator()
 
 
 def check_safety(content: dict[str, Any]) -> None:
@@ -319,9 +319,9 @@ class GuideService:
     async def generate_fast(self, guide_id: int) -> bool:
         """P95 응답시간용: 템플릿 가이드를 바로 완성(DONE)하고, LLM 문장은 enhance_with_llm에서 나중에 채운다.
         LLM 생성기를 쓸 때만 True (뒤에 enhance_with_llm을 백그라운드로 실행해야 함)."""
-        from app.services.guide_llm import LlmGuideGenerator
+        from app.services.guide_llm import LLMGuideGenerator
 
-        if not isinstance(self.generator, LlmGuideGenerator):
+        if not isinstance(self.generator, LLMGuideGenerator):
             await self.generate(guide_id)
             return False
         llm_generator = self.generator
@@ -339,7 +339,8 @@ class GuideService:
 
     async def enhance_with_llm(self, guide_id: int) -> None:
         """generate_fast로 만든 가이드에 LLM 쉬운 설명을 채운다. 실패해도 템플릿 가이드는 그대로 남는다."""
-        from app.services.guide_llm import llm_text
+        from app.services import guide_llm
+        from app.services.chatbot import llm
 
         guide = await Guide.get_or_none(id=guide_id)
         if guide is None or not guide.content:
@@ -349,7 +350,18 @@ class GuideService:
             med_ids = [m["medication_id"] for m in guide.input_snapshot["medications"]]
             contexts = await build_contexts(await Medication.filter(id__in=med_ids).order_by("id"))
             content = dict(guide.content)
-            content["generation"] = await llm_text(contexts, guide.input_snapshot.get("life_profile"), content)
+            profile = guide.input_snapshot.get("life_profile")
+            out = await llm.parse(
+                guide_llm.GUIDE_SYSTEM,
+                guide_llm.build_prompt(contexts, profile, content),
+                guide_llm.GuideTextOut,
+                max_tokens=4000,
+            )
+            if out is None:
+                content["generation"] = {"engine": "template", "reason": "llm_unavailable"}
+            else:
+                content = guide_llm.merge(content, out)
+                content["generation"] = {"engine": "llm", "model": config.LLM_MODEL}
             check_safety(content)
         except Exception as exc:
             default_logger.exception("가이드 LLM 보강 실패 (guide_id=%s)", guide_id)

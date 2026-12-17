@@ -6,7 +6,8 @@ RUN_IN_TRANSACTION = True
 async def upgrade(db: BaseDBAsyncClient) -> str:
     return """
         COMMENT ON COLUMN "drug_texts"."source" IS 'E_YAK_EUN_YO: E_YAK_EUN_YO
-MFDS_PERMIT: MFDS_PERMIT';"""
+MFDS_PERMIT: MFDS_PERMIT
+MFDS_DETAIL: MFDS_DETAIL';"""
 
 
 async def downgrade(db: BaseDBAsyncClient) -> str:

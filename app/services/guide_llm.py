@@ -1,141 +1,127 @@
-"""LLM(Claude) 기반 복약·생활습관 가이드 생성.
+"""LLM 가이드 생성기.
 
-구조
-- 템플릿 생성기(TemplateGuideGenerator)로 근거가 붙은 기본 가이드를 먼저 만든다 (수치·운전 분류·출처는 여기서 확정)
-- LLM은 쉬운 설명 문장만 쓴다: 약별 쉬운 설명·운전 안내 한 줄, 개인 맞춤 생활습관 안내, 전체 요약
-- 검증: 금지 표현(운전 가능 단정·임의 중단 권고 등), 입력에 없는 숫자, 글자 수 → 통과 못 한 칸은 템플릿 문장 유지
-- 키가 없거나 호출이 실패하면 템플릿 결과 그대로 (챗봇 파트 llm.parse와 같은 대체 방식)
+템플릿 생성기(TemplateGuideGenerator)가 만든 결과를 바탕으로, 사람이 읽는 문장만 LLM이 쉽게 다시 쓴다.
+- 그대로 두는 것: 복용량·횟수(dosage_card), 운전주의 코드·원문(driving), 주의 원문(cautions), 출처, 근거(sources)
+- LLM이 쓰는 것: 전체 요약(overview), 약별 쉬운 설명(ai_explanation)·요점(key_points), 생활 가이드 본문(body)
+LLM이 실패하거나 문장이 안전 검사를 통과하지 못하면 그 문장만 버리고 템플릿 값을 쓴다.
 """
 
-import json
+import copy
 import re
-from typing import Annotated, Any
+from typing import Any
 
 from pydantic import BaseModel, Field
 
 from app.core import config
 from app.services.chatbot import llm
 from app.services.chatbot.validate import has_forbidden
-from app.services.drug_text import SECTION_INTERACTION
-from app.services.guides import GenerationResult, TemplateGuideGenerator
+from app.services.guides import _FORBIDDEN, GenerationResult, TemplateGuideGenerator
 from app.services.med_context import DrugContext
-from app.services.prescription_context import prescribed_line
 
 PROMPT_VERSION = "guide-llm-v1"
-MAX_TEXT = 300  # 약별 원문 발췌 길이 (토큰 절약)
-_NUMBER = re.compile(r"\d+(?:\.\d+)?")
-
-SYSTEM_PROMPT = """너는 약국에서 복약 안내문을 쉬운 말로 다듬는 도우미다. 운전하는 사람을 위한 복약·생활습관 안내를 쓴다.
-규칙
-- 입력으로 준 근거(처방 복용법, 공식 허가 문구, 부작용 목록, 생활정보)에 있는 내용만 쓴다. 새로운 효능·부작용·수치를 만들지 않는다.
-- 숫자(용량·횟수·일수·시간)는 입력에 있는 값만 그대로 쓴다.
-- 진단하지 않는다. 복용 중단·용량 변경을 권하지 않는다. "운전해도 된다", "안전하다"처럼 운전 가능 여부를 단정하지 않는다.
-- 운전 관련 문구가 없는 약은 "공식 자료에서 운전 관련 문구를 찾지 못했다"는 사실만 말하고 의사·약사 확인을 권한다.
-- 생활정보(직업, 근무시간, 운전 빈도, 음주, 불편한 증상, 함께 먹는 약)가 있으면 그 상황에 맞춰 쓴다. 없는 정보는 추측하지 않는다.
-- 해요체, 한 문장은 짧게."""
+MAX_POINTS = 3
+MAX_CHARS = 300
+_CONTEXT_CHARS = 400
+# SAF-005: 복용량·횟수 숫자는 처방 원문(dosage_card)에서만 보여 준다
+_DOSE_NUMBER = re.compile(r"\d+(\.\d+)?\s*(mg|㎎|ml|mL|㎖|g|정|캡슐|알|포|회|번|방울|매)")
 
 
-class MedicationText(BaseModel):
-    item_seq: str
-    easy_summary: Annotated[str, Field(description="이 약이 무엇에 쓰이는지 쉬운 말 1문장 (80자 이내)")]
-    driving_tip: Annotated[str, Field(description="운전과 관련해 이 사람이 주의할 점 1~2문장 (120자 이내)")]
+class MedText(BaseModel):
+    medication_id: int
+    easy_explanation: str = Field(description="이 약이 무엇에 쓰는 약인지 1~2문장, 쉬운 말")
+    key_points: list[str] = Field(description="복용 중 기억할 행동 0~3개, 각 한 문장")
 
 
-class LifeTip(BaseModel):
-    title: Annotated[str, Field(description="20자 이내")]
-    body: Annotated[str, Field(description="이 사람의 생활정보에 맞춘 안내 1~2문장 (120자 이내)")]
-    basis: Annotated[str, Field(description="근거 종류: 공식 문구 / 운전 주의 분석 / 생활정보 / 건강정보 중 하나")]
+class LifeText(BaseModel):
+    title: str = Field(description="[생활 가이드 초안]의 제목을 그대로")
+    body: str = Field(description="사용자 생활 정보에 맞춰 다시 쓴 본문 1~2문장")
 
 
-class GuideText(BaseModel):
-    overall_summary: Annotated[str, Field(description="처방 전체를 운전자 관점에서 요약 2문장 (160자 이내)")]
-    medications: list[MedicationText]
-    life_tips: Annotated[list[LifeTip], Field(description="개인 맞춤 생활습관 안내 2~4개")]
+class GuideTextOut(BaseModel):
+    overview: str = Field(description="처방 전체를 운전 관점에서 1~2문장으로 요약")
+    medications: list[MedText]
+    life_guides: list[LifeText]
 
 
-def _evidence(contexts: list[DrugContext], profile: dict[str, Any] | None, base: dict[str, Any]) -> dict[str, Any]:
-    meds = []
-    for ctx, g in zip(contexts, base["medication_guides"], strict=True):
-        meds.append(
-            {
-                "item_seq": g["item_seq"],
-                "name": ctx.name,
-                "prescribed_dosage": prescribed_line(ctx.medication),
-                "efficacy": (ctx.efficacy or "")[:MAX_TEXT],
-                "driving_label": g["driving"]["display_label"],
-                "driving_sentences": g["driving"]["sentences"][:3],
-                "driving_symptoms": g.get("driving_symptoms", []),
-                "side_effects": g.get("side_effects", []),
-                "interaction": (ctx.sections.get(SECTION_INTERACTION) or "")[:MAX_TEXT],
-            }
+GUIDE_SYSTEM = """너는 '운전해도 되약?' 서비스의 복약·운전 가이드 작성자다.
+주어진 식약처 공식 정보와 생활 가이드 초안을 바탕으로, 처방받은 사람이 바로 이해할 수 있는 문장을 쓴다.
+- [약 정보]와 [생활 가이드 초안]에 있는 내용만 쓴다. 없는 효능·부작용·상호작용을 지어내지 않는다.
+- 운전주의 분류를 따른다: DW-01 운전 회피 경고, DW-02 졸음 주의, DW-03 운전 관련 증상 주의, DW-04 확인 필요(정보 미확인).
+- 운전해도 된다거나 안전하다고 단정하지 않는다. DW-04는 '확인되지 않았다'는 뜻이지 안전하다는 뜻이 아니다.
+- 진단, 처방 변경, 복용 중단, 용량 변경을 지시하지 않는다.
+- 복용량·횟수·단위 숫자는 쓰지 않는다. 숫자는 화면의 복용 카드에 처방 원문 그대로 따로 나온다.
+- 생활 가이드는 초안의 제목을 그대로 두고 본문만 사용자 생활 정보(직업, 운전·음주 빈도)에 맞춰 다시 쓴다.
+- medications에는 [약 정보]의 medication_id를 그대로 쓴다.
+- 한국어 존댓말, 쉬운 말, 문장마다 120자 이내로 쓴다. 마크다운 기호를 쓰지 않는다."""
+
+
+def _clip(text: str | None, limit: int = _CONTEXT_CHARS) -> str:
+    text = " ".join((text or "").split())
+    return text if len(text) <= limit else text[:limit] + "…"
+
+
+def build_prompt(contexts: list[DrugContext], profile: dict[str, Any] | None, content: dict[str, Any]) -> str:
+    lines = ["[사용자 생활 정보]"]
+    shown = {k: v for k, v in (profile or {}).items() if v not in (None, "")}
+    lines += [f"- {k}: {v}" for k, v in shown.items()] or ["- 알려진 정보 없음"]
+    lines += ["", "[약 정보]"]
+    for ctx, guide in zip(contexts, content["medication_guides"], strict=True):
+        driving = guide["driving"]
+        lines.append(
+            f"- medication_id={ctx.medication.id} / {ctx.name} / 운전주의 {driving['caution_code']} "
+            f"({driving['display_label']})"
         )
-    return {
-        "medications": [m for m in meds if m["item_seq"]],
-        "life_profile": profile or {},
-        "rule_based_life_tips": base["life_guides"],
-        "document_notices": base.get("document_notices", []),
-    }
+        lines.append(f"  효능: {_clip(guide.get('easy_summary'))}")
+        lines += [f"  운전 관련 원문: {_clip(s)}" for s in driving["sentences"]]
+        lines += [f"  주의 원문: {_clip(c['text'])}" for c in guide["cautions"]]
+    lines += ["", "[생활 가이드 초안]"]
+    lines += [f"- {g['title']}: {g['body']} (근거: {g['basis']})" for g in content["life_guides"]]
+    lines += ["", "[전체 운전주의]", f"- {content['driving_overall']['caution_code']}"]
+    return "\n".join(lines)
 
 
-def _ok(text: str, allowed_numbers: set[str], limit: int) -> bool:
-    if not text or len(text) > limit or has_forbidden(text):
+def is_safe(text: str | None) -> bool:
+    if not text or not text.strip() or len(text) > MAX_CHARS:
         return False
-    return all(n in allowed_numbers for n in _NUMBER.findall(text))
+    return not (has_forbidden(text) or _FORBIDDEN.search(text) or _DOSE_NUMBER.search(text))
 
 
-def apply_llm_text(base: dict[str, Any], out: GuideText, evidence: dict[str, Any]) -> list[str]:
-    """검증을 통과한 LLM 문장만 기본 가이드에 반영. 템플릿으로 남은 칸 이름 목록을 돌려준다."""
-    allowed = set(_NUMBER.findall(json.dumps(evidence, ensure_ascii=False)))
-    fallback: list[str] = []
-    by_seq = {m.item_seq: m for m in out.medications}
-    for g in base["medication_guides"]:
-        text = by_seq.get(g["item_seq"] or "")
-        if text and _ok(text.easy_summary, allowed, 120) and _ok(text.driving_tip, allowed, 160):
-            g["easy_summary"] = text.easy_summary
-            g["driving_tip"] = text.driving_tip
-            g["ai_generated"] = True
-        else:
-            fallback.append(f"medication:{g['item_seq']}")
-    tips = [t for t in out.life_tips[:4] if _ok(t.title, allowed, 30) and _ok(t.body, allowed, 160)]
-    if tips:
-        base["life_guides"] = [{**t.model_dump(), "ai_generated": True} for t in tips]
-    else:
-        fallback.append("life_guides")
-    if _ok(out.overall_summary, allowed, 220):
-        base["overall_summary"] = out.overall_summary
-    else:
-        fallback.append("overall_summary")
-    return fallback
+def merge(content: dict[str, Any], out: GuideTextOut) -> dict[str, Any]:
+    """안전 검사를 통과한 문장만 템플릿 결과에 덧입힌다. 숫자·코드·원문·출처 칸은 건드리지 않는다."""
+    merged = copy.deepcopy(content)
+    if is_safe(out.overview):
+        merged["overview"] = out.overview.strip()
+    by_id = {g["medication_id"]: g for g in merged["medication_guides"]}
+    for med in out.medications:
+        guide = by_id.get(med.medication_id)
+        if guide is None:
+            continue
+        if is_safe(med.easy_explanation):
+            guide["ai_explanation"] = med.easy_explanation.strip()
+        points = [p.strip() for p in med.key_points if is_safe(p)][:MAX_POINTS]
+        if points:
+            guide["key_points"] = points
+    by_title = {g["title"]: g for g in merged["life_guides"]}
+    for life in out.life_guides:
+        target = by_title.get(life.title.strip())
+        if target is not None and is_safe(life.body):
+            target["body"] = life.body.strip()
+    merged["generated_by"] = "llm"
+    return merged
 
 
-async def llm_text(
-    contexts: list[DrugContext], profile: dict[str, Any] | None, content: dict[str, Any]
-) -> dict[str, Any]:
-    """템플릿 가이드(content)에 LLM 문장을 반영하고 generation 정보를 돌려준다 (content는 제자리에서 바뀜)."""
-    evidence = _evidence(contexts, profile, content)
-    out = await llm.parse(
-        SYSTEM_PROMPT,
-        json.dumps(evidence, ensure_ascii=False, default=str),
-        GuideText,
-        max_tokens=2048,
-    )
-    if out is None:
-        return {"engine": "template", "reason": "llm_unavailable"}
-    fallback = apply_llm_text(content, out, evidence)
-    return {"engine": "llm", "model": llm.last_model or config.LLM_MODEL, "fallback": fallback}
-
-
-class LlmGuideGenerator:
-    """Claude로 쉬운 설명을 쓰고, 근거·수치·운전 분류는 템플릿 결과를 그대로 쓴다."""
-
+class LLMGuideGenerator:
     prompt_version = PROMPT_VERSION
-    temperature: float | None = None  # 같은 입력은 저장된 가이드를 재사용 (input_hash 캐시)
+    temperature: float | None = None
 
     def __init__(self) -> None:
-        self.model = config.LLM_MODEL
+        self.model = config.LLM_MODEL[:50]
         self.template = TemplateGuideGenerator()
 
     async def generate(self, contexts: list[DrugContext], profile: dict[str, Any] | None) -> GenerationResult:
-        result = await self.template.generate(contexts, profile)
-        result.content["generation"] = await llm_text(contexts, profile, result.content)
-        return result
+        base = await self.template.generate(contexts, profile)
+        out = await llm.parse(
+            GUIDE_SYSTEM, build_prompt(contexts, profile, base.content), GuideTextOut, max_tokens=4000
+        )
+        content = merge(base.content, out) if out is not None else {**base.content, "generated_by": "rule"}
+        return GenerationResult(content=content, sources=base.sources)
