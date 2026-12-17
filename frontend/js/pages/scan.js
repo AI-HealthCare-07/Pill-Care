@@ -265,11 +265,6 @@ export default function scan() {
       ? h("div", { class: "notice drive", role: "alert" }, icon("camera"),
         h("div", null, h("b", null, "사진이 흐리거나 읽기 어려워요"), q.message || "밝은 곳에서 문서 전체가 보이게 다시 촬영해 주세요.", h("div", { class: "actions" }, h("a", { class: "btn secondary", href: "#/" }, "다시 촬영하기"))))
       : null,
-    o.typeMessage ? h("div", { class: "notice", role: "note" }, icon("alert"), h("div", null, o.typeMessage)) : null,
-    (o.notices || []).length ? h("section", { class: "card stack", "aria-labelledby": "nt-h" },
-      h("div", { class: "row" }, h("h2", { id: "nt-h" }, "약봉투 안내문구"), srcLabel("ocr")),
-      h("ul", { style: "margin:0;padding-left:20px" }, o.notices.map((t) => h("li", null, t))),
-      h("p", { class: "muted small" }, "사진에서 읽은 문구 그대로예요. 결과 화면의 증상 안전수칙에도 함께 보여 드려요.")) : null,
     h("p", { class: "disclaimer" }, "읽지 못한 항목은 '미확인'으로 비워 두었어요. 임의로 채우지 않으니 약봉투와 비교해 확인해 주세요."),
     o.otc ? null : h("section", { class: "card stack", "aria-labelledby": "meta-h" },
       h("div", { class: "row" }, h("h2", { id: "meta-h" }, "처방 정보"), srcLabel("ocr")),

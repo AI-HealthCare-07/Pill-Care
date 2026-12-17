@@ -336,10 +336,6 @@ export const discardGuide = (id) => run("discardGuide", [id], () =>
   request(`/guides/${encodeURIComponent(id)}`, { method: "DELETE", what: "처방 결과 폐기" })
     .catch((e) => { if (e instanceof NotReadyError) return { detail: "local-only" }; throw e; }));
 
-// 가이드 평가 (👍/👎 + 이유). 프롬프트 버전별로 모아 개선에 사용
-export const sendGuideFeedback = (id, body) => run("sendGuideFeedback", [id, body], () =>
-  request(`/guides/${encodeURIComponent(id)}/feedback`, { method: "POST", body, what: "가이드 평가" }));
-
 /* ================= 챗봇 ================= */
 export const getPresets = (guideId) => run("getPresets", [guideId], () =>
   request("/chatbot/presets", { query: { guide_id: String(guideId) }, what: "질문 버튼 목록" }));

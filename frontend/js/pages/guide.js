@@ -20,8 +20,6 @@ export default async function guide({ args }) {
     catch (e) { return h("div", { class: "stack" }, back, e instanceof NotReadyError ? prepNotice(e) : errorNotice(e.message)); }
   }
   const sum = g.prescription_summary || {};
-  const gen = g.generation || {};
-  if (gen.ai_pending) waitForAi(g.guide_id);
   const meds = g.medication_guides || [];
   meds.forEach((m) => autoAddMed(m.item_name, "guide")); // 처방 결과의 약은 진료 질문지에 자동으로 담깁니다 (질문지에서 뺄 수 있어요)
   const counts = Object.fromEntries(DW_ORDER.map((c) => [c, meds.filter((m) => m.driving_caution_code === c).length]));
@@ -102,10 +100,6 @@ export default async function guide({ args }) {
       h("h2", { id: "gg-h" }, "운전 계기판"),
       driveGauge(counts)),
 
-    g.overall_summary || gen.ai_pending ? h("section", { class: "card stack", "aria-labelledby": "ov-h" },
-      h("div", { class: "row" }, h("h2", { id: "ov-h" }, "쉬운 요약"), srcLabel("ai")),
-      g.overall_summary ? h("p", null, g.overall_summary) : h("p", { class: "muted small", role: "status" }, "AI가 쉬운 설명을 정리하는 중이에요…")) : null,
-
     h("section", { class: "card stack", "aria-labelledby": "sm-h" },
       h("h2", { id: "sm-h" }, "한눈에 보기"),
       lamps,
@@ -125,25 +119,10 @@ export default async function guide({ args }) {
     pickBar,
     medList,
 
-    (g.life_guides || []).length ? h("section", { class: "card stack", "aria-labelledby": "lg-h" },
-      h("div", { class: "row" }, h("h2", { id: "lg-h" }, "생활 습관 안내"), g.life_guides.some((t) => t.ai_generated) ? srcLabel("ai") : null),
-      h("ul", { style: "margin:0;padding-left:20px;display:grid;gap:8px" }, g.life_guides.map((t) => h("li", null, h("b", null, t.title), h("div", null, t.body))))) : null,
-
     (g.symptom_safety_checklist || []).length ? h("section", { class: "card stack", "aria-labelledby": "ck-h" },
       h("h2", { id: "ck-h" }, "이런 증상이 있으면"),
       h("ul", { style: "margin:0;padding-left:20px;display:grid;gap:6px" }, g.symptom_safety_checklist.map((t) => h("li", null, t)))) : null,
 
-    h("section", { class: "card stack", "aria-labelledby": "rm-h" },
-      h("h2", { id: "rm-h" }, "복약 알림"),
-      h("p", { class: "muted small" }, "처방 횟수·기간으로 캘린더 알림 파일을 만들어요. 휴대폰이나 PC 캘린더에 추가하면 정해진 시간에 알림이 와요. 시간은 캘린더에서 바꿀 수 있어요."),
-      h("button", { class: "btn secondary", type: "button", onclick: () => {
-        const ics = buildReminderIcs(g, { startDate: sum.prescribed_date });
-        if (!ics) { toast("복용 횟수가 확인된 약이 없거나 복용 기간이 끝나 알림을 만들 수 없어요."); return; }
-        downloadText(ics, `복약알림_${g.guide_id}.ics`, "text/calendar;charset=utf-8");
-        toast("캘린더 파일을 받았어요. 열어서 캘린더에 추가해 주세요.");
-      } }, icon("doc"), "캘린더에 복약 알림 추가")),
-
-    feedbackBox(g.guide_id),
     g.grounding_verified === false ? h("p", { class: "chip check" }, icon("alert"), "근거 검증이 끝나지 않은 안내예요. 공식 원문을 꼭 확인해 주세요.") : null,
 
     h("div", { class: "row" },
