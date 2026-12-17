@@ -194,3 +194,20 @@ def test_no_effect_then_caution_is_caution() -> None:
     assert code_of(sentence, flags(True, False, True)) == DrivingCode.DW_02
     tail_dizzy = "운전 능력에 대한 영향은 연구된 바 없으나 어지러움이 나타날 수 있으므로 운전 시 주의한다."
     assert code_of(tail_dizzy, flags(False, False, False)) == DrivingCode.DW_03
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "이러한 증상이 나타나는 경우 가급적이면 기계조작이나 운전을 하지 않는다.",
+        "이 약을 투여받는 환자는 운전하지 않습니다.",
+    ],
+)
+def test_do_not_drive_plain_form_is_dw01(sentence: str) -> None:
+    """'운전을 하지 않는다'는 허가 문서의 '하지 말라' (투여하지 않는다 = 투여하지 말 것)."""
+    assert code_of(sentence, flags(True, True, True)) == DrivingCode.DW_01
+
+
+def test_no_impairment_is_not_avoid() -> None:
+    """'운전 능력을 손상하지 않는다'는 영향 없음이지 회피가 아니다."""
+    assert code_of("이 약은 운전 능력을 손상하지 않는다.", flags(False, False, False)) != DrivingCode.DW_01
