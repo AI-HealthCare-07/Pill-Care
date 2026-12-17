@@ -261,3 +261,11 @@ def test_drop_noise_items_for_package_without_candidates():
     items = [ParsedItem(raw_text=n, raw_name=n) for n in names]
     kept = [i.raw_name for i in ocr_yejin.drop_noise_items(items)]
     assert kept == ["Monurol", "오엔지", "LactiCare-HC"]  # 이름일 수 있는 것만 남겨 사용자 확인
+
+
+def test_complex_strength_product_gets_brand_alias():
+    row = {"item_seq": "T0040", "item_name": "로수젯정10/5밀리그램", "is_prescription": True, "cancel_status": None}
+    product = ocr_yejin._product(row)
+    assert product["brand_name"] == "로수젯" and product["base_name"] == "로수젯정"
+    assert product["complex_tail"] == "105mg"  # '10/5mg'를 정규화한 값
+    assert product["name"] == "로수젯정10/5밀리그램"

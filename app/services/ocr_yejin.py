@@ -100,6 +100,15 @@ def _product(r: dict[str, Any]) -> dict[str, Any]:
             "status": "정상",
         }
     )
+    if product.get("complex_strength") and not product["brand_name"]:
+        # 복합 함량 제품('로수젯정10/5밀리그램'): 엔진은 함량을 떼지 않아 '로수젯정' 별칭이 없었음
+        stripped = re.sub(r"[\d.,/]+(mg|g|mcg|%)?$", "", product["short_name"])
+        form = next((f for f in product_index.FORMS if stripped.endswith(f) and len(stripped) > len(f)), "")
+        if form:
+            product["complex_tail"] = product["short_name"][len(stripped) :]  # '105mg' (10/5mg)
+            product["base_name"] = stripped
+            product["brand_name"] = stripped[: -len(form)]
+            product["dosage_form"] = form
     if not product["brand_name"]:
         base = product["base_name"]
         form = next((f for f in EXTRA_FORMS if base.endswith(f) and len(base) > len(f)), "")
@@ -233,10 +242,13 @@ async def name_candidates(payload: dict[str, Any]) -> tuple[list[dict[str, Any]]
         pages = pages_from_payload(payload)
         engine = await get_engine()
         hits = [h for h in engine.candidates(pages) if not _ingredient_fuzzy(h, pages, _cache.ingredients)]
+        observed = {product_index.norm(t["text"]) for p in pages for t in p["tokens"]}
         for h in hits:
             row = engine.rows[str(h["item_seq"])]
             h["status"] = row.get("permit_status", "정상")
             _fix_unit_conflict(h, row)
+            if row.get("complex_tail") and row["complex_tail"] in observed:
+                h["score"] = round(h["score"] + 0.05, 4)  # 사진에 '10/5mg'처럼 복합 함량이 그대로 있으면 그 제품 우선
         hits.sort(key=lambda h: (h["selection_blocked"], -h["score"], h["name"], h["item_seq"]))
         return hits, pages
     except Exception:
