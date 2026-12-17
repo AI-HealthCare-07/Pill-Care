@@ -1,6 +1,7 @@
 // 챗봇 API 클라이언트. 로그인 토큰·대화 ID는 localStorage에 보관한다 (막혀 있어도 동작).
 // 챗봇 대화는 회원 전용: 로그인(POST /api/v1/auth/login)으로 받은 access_token을
-// 주소 끝에 #token=... 으로 한 번 붙여 열면 저장된다.
+// 주소 끝에 #token=... 으로 한 번 붙여 열면 저장된다. 토큰이 없으면 화면에서
+// '데모 계정으로 시작'(POST /api/v1/auth/demo, 팀 프론트의 '데모 계정으로 둘러보기'와 같은 API)을 누를 수 있다.
 // (#뒤의 값은 서버로 전송되지 않아 접속 로그·Referer에 남지 않는다. ?token= 은 쓰지 않는다.)
 const BASE = "/api/v1/chatbot";
 export const TOKEN_KEY = "pillcare.accessToken";
@@ -71,6 +72,20 @@ export async function sendMessage({ question, chatSessionId, itemSeqs, presetId 
     },
   });
   saveValue(SESSION_KEY, data.chat_session_id);
+  return data;
+}
+
+// 데모 계정 토큰을 받아 저장한다. 다른 사용자의 대화 ID가 남아 있으면 쓸 수 없으므로 지운다
+export async function demoLogin() {
+  const res = await fetch("/api/v1/auth/demo", { method: "POST", headers: { Accept: "application/json" } });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.access_token) {
+    const err = new Error(data.error_detail || `HTTP ${res.status}`);
+    err.status = res.status;
+    throw err;
+  }
+  saveValue(TOKEN_KEY, data.access_token);
+  saveValue(SESSION_KEY, null);
   return data;
 }
 
