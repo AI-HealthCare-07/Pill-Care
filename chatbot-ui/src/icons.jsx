@@ -1,4 +1,4 @@
-// 목업(docs/design/pillcare-mockup.html)의 아이콘을 그대로 옮김
+// 목업(docs/design/pillcare-mockup.html)의 아이콘 + v5(frontend_v5/index.html) 아이콘 일부
 const PATHS = {
   home: <path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />,
   pill: (
@@ -26,12 +26,19 @@ const PATHS = {
     </g>
   ),
   send: <path d="M4 12l16-8-6 16-3-7z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />,
+  doc: <path d="M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />,
+  car: (
+    <g fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M5 16v-4l2-5h10l2 5v4" />
+      <path d="M3 16h18v2a1 1 0 0 1-1 1h-2v-3M6 16v3H4a1 1 0 0 1-1-1v-2" />
+    </g>
+  ),
   spark: <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" fill="currentColor" />,
 };
 
-export default function Icon({ name, size = 24 }) {
+export default function Icon({ name, size = 24, className }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+    <svg className={className} width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" focusable="false">
       {PATHS[name]}
     </svg>
   );
