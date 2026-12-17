@@ -10,7 +10,7 @@ const PRESETS = {
     { button_number: 2, preset_id: "Q2", question_text: "운전할 때 주의할 사항이 있나요?", voice_trigger_phrases: [] },
   ],
 };
-const DRUG = { item_seq: "1", item_name: "페니라민정", driving_class: "DW-03", driving_label: "운전 관련 증상 주의" };
+const DRUG = { item_seq: "1", item_name: "페니라민정", driving_class: "DW-03", driving_label: "집중 주의" };
 const ANSWER = {
   chat_session_id: 1,
   message_id: 2,

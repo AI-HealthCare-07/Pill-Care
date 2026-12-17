@@ -12,8 +12,8 @@ from typing import Any
 from app.models.drugs import DrivingWarningType
 from app.services.chatbot.text_utils import TAG_PATTERNS, chunk_tags, split_chunks, split_sentences
 from app.services.chatbot.types import DrivingCaution, DrugInfo, Evidence, Intent
-from app.services.chatbot.validate import DRIVING_LABELS, SOURCE_NAME
-from app.services.driving_warning import classify_sentence
+from app.services.chatbot.validate import DRIVING_LABELS, NOT_ANALYZED, SOURCE_NAME
+from app.services.driving_warning import classify_driving_sentence, is_heading, is_no_effect
 
 SENTENCE_CHARS = 250
 FACT_SCORE = 10.0  # 정형 데이터는 원문 문장보다 앞에 둔다
@@ -44,14 +44,17 @@ def raw_texts(bundle: dict[str, Any]) -> dict[str, str]:
 
 
 def drug_info(bundle: dict[str, Any]) -> DrugInfo:
-    """안전 규칙용 약 요약. 운전주의 분류는 '넓게' 기준(경고를 놓치지 않는 쪽)을 쓴다."""
-    driving_class = (bundle.get("driving") or {}).get("code_broad") or "DW-04"
+    """안전 규칙용 약 요약. 운전주의 분류는 '넓게' 기준(경고를 놓치지 않는 쪽)을 쓴다.
+
+    분류가 아직 없는 약(dw_code_broad NULL)은 DW-04(주의 없음)로 바꾸지 않고 빈 값으로 둔다.
+    결과 화면도 분석 전 약에는 '주의 없음' 이름표를 숨긴다 (#34)."""
+    driving_class = (bundle.get("driving") or {}).get("code_broad") or NOT_ANALYZED
     combined = " ".join(raw_texts(bundle).values())
     return DrugInfo(
         item_seq=bundle["item_seq"],
         item_name=bundle["item_name"],
         driving_class=driving_class,
-        has_driving_warning=driving_class != "DW-04",
+        has_driving_warning=driving_class in CODE_TYPE,
         has_drowsiness=driving_class == "DW-02" or bool(TAG_PATTERNS["drowsy"].search(combined)),
         has_alcohol=bool(TAG_PATTERNS["alcohol"].search(combined)),
     )
@@ -215,18 +218,14 @@ def select_evidence(bundle: dict[str, Any], intent: Intent, question: str, k: in
 
 # 운전주의 문구 부각
 DRIVING_SECTIONS = ["WARNING", "CAUTION", "SIDE_EFFECT"]
-DRIVING_TYPE_ORDER = [
-    DrivingWarningType.AVOID_DRIVING,
-    DrivingWarningType.DROWSINESS,
-    DrivingWarningType.DIZZINESS_VISION,
-]
-# 화면 부각용 문장 판별 (운전주의 API의 classify_sentence를 기본으로, 전처리 데이터 감사에서 놓치거나
-# 잘못 잡은 표현을 챗봇 쪽에서 보완한다: '어지럼'·'졸림'·'현훈' 누락, 단독 '저혈압'·'암시야' 오탐 등)
-_AVOID_MORE = re.compile(
-    r"(운전|자동차|기계(?:적인)?\s*(?:조작|사용|작동)|기계(?:\s*등)?[을를]\s*(?:조작|작동)|중장비|기계류).{0,60}?"
-    r"(피해야|피한다|피하|삼가|안\s*(?:된다|됩니다|되며)|영향을\s*(?:줄|미칠|끼칠)\s*수|영향을\s*미친다|"
-    r"장애를\s*일으킬|저해|알고\s*있어야|반응하는지|신중|유의|주의|고려|평가되어야|(?:을|를)\s*하지\s*(?:않|말))"
-)
+# 화면 부각용 문장 판별: 운전·기계 조작 문장은 운전주의 API와 같은 기준(classify_driving_sentence, 12/17 회의:
+# '피하라·하지 마라'만 운전 회피, '주의하라'는 졸음이면 졸음 주의, 그 밖은 집중 주의)으로 보고,
+# 운전 단어가 없는 부작용 문장은 아래 단어로 본다 ('어지럼'·'졸림'·'현훈' 보완, 단독 '저혈압'·'암시야' 오탐 제외 등)
+# 운전주의 API의 운전 단어에 없는 표현 ("자동차, 기계 등을 작동할 시에는 주의한다")
+_DRIVE_MORE = re.compile(r"자동차|기계(?:\s*등)?[을를]\s*(?:조작|작동)|기계적인\s*(?:조작|사용)")
+# 운전 문장으로 볼 단어 (실제 종류는 classify_driving_sentence가 정한다)
+_DRIVING_TEXT = re.compile(r"운전|자동차|기계|중장비|위험(?:이|을)?\s*(?:수반|따르)")
+_AVOID_MORE = re.compile(r"피[하해할함한합]|삼가|금지|하지\s*(?:말|마|않도록)|(?:하면|해서는)\s*안\s*(?:된다|됩니다)")
 _DROWSY_WORD = re.compile(
     r"졸음|졸림|(?<![가-힣])졸(?:리|린)|(?<![가-힣])기면|몽롱|혼몽|진정\s*(?:작용|효과|감)|나른|수면\s*유도|잠이\s*오"
 )
@@ -244,6 +243,8 @@ _NOT_CAUTION = re.compile(
     r"진정\s*(?:작용|효과)이\s*(?:요구|필요)|다음과\s*같(?:다|았다)\s*[.:]?\s*$|"
     r"무시해도|권장\s*용량에서는\s*안전|음주운전\s*판정|운전기사"
 )
+# 운전 단어가 있어도 복용자의 운전 이야기가 아닌 문장 (운반 규정의 '운전기사', 음주운전 측정)
+_NOT_DRIVING_CONTEXT = re.compile(r"음주운전\s*판정|운전기사")
 _OTHER_SITUATION = re.compile(
     r"과량\s*(?:투여|복용)|과다\s*(?:투여|복용)|대량\s*투여|중독\s*시|쇽|쇼크|아나필락|금단\s*증상|주사침|심리적\s*반응|"
     r"세로토닌\s*증후군|MAO\s*(?:억제제|저해제)|리네졸리드|메틸렌\s*블루|젖산\s*산증|대사성\s*산증|"
@@ -266,12 +267,12 @@ _TABLE_NOISE = re.compile(r"[<>≤≥]?[\d.,%()\[\]/명건\s~-]*|흔하게|드�
 _DRIVING_WORD = re.compile(f"운전|기계\\s*조작|{_DROWSY_WORD.pattern}|{_DIZZY_WORD.pattern}")
 # 원문에 섞여 들어온 편집기 데이터 (예: {"cp":"0000…","ch":[{"t":"호흡 곤란"}]})
 _MARKUP = re.compile(r'[{\[]"|"[}\]]|":\s*[{\["]')
-# drug_safety_flags 칸 → (찾을 문장 종류, 화면 이름). 값은 True(Y)/False(N)/None(모름)
-SAFETY_FLAG_FIELDS = [
-    ("drive_caution", DrivingWarningType.AVOID_DRIVING, "운전주의"),
-    ("drowsiness", DrivingWarningType.DROWSINESS, "졸음"),
-    ("dizziness", DrivingWarningType.DIZZINESS_VISION, "어지러움"),
-]
+# 약 분류(dw_code_broad) → 먼저 보여 줄 문장 종류 (운전주의 API의 relevant_warnings와 같은 순서)
+CODE_TYPE = {
+    "DW-01": DrivingWarningType.AVOID_DRIVING,
+    "DW-02": DrivingWarningType.DROWSINESS,
+    "DW-03": DrivingWarningType.DIZZINESS_VISION,
+}
 MAX_DRIVING_SENTENCES = 2
 MAX_HIGHLIGHT_CHARS = 150  # 이보다 긴 부작용 나열 문장은 운전 관련 항목 주변만 보여 준다
 HIGHLIGHT_WINDOW = 2  # 쉼표로 나뉜 항목 앞뒤 몇 개까지
@@ -288,10 +289,23 @@ def _driving_sentences(text: str) -> list[str]:
     return [p for p in cut if p]
 
 
+def _is_driving(text: str) -> bool:
+    return bool(_DRIVING_TEXT.search(text))
+
+
 def _word_type(text: str) -> DrivingWarningType | None:
-    """단어만 보고 고른 종류 (문장 길이·문맥은 보지 않음). 운전 회피 → 졸음 → 어지러움·시야 순."""
-    if classify_sentence(text) == DrivingWarningType.AVOID_DRIVING or _AVOID_MORE.search(text):
-        return DrivingWarningType.AVOID_DRIVING
+    """단어만 보고 고른 종류 (문장 길이·문맥은 보지 않음).
+
+    운전·기계 조작 문장은 운전주의 API 기준(회피 → 졸음 → 그 밖의 운전 주의는 집중 주의),
+    그 밖의 문장은 졸음 → 어지러움·시야 단어로."""
+    if _is_driving(text):
+        wtype = classify_driving_sentence(text)
+        if wtype is not None:
+            return wtype
+        if _DRIVE_MORE.search(text) and not is_heading(text) and not is_no_effect(text):
+            if _AVOID_MORE.search(text):
+                return DrivingWarningType.AVOID_DRIVING
+            return DrivingWarningType.DROWSINESS if _DROWSY_WORD.search(text) else DrivingWarningType.DIZZINESS_VISION
     if _DROWSY_WORD.search(text):
         return DrivingWarningType.DROWSINESS
     if _DIZZY_WORD.search(text) or (_HYPOTENSION_EVENT.search(text) and not _PATIENT_GROUP.search(text)):
@@ -299,16 +313,29 @@ def _word_type(text: str) -> DrivingWarningType | None:
     return None
 
 
+def _not_caution(sentence: str) -> bool:
+    """운전 근거로 보여 주지 않을 문장 (영향 없음·연구 안 됨 등).
+
+    운전주의 API가 운전 문장으로 본 것은 그 판단을 따른다: "…연구되지 않았으나 어지러움이 나타날 수 있으므로
+    운전 시 주의해야 한다"는 뒤쪽이 주의 문장이라 보여 준다 (classify_driving_sentence)."""
+    if _NOT_DRIVING_CONTEXT.search(sentence):
+        return True
+    if _is_driving(sentence) and classify_driving_sentence(sentence) is not None:
+        return False
+    return bool(_NOT_CAUTION.search(sentence)) or (_is_driving(sentence) and is_no_effect(sentence))
+
+
 def caution_type(sentence: str) -> DrivingWarningType | None:
     """화면에 운전주의 근거로 보여 줄 만한 문장이면 그 종류, 아니면 None.
 
     소제목처럼 짧은 문장, 영향이 없다는 문장은 빼고, 과량투여·쇽 같은 다른 상황 문장은 운전 문장이 아니면 뺀다."""
     wtype = _word_type(sentence)
+    driving = _is_driving(sentence)
     short = len(sentence) < _MIN_SENTENCE_CHARS and not sentence.endswith(".")
-    heading = short and (wtype == DrivingWarningType.AVOID_DRIVING or not _LIST_LINE.search(sentence))
-    if heading or _NOT_CAUTION.search(sentence):
+    heading = short and (driving or not _LIST_LINE.search(sentence))
+    if heading or _not_caution(sentence):
         return None  # 소제목("1) 운전 및 기계조작시 주의")이거나 영향이 없다는 문장
-    if wtype != DrivingWarningType.AVOID_DRIVING:
+    if not driving:
         related = [c for c in _CLAUSE_SPLIT.split(sentence) if _word_type(c)] or [sentence]
         if any(_OTHER_SITUATION.search(c) for c in related):
             return None
@@ -376,53 +403,32 @@ def _same(a: str, b: str) -> bool:
     return a in b or b in a
 
 
-def flagged_types(flags: dict[str, Any] | None) -> list[DrivingWarningType] | None:
-    """전처리 주의 플래그(drug_safety_flags) → 찾을 문장 종류 (운전 회피 → 졸음 → 어지러움 순).
-
-    Y가 하나라도 있으면 Y인 종류만, 셋 다 N이면 빈 목록(부각 안 함).
-    플래그가 없거나 Y 없이 빈 값(모름)이 섞여 있으면 None: 운전주의 분류(dw_code_broad)로 판단한다."""
-    if not flags:
-        return None
-    values = [flags.get(field) for field, _, _ in SAFETY_FLAG_FIELDS]
-    if any(v is True for v in values):
-        return [wtype for (_, wtype, _), v in zip(SAFETY_FLAG_FIELDS, values, strict=True) if v is True]
-    if all(v is False for v in values):
-        return []
-    return None
-
-
-def _candidate_type(sentence: str, rank: dict[DrivingWarningType, int], *, stored: bool) -> DrivingWarningType | None:
-    """후보 문장의 종류: 문장에 나온 종류 중 보여 줄 수 있는(rank에 있는) 가장 앞 종류.
+def _candidate_type(sentence: str, *, stored: bool) -> DrivingWarningType | None:
+    """후보 문장의 종류 (보여 줄 문장이 아니면 None).
 
     저장된 문장(drug_driving_warnings)은 운전주의 API가 이미 고른 것이라 영향이 없다는 문장만 거른다."""
     if stored:
-        if not sentence or _NOT_CAUTION.search(sentence):
+        if not sentence or _not_caution(sentence):
             return None
-        return caution_type(sentence) or next(iter(rank))
-    if caution_type(sentence) is None:
-        return None
-    return min((t for t in _covered(sentence) if t in rank), key=rank.__getitem__, default=None)
+        return caution_type(sentence) or DrivingWarningType.DIZZINESS_VISION
+    return caution_type(sentence)
 
 
-def driving_cautions(bundle: dict[str, Any], flags: dict[str, Any] | None = None) -> DrivingCaution | None:
+def driving_cautions(bundle: dict[str, Any]) -> DrivingCaution | None:
     """운전주의 약의 운전 관련 원문 문장.
 
-    대상: 전처리 주의 플래그(flags: 운전주의·졸음·어지러움 Y/N)가 있으면 그것으로, 없거나 모름이면
-    운전주의 분류(넓게 기준 DW-01~03)로 정한다. 플래그가 셋 다 N이거나 분류가 DW-04면 None.
+    대상과 이름: 운전주의 분류(dw_code_broad)가 DW-01~03인 약. 결과 화면(운전주의 API)과 같은 등급을 쓴다.
     문장: DB에 저장된 운전주의 문장(drug_driving_warnings) → WARNING·CAUTION·SIDE_EFFECT 원문 문장 중
-    caution_type으로 고른 것. 플래그가 있으면 Y인 종류와 운전 회피 문장만, 없으면 모든 종류를
-    운전 회피 → 졸음 → 어지러움·시야 순으로 쓰고, 표·통계 문장은 다른 문장이 없을 때만 쓴다.
+    caution_type으로 고른 것. 결과 화면(relevant_warnings)처럼 운전·기계 조작 문장 → 약 분류와 같은 종류 순으로
+    쓰고, 둘 다 없을 때만 다른 문장을 쓴다. 표·통계 문장은 뒤로 미룬다.
     두 번째 문장은 첫 문장에 없던 종류일 때만 붙인다 (최대 2개).
     근거(evidence)에는 원문 문장 전체를, 화면용 sentences에는 관련 부분만(highlight) 둔다.
     대상인데 문장을 못 찾으면 문장 없이 이름만 돌려준다."""
     code = (bundle.get("driving") or {}).get("code_broad") or "DW-04"
-    types = flagged_types(flags)
-    if types == [] or (types is None and code == "DW-04"):
+    code_type = CODE_TYPE.get(code)
+    if code_type is None:
         return None
-    if types:
-        label = "·".join(name for (_, wtype, name) in SAFETY_FLAG_FIELDS if wtype in types)
-    else:
-        label = DRIVING_LABELS.get(code, "")
+    label = DRIVING_LABELS.get(code, "")
     text_ids: dict[str, int] = {sec: t["text_id"] for sec, t in bundle.get("texts", {}).items() if t.get("text_id")}
     found: list[Evidence] = []
 
@@ -438,9 +444,6 @@ def driving_cautions(bundle: dict[str, Any], flags: dict[str, Any] | None = None
             )
         )
 
-    # 보여 줄 종류: 플래그가 있으면 Y인 종류 + 운전 회피 문장, 없으면 모든 종류 (앞일수록 먼저)
-    allowed = [*types, DrivingWarningType.AVOID_DRIVING] if types else list(DRIVING_TYPE_ORDER)
-    rank = {t: i for i, t in enumerate(dict.fromkeys(allowed))}
     stored = [
         (w.get("section") or "CAUTION", (w.get("text") or "").strip())
         for w in (bundle.get("driving") or {}).get("warnings") or []
@@ -449,14 +452,20 @@ def driving_cautions(bundle: dict[str, Any], flags: dict[str, Any] | None = None
     found_in_text = [
         (sec, sentence) for sec in DRIVING_SECTIONS for sentence in _driving_sentences(texts.get(sec) or "")
     ]
-    candidates = []  # (정렬 키, 섹션, 문장, 종류): 저장된 문장 → 종류 순위 → 표·통계는 뒤로 → 원문 순서
+    candidates = []  # (정렬 키, 섹션, 문장, 종류, 우선 문장인지): 운전 문장 → 같은 종류 → 저장된 문장 → 표·통계는 뒤로
     for i, (sec, sentence) in enumerate(stored + found_in_text):
-        wtype = _candidate_type(sentence, rank, stored=i < len(stored))
-        if wtype is not None:
-            low = _is_low_rank(sentence) or bool(_DANGLING.search(sentence))
-            candidates.append(((i >= len(stored), rank[wtype], low, i), sec, sentence, wtype))
+        wtype = _candidate_type(sentence, stored=i < len(stored))
+        if wtype is None:
+            continue
+        same, driving = wtype == code_type, _is_driving(sentence)
+        low = _is_low_rank(sentence) or bool(_DANGLING.search(sentence))
+        key = (not driving, not same, i >= len(stored), low, i)
+        candidates.append((key, sec, sentence, wtype, same or driving))
+    # 약 분류와 같은 종류나 운전 문장이 있으면 그것만 (결과 화면과 같은 근거), 없으면 다른 문장도
+    if any(c[4] for c in candidates):
+        candidates = [c for c in candidates if c[4]]
     shown: list[DrivingWarningType] = []  # 이미 보여 준 문장에 나온 종류
-    for _, sec, sentence, wtype in sorted(candidates, key=lambda c: c[0]):
+    for _, sec, sentence, wtype, _ in sorted(candidates, key=lambda c: c[0]):
         if len(found) >= MAX_DRIVING_SENTENCES:
             break
         # 두 번째 문장은 첫 문장에 없던 종류를 새로 보여 줄 때만 (같은 말 반복 방지)

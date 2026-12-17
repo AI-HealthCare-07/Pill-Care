@@ -3,7 +3,6 @@
 from typing import Any
 
 from app.models.chat import SafetyFlag
-from app.models.drugs import DrugSafetyFlag
 from app.repositories.drug_repository import drug_summaries, get_drug_bundles
 from app.services.chatbot.drug_lookup import find_candidates, guess_mentions
 from app.services.chatbot.generate import generate, to_answer_text
@@ -78,14 +77,6 @@ FOLLOWUPS: dict[str, list[str]] = {
 }
 _ALERT_TAGS = ("driving", "drowsy", "dizzy")
 MAX_EVIDENCE = 6
-
-
-async def _safety_flags(item_seqs: list[str]) -> dict[str, dict[str, Any]]:
-    """전처리 주의 플래그(drug_safety_flags) {item_seq: 행}. 없는 약은 빠진다."""
-    rows = await DrugSafetyFlag.filter(item_seq__in=item_seqs).values(
-        "item_seq", "drive_caution", "drowsiness", "dizziness"
-    )
-    return {r["item_seq"]: r for r in rows}
 
 
 async def _selected(item_seqs: list[str]) -> list[DrugCandidate]:
@@ -227,8 +218,7 @@ async def answer_turn(
     targets = turn_drugs or state.item_seqs
     bundles = await get_drug_bundles(targets)
     all_bundles = bundles if set(targets) == set(state.item_seqs) else await get_drug_bundles(state.item_seqs)
-    flags = await _safety_flags(state.item_seqs)
-    cautions = [c for b in all_bundles if (c := driving_cautions(b, flags.get(b["item_seq"]))) is not None]
+    cautions = [c for b in all_bundles if (c := driving_cautions(b)) is not None]
     evidence = _gather_evidence(bundles, intent, question)
 
     # 8. 생성 → 안전 고지

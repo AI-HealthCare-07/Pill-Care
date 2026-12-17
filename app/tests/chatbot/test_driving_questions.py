@@ -4,7 +4,7 @@
 |------|---------|---------------|
 | Q1 감기약 먹고 운전 | 테스트코감정(A) | DW-02 졸음 주의 |
 | Q2 처방약 중 운전 금지 약 | A + 테스트소화정(B) + 검증용무용법정(F) | DW-02 / DW-04 / DW-01 |
-| Q3 먹고 장거리 운전 | 테스트소화정(B) | DW-04 확인 필요 |
+| Q3 먹고 장거리 운전 | 테스트소화정(B) | DW-04 주의 없음 |
 | Q4 어지러움과 출퇴근 운전 | 테스트두통캡슐(C) | DW-03(넓은 분류) |
 | Q5 두 약 함께 먹고 다음 날 운전 | A + C | DW-02 + DW-03 |
 """
@@ -53,13 +53,13 @@ class TestDrivingQuestions(TestCase):
         )
         by_seq = {c.item_seq: c for c in r.driving_cautions}
         assert set(by_seq) == {A, F}  # 운전주의 미확인(DW-04) 소화정은 빠진다
-        assert by_seq[F].driving_label == "운전 회피" and by_seq[F].sentences == [AVOID_SENTENCE]
+        assert by_seq[F].driving_label == "운전 삼가" and by_seq[F].sentences == [AVOID_SENTENCE]
         assert by_seq[F].evidence[0].section == "WARNING"
         assert f"[운전주의] 검증용무용법정: {AVOID_SENTENCE}" in r.answer.split("\n")[:2]
         assert r.caution_card is not None
 
     async def test_q3_no_driving_info_is_not_called_safe(self):
-        """Q3. 먹고 30분 뒤 장거리 운전 괜찮을까요? → 정보 없음 ≠ 안전, '확인 필요' 고지."""
+        """Q3. 먹고 30분 뒤 장거리 운전 괜찮을까요? → '주의 없음' ≠ 안전 고지."""
         r = await answer_turn(ChatState(), [], "테스트소화정 먹고 30분 뒤에 장거리 운전 예정인데 괜찮을까요?")
         assert r.state.item_seqs == [B]
         assert r.driving_cautions == []
@@ -87,6 +87,6 @@ class TestDrivingQuestions(TestCase):
         assert {c.item_seq for c in r.driving_cautions} == {A, C}
         head = r.answer.split("\n")[:2]
         assert all(line.startswith("[운전주의]") for line in head)
-        assert r.summary.count("확인 필요") <= 1  # '확인 필요' 문장이 두 번 붙지 않는다
+        assert r.summary.count(NO_DRIVING_TEXT_NOTICE) <= 1  # '주의 없음' 고지가 두 번 붙지 않는다
         assert not has_forbidden(r.summary)
         assert r.caution_card is not None

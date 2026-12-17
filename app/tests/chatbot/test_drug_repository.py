@@ -1,6 +1,9 @@
 from tortoise.contrib.test import TestCase
 
+from app.dtos.chatbot import DrugItem
+from app.models.drugs import Drug
 from app.repositories.drug_repository import drug_summaries, get_drug_bundles
+from app.services.chatbot.retrieve import drug_info
 from app.tests.chatbot.seed import A, C, F, seed_drugs
 
 
@@ -36,3 +39,13 @@ class TestDrugRepository(TestCase):
             {"item_seq": C, "item_name": "테스트두통캡슐", "driving_class": "DW-03"},
             {"item_seq": F, "item_name": "검증용무용법정", "driving_class": "DW-01"},
         ]
+
+    async def test_unanalyzed_drug_is_not_shown_as_no_caution(self):
+        # 운전주의 분류 전(dw_code_broad NULL) 약은 DW-04 '주의 없음'(녹색)으로 바꾸지 않는다 (결과 화면 #34와 같게)
+        await Drug.filter(item_seq=A).update(dw_code_broad=None)
+        (row,) = await drug_summaries([A])
+        assert row["driving_class"] == ""
+        assert DrugItem(**row).driving_label == "분석 전"
+        (bundle,) = await get_drug_bundles([A])
+        info = drug_info(bundle)
+        assert info.driving_class == "" and info.has_driving_warning is False

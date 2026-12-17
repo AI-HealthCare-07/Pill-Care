@@ -1,6 +1,6 @@
 import { ApiError, NotReadyError, getDrug } from "../api.js";
 import { addCandidate, state } from "../state.js";
-import { DISCLAIMER, DW, dwBadge, errorNotice, fmtDate, h, highlight, icon, prepNotice, srcLabel } from "../ui.js";
+import { DISCLAIMER, DW, DW_DESC, dwBadge, errorNotice, fmtDate, h, highlight, icon, prepNotice, srcLabel } from "../ui.js";
 
 const val = (v) => (v ? h("div", { class: "v" }, v) : h("div", { class: "v unknown" }, "미확인"));
 const dose = (k, v) => h("div", { class: "dose" }, h("div", { class: "k" }, k), val(v));
@@ -39,11 +39,11 @@ export default async function drug({ args }) {
 
   /* ---- 운전 주의 ---- */
   const cautionCard = h("section", { class: `card warn-card ${(DW[code] || DW["DW-04"]).cls} stack`, style: "gap:12px" },
-    h("div", { class: "row" }, dwBadge(code), analyzed ? srcLabel("official") : null),
+    h("div", { class: "row" }, analyzed ? dwBadge(code) : null, analyzed ? srcLabel("official") : null), // 분석 전에는 '주의 없음'으로 보이지 않게 이름표를 숨김
     plain ? h("div", null, h("div", { class: "row", style: "margin-bottom:4px" }, srcLabel("ai")), h("p", { style: "font-weight:500" }, plain)) : null,
     code === "DW-04"
       ? h("p", { class: "muted small" }, analyzed
-        ? "공식 자료에서 졸음 관련 주의사항을 확인하지 못했어요. 확인되지 않았다고 해서 졸음이 없거나 운전해도 안전하다는 뜻은 아니에요. 의사·약사에게 확인해 주세요."
+        ? `${DW_DESC["DW-04"]} 주의 문구가 없다고 해서 운전해도 안전하다는 뜻은 아니에요.`
         : "아직 운전 주의 분석 전이에요. 처방전을 제출하면 운전 관련 주의문구를 분석해 보여 드려요.")
       : null,
     spans.map((s) => h("blockquote", { style: "margin:0;padding-left:12px;border-left:3px solid var(--line)" },

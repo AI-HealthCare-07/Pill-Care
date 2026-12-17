@@ -3,8 +3,9 @@
 from tortoise.contrib.test import TestCase
 
 from app.models.drugs import DrivingCheckStatus, DrivingCode, Drug, DrugText, TextSection, TextSource
+from app.services.driving_warning import classify_drug
 from app.services.drug_text import load_sections
-from scripts.load_preprocessed import driving_code, split_list, split_precautions, to_decimal, to_int
+from scripts.load_preprocessed import split_list, split_precautions, to_decimal, to_int
 
 PRECAUTIONS = """1. 경고
 1) 매일 3잔 이상 술을 마시는 사람은 의사와 상의할 것.
@@ -35,11 +36,14 @@ def test_precautions_without_titles_go_to_caution() -> None:
     assert split_precautions("  졸음이 올 수 있으니 주의  ") == [(TextSection.CAUTION, "졸음이 올 수 있으니 주의")]
 
 
-def test_driving_code_from_flags() -> None:
-    def code(d, s, z):
-        return driving_code({"drive_caution": d, "drowsiness": s, "dizziness": z})
+def test_driving_code_from_flags_when_text_has_no_driving_sentence() -> None:
+    """원문에 운전 문장이 없으면 플래그로 (12/17 회의: 운전주의 Y만으로는 DW-01이 아님)."""
 
-    assert code(True, True, True) == (DrivingCode.DW_01, DrivingCheckStatus.WARNING_FOUND)
+    def code(d, s, z):
+        return classify_drug({}, {"drive_caution": d, "drowsiness": s, "dizziness": z})
+
+    assert code(True, True, True) == (DrivingCode.DW_02, DrivingCheckStatus.WARNING_FOUND)
+    assert code(True, False, False) == (DrivingCode.DW_03, DrivingCheckStatus.WARNING_FOUND)
     assert code(False, True, True) == (DrivingCode.DW_02, DrivingCheckStatus.WARNING_FOUND)
     assert code(None, None, True) == (DrivingCode.DW_03, DrivingCheckStatus.WARNING_FOUND)
     assert code(False, False, False) == (DrivingCode.DW_04, DrivingCheckStatus.NO_WARNING_TEXT)
