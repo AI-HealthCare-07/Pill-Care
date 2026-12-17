@@ -11,7 +11,8 @@
 테이블별 동작
 - drugs: item_seq 기준 upsert. id는 바뀌지 않는다 (처방 기록이 참조). 파일에 없는 약은 지우지 않는다.
   쉬운 요약(easy_summary)이 비어 있으면 e약은요 효능 문장으로 채운다 (e약은요는 보조 자료로 남김).
-  운전주의 코드(dw_code_*)는 08 시트의 운전주의·졸음·어지러움 Y/N에서 만든다.
+  운전주의 코드(dw_code_*)는 주의사항 원문의 운전 문장과 08 시트의 운전주의·졸음·어지러움 Y/N으로 정한다
+  (app/services/driving_warning.classify_drug, 12/17 회의 기준. 이미 적재한 DB는 scripts/reclassify_driving.py).
 - drug_texts: 출처 MFDS_DETAIL 행을 지우고 01_원문(긴 원문은 14_긴원문으로 이어 붙임)으로 다시 넣는다.
   주의사항은 'N. 제목' 줄로 나눠 경고·상호작용·부작용(이상반응)·주의사항 섹션에 넣는다. e약은요 행은 그대로 둔다.
 - drug_dosages·drug_ingredients·drug_symptoms·drug_side_effects·drug_actions: 파일의 약이면 지우고 다시 넣는다.
@@ -48,12 +49,11 @@ from tortoise.transactions import in_transaction  # noqa: E402
 from app.core.db.databases import TORTOISE_ORM  # noqa: E402
 from app.models.drugs import (  # noqa: E402
     DosageKind,
-    DrivingCheckStatus,
-    DrivingCode,
     ExtractedBy,
     TextSection,
     TextSource,
 )
+from app.services.driving_warning import classify_drug  # noqa: E402
 from scripts.load_safety_flags import SOURCE_NAME as FLAG_SOURCE_NAME  # noqa: E402
 
 csv.field_size_limit(sys.maxsize)  # 주의사항 원문 칸이 기본 한도(128KB)보다 긴 약이 있음
@@ -191,16 +191,6 @@ def split_precautions(text: str) -> list[tuple[TextSection, str]]:
     return [(s, "\n".join(parts)) for s, parts in blocks.items()]
 
 
-def driving_code(flags: dict[str, bool | None]) -> tuple[DrivingCode | None, DrivingCheckStatus]:
-    """운전주의 → DW-01, 졸음 → DW-02, 어지러움 → DW-03, 셋 다 N → DW-04. Y 없이 빈 값이 있으면 미분석."""
-    for field, code in (("drive_caution", "DW-01"), ("drowsiness", "DW-02"), ("dizziness", "DW-03")):
-        if flags[field] is True:
-            return DrivingCode(code), DrivingCheckStatus.WARNING_FOUND
-    if all(flags[f] is False for f in ("drive_caution", "drowsiness", "dizziness")):
-        return DrivingCode.DW_04, DrivingCheckStatus.NO_WARNING_TEXT
-    return None, DrivingCheckStatus.NOT_ANALYZED
-
-
 # ---------------------------------------------------------------------------
 # 파일 읽기
 # ---------------------------------------------------------------------------
@@ -254,11 +244,14 @@ def read_flags(seq: str, caution: dict[str, str]) -> dict[str, bool | None]:
     return flags
 
 
-def drug_row(seq: str, sheets: dict[str, Any], flags: dict[str, bool | None]) -> dict[str, Any]:
+def drug_row(
+    seq: str, sheets: dict[str, Any], flags: dict[str, bool | None], texts: list[dict[str, Any]]
+) -> dict[str, Any]:
     raw, prod, comp, shape = sheets["01"], sheets["02"], sheets["03"], sheets["09"]
     mains = sheets["04"]
     names = [clean(m["성분명_수정"]) or clean(m["성분명_자동추출"]) for m in mains]
-    code, status = driving_code(flags)
+    # 운전주의 코드: 원문 운전 문장 + 08 시트 Y/N (12/17 회의 기준, app/services/driving_warning.classify_drug)
+    code, status = classify_drug({str(t["section"]): t["raw_text"] for t in texts}, flags)
     upd = to_date(prod["변경일"])
     return {
         "item_seq": seq,
@@ -413,11 +406,12 @@ def build(dirs: list[Path]) -> dict[str, Any]:
             # 04·05·07 시트는 약 하나에 여러 행(list), 나머지는 한 행(dict)
             sheets: dict[str, Any] = {k: (v if k in ("04", "05", "07") else v[0]) for k, v in one.items() if k != "14"}
             flags = read_flags(seq, sheets["08"])
-            drug = drug_row(seq, sheets, flags)
+            texts = text_rows(seq, raw, long_text.get(seq), to_date(sheets["02"]["변경일"]))
+            drug = drug_row(seq, sheets, flags, texts)
             upd = drug["source_updated_at"]
             data["flags"].append({"item_seq": seq, **flags})
             data["drugs"].append(drug)
-            data["drug_texts"] += text_rows(seq, raw, long_text.get(seq), upd)
+            data["drug_texts"] += texts
             data["drug_dosages"] += dosage_rows(seq, sheets["07"], upd)
             data["drug_ingredients"] += ingredient_rows(seq, sheets["05"], stats)
             data["drug_symptoms"] += symptom_rows(seq, sheets["06"])
