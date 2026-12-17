@@ -123,12 +123,23 @@ export default function ChatPage() {
   const presetIdFor = (text) => presets.find((p) => p.question_text === text)?.preset_id;
 
   return (
-    <div className="app">
-      <main className="scroll">
-        <header>
-          <h1 className="title">복약 상담</h1>
-          <p className="sub">선택한 약을 참고해 답해요.</p>
+    <div className="app chatbot">
+      <main id="view" className="scroll">
+        <div className="stack">
+        <header className="page-head">
+          <div>
+            <p className="eyebrow">AI Consult</p>
+            <h1 className="title">AI 상담</h1>
+            <p className="sub">공식 의약품 정보를 바탕으로, 선택한 약 기준으로 답해 드려요.</p>
+          </div>
         </header>
+        <div className="notice drive">
+          <Icon name="car" size={20} className="ic" />
+          <div>
+            <b>운전 중에는 사용하지 마세요</b>
+            주행 중 휴대전화 조작은 위험합니다. 안전한 곳에 정차한 뒤 이용해 주세요.
+          </div>
+        </div>
 
         <DrugPicker selected={selected} onChange={setSelected} />
         <DrivingExamples
@@ -210,16 +221,17 @@ export default function ChatPage() {
         </div>
 
         {chips.length > 0 && (
-          <div className="quick" aria-label="추천 질문">
-            {chips.map((c) => (
-              <button key={c} type="button" disabled={loading} onClick={() => send(c, presetIdFor(c))}>
+          <div className="quick qbtns" aria-label="추천 질문">
+            {chips.map((c, i) => (
+              <button key={c} type="button" className="qbtn" disabled={loading} onClick={() => send(c, presetIdFor(c))}>
+                <span className="no" aria-hidden="true">
+                  {i + 1}
+                </span>
                 {c}
               </button>
             ))}
           </div>
         )}
-        <p className="disclaimer">AI 안내는 참고용이에요. 정확한 판단은 의사·약사와 상담하세요.</p>
-      </main>
 
       <form
         className="composer"
@@ -230,16 +242,20 @@ export default function ChatPage() {
       >
         <input
           type="text"
+          className="input"
           placeholder="궁금한 점을 물어보세요"
           aria-label="질문 입력"
           maxLength={500}
           value={input}
           onChange={(e) => setInput(e.target.value)}
         />
-        <button type="submit" aria-label="보내기" disabled={loading}>
-          <Icon name="send" size={22} />
+        <button type="submit" className="btn" aria-label="보내기" disabled={loading}>
+          <Icon name="send" size={20} />
         </button>
       </form>
+        <p className="disclaimer">AI 안내는 참고용이에요. 정확한 판단은 의사·약사와 상담하세요.</p>
+        </div>
+      </main>
       <TabBar />
     </div>
   );
