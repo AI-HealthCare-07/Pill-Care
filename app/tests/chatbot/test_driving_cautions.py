@@ -288,6 +288,18 @@ def test_meeting_rule_avoid_only_when_explicit():
     assert caution_type("복용 후 졸음이 나타날 수 있으므로 운전 및 기계조작 시 주의하십시오.") == T.DROWSINESS
     assert caution_type("복용 후 졸음이 나타날 수 있으므로 운전 및 기계조작을 피하십시오.") == T.AVOID_DRIVING
     assert caution_type("이 약은 운전 및 기계 사용 능력에 영향을 미치지 않거나 거의 미치지 않는다.") is None
+    # 운전주의 API와 같이: '연구되지 않았으나' 뒤에 회피·주의가 이어지면 근거 문장
+    assert (
+        caution_type("운전 능력에 대한 영향은 연구되지 않았으나, 어지러움을 경험하는 환자는 운전을 피해야 한다.")
+        == T.AVOID_DRIVING
+    )
+    assert (
+        caution_type(
+            "운전 능력에 대한 연구는 실시되지 않았으나, 때때로 실신, 현훈이 나타날 수 있으므로 운전 시 주의해야 한다."
+        )
+        == T.DIZZINESS_VISION
+    )
+    assert caution_type("이 약은 운반 시 운전기사가 응급조치 요령을 숙지해야 한다.") is None
 
 
 def test_words_inside_other_words_are_not_highlighted():

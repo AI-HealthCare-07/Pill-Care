@@ -240,6 +240,8 @@ _NOT_CAUTION = re.compile(
     r"진정\s*(?:작용|효과)이\s*(?:요구|필요)|다음과\s*같(?:다|았다)\s*[.:]?\s*$|"
     r"무시해도|권장\s*용량에서는\s*안전|음주운전\s*판정|운전기사"
 )
+# 운전 단어가 있어도 복용자의 운전 이야기가 아닌 문장 (운반 규정의 '운전기사', 음주운전 측정)
+_NOT_DRIVING_CONTEXT = re.compile(r"음주운전\s*판정|운전기사")
 _OTHER_SITUATION = re.compile(
     r"과량\s*(?:투여|복용)|과다\s*(?:투여|복용)|대량\s*투여|중독\s*시|쇽|쇼크|아나필락|금단\s*증상|주사침|심리적\s*반응|"
     r"세로토닌\s*증후군|MAO\s*(?:억제제|저해제)|리네졸리드|메틸렌\s*블루|젖산\s*산증|대사성\s*산증|"
@@ -308,6 +310,18 @@ def _word_type(text: str) -> DrivingWarningType | None:
     return None
 
 
+def _not_caution(sentence: str) -> bool:
+    """운전 근거로 보여 주지 않을 문장 (영향 없음·연구 안 됨 등).
+
+    운전주의 API가 운전 문장으로 본 것은 그 판단을 따른다: "…연구되지 않았으나 어지러움이 나타날 수 있으므로
+    운전 시 주의해야 한다"는 뒤쪽이 주의 문장이라 보여 준다 (classify_driving_sentence)."""
+    if _NOT_DRIVING_CONTEXT.search(sentence):
+        return True
+    if _is_driving(sentence) and classify_driving_sentence(sentence) is not None:
+        return False
+    return bool(_NOT_CAUTION.search(sentence)) or (_is_driving(sentence) and is_no_effect(sentence))
+
+
 def caution_type(sentence: str) -> DrivingWarningType | None:
     """화면에 운전주의 근거로 보여 줄 만한 문장이면 그 종류, 아니면 None.
 
@@ -316,7 +330,7 @@ def caution_type(sentence: str) -> DrivingWarningType | None:
     driving = _is_driving(sentence)
     short = len(sentence) < _MIN_SENTENCE_CHARS and not sentence.endswith(".")
     heading = short and (driving or not _LIST_LINE.search(sentence))
-    if heading or _NOT_CAUTION.search(sentence) or (driving and is_no_effect(sentence)):
+    if heading or _not_caution(sentence):
         return None  # 소제목("1) 운전 및 기계조작시 주의")이거나 영향이 없다는 문장
     if not driving:
         related = [c for c in _CLAUSE_SPLIT.split(sentence) if _word_type(c)] or [sentence]
@@ -391,7 +405,7 @@ def _candidate_type(sentence: str, *, stored: bool) -> DrivingWarningType | None
 
     저장된 문장(drug_driving_warnings)은 운전주의 API가 이미 고른 것이라 영향이 없다는 문장만 거른다."""
     if stored:
-        if not sentence or _NOT_CAUTION.search(sentence) or is_no_effect(sentence):
+        if not sentence or _not_caution(sentence):
             return None
         return caution_type(sentence) or DrivingWarningType.DIZZINESS_VISION
     return caution_type(sentence)
