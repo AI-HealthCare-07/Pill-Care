@@ -1,17 +1,24 @@
 import { lazyRawDrawers } from "./raw-drawer.js";
 import { NotReadyError, searchDrugs } from "../api.js";
 import { cancelChip, errorNotice, h, icon, prepNotice } from "../ui.js";
+import { glideTo } from "../scroll.js";
 
 const SIZE = 10;
 
 // 약 이름·성분명 직접 검색 (OCR이 실패해도 쓸 수 있어요)
 export default async function search({ args }) {
-  const q = (args[0] || "").trim();
+  let q = (args[0] || "").trim();
+  // 검색은 화면을 다시 그리지 않고 그 자리에서 결과만 바꿉니다 (화면이 위로 올라가거나 깜빡이지 않게).
+  // 주소는 pushState로 바꿔서 뒤로 가기·새로고침·공유 링크는 그대로 동작합니다.
   const form = h("form", { class: "row", role: "search", onsubmit: (e) => {
     e.preventDefault();
     const v = e.target.q.value.trim();
-    if (v.length === 1) { foot.replaceChildren(errorNotice("검색어는 2글자 이상 입력해 주세요.")); return; }
-    location.hash = v ? `#/search/${encodeURIComponent(v)}` : "#/search";
+    if (v.length === 1) { list.replaceChildren(); foot.replaceChildren(errorNotice("검색어는 2글자 이상 입력해 주세요.")); return; }
+    history.pushState(null, "", v ? `#/search/${encodeURIComponent(v)}` : "#/search");
+    q = v; pageNo = 0; shown = 0; list.replaceChildren();
+    if (!v) { foot.replaceChildren(); return; }
+    document.activeElement && document.activeElement.blur && document.activeElement.blur(); // 모바일 키보드 닫기
+    load();
   } },
     h("div", { class: "field", style: "flex:1;min-width:200px" },
       h("label", { class: "sr", for: "q" }, "약 이름 또는 성분명"),
@@ -20,11 +27,11 @@ export default async function search({ args }) {
 
   const head = h("header", { class: "page-head" },
     h("div", null, h("h1", null, "약 이름으로 찾기"), h("p", { class: "sub" }, "사진 인식이 어려울 때 약 이름으로 바로 확인해요.")));
+  let pageNo = 0, shown = 0;
   const list = h("ul", { class: "list", "aria-label": "검색 결과" });
   const foot = h("div", { class: "stack", "aria-live": "polite" });
   const page = h("div", { class: "stack" }, head, form, list, foot);
-  if (!q) return page;
-  if (q.length < 2) { foot.replaceChildren(errorNotice("검색어는 2글자 이상 입력해 주세요.")); return page; }
+  if (q.length === 1) { foot.replaceChildren(errorNotice("검색어는 2글자 이상 입력해 주세요.")); return page; }
 
   // 검색 결과도 다른 페이지로 넘어가지 않고, 누르면 아래로 펼쳐져 원문 서랍을 보여 줍니다.
   const row = (d) => {
@@ -37,10 +44,14 @@ export default async function search({ args }) {
         icon("chevron", "go")),
       h("div", { class: "stack med-body" }, body));
     lazyRawDrawers(host, body, d.item_seq);
+    // 약을 누르면 그 약이 화면 위쪽에 오도록 부드럽게 이동합니다 (펼친 내용이 아래로 길어지므로)
+    host.addEventListener("toggle", () => {
+      if (!host.open) return;
+      requestAnimationFrame(() => glideTo(host, { offset: 92 }));
+    });
     return h("li", null, host);
   };
 
-  let pageNo = 0, shown = 0;
   async function load() {
     foot.replaceChildren(h("p", { class: "muted", role: "status" }, "찾는 중이에요…"));
     try {
@@ -58,6 +69,6 @@ export default async function search({ args }) {
       foot.replaceChildren(e instanceof NotReadyError ? prepNotice(e) : errorNotice(e.message));
     }
   }
-  await load();
+  if (q) await load();
   return page;
 }

@@ -11,13 +11,13 @@
 - **실행**
 
 ```bash
-cd frontend
+cd frontend_v5
 node dev-server.mjs
 ```
 
-- 화면: http://localhost:5173
+- 화면: http://localhost:5178
 - `/api/*`는 백엔드(`http://localhost:8000`)로 프록시되어 CORS 설정이 필요 없음
-- 주소 변경: `BACKEND=http://localhost:8000 PORT=5173 node dev-server.mjs`
+- 주소 변경: `BACKEND=http://localhost:8000 PORT=5178 node dev-server.mjs`
 
 ## 2. 화면과 API (API 명세서 기준)
 
@@ -47,7 +47,7 @@ node dev-server.mjs
 ## 4. 파일 구조
 
 ```
-frontend/
+frontend_v5/
 ├── index.html          # 앱 틀, 아이콘 스프라이트
 ├── dev-server.mjs      # 개발 서버 + /api 프록시
 ├── css/                # tokens(색·간격) / base(레이아웃) / components
@@ -90,4 +90,3 @@ OCR이 준비되지 않아도 1차 확인 화면으로 넘어가 사진을 보�
 
 - **미구현**: 의약품 비교(`GET /drugs/compare`, P1), 음성 명령·TTS(2차), 관리자(`/admin/*`)
 - **제외**: 가이드 좋아요/싫어요 피드백(사용하지 않기로 결정, 챗봇 답변 👍/👎만 있음)
-- **git**: `frontend/`는 아직 커밋 이력이 없는 untracked 상태

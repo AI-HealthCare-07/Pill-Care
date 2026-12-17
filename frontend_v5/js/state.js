@@ -101,6 +101,7 @@ export function blankItem() {
     dose_per_time: "", dose_per_time_max: null, dose_unit: "", times_per_day: "", times_per_day_max: null,
     route: "", total_days: "", condition_text: "", daily_max: "", cautions: [],
     unconfirmed: [], match_status: "UNMATCHED", candidates: [], selected: null,
+    ocr_confidence: null, possible_repeat: false,
   };
 }
 

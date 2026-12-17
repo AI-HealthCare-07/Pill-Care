@@ -97,7 +97,7 @@ a.item:hover { background: var(--surface-2); }
 .card { backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
 
 /* 시작 화면: 사진을 화면 전체 배경으로, 큰 로고 글씨는 위쪽에 */
-body.bare { background: linear-gradient(180deg, rgba(14,18,48,.55) 0%, rgba(14,18,48,.62) 45%, rgba(14,18,48,.88) 100%), url("../img/landing-drive.jpg") 45% center/cover no-repeat fixed, var(--bg); }
+body.bare { background: linear-gradient(180deg, rgba(14,18,48,.55) 0%, rgba(14,18,48,.62) 45%, rgba(14,18,48,.88) 100%), url("../img/landing-drive.webp") 45% center/cover no-repeat fixed, var(--bg); }
 body.bare #view { padding-top: 0; }
 .landing { justify-content: flex-start; gap: 20px; padding-top: 7vh; }
 .landing-hero { gap: 6px; }
@@ -147,8 +147,8 @@ body.bare #view { padding-top: 0; }
 #view { view-transition-name: page; }
 ::view-transition-group(root) { animation: none; }
 ::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
-::view-transition-old(page) { animation: page-out .28s cubic-bezier(.4, 0, 1, 1) both; }
-::view-transition-new(page) { animation: page-in .55s cubic-bezier(.16, 1, .3, 1) .08s both; }
+::view-transition-old(page) { animation: page-out .2s cubic-bezier(.4, 0, 1, 1) both; }
+::view-transition-new(page) { animation: page-in .42s cubic-bezier(.16, 1, .3, 1) .06s both; }
 @keyframes page-out { to { opacity: 0; transform: translateY(-12px); } }
 @keyframes page-in { from { opacity: 0; transform: translateY(28px); } }
 

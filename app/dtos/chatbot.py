@@ -67,7 +67,7 @@ class CautionOriginal(BaseModel):
 
 
 class CautionCard(BaseModel):
-    """운전 질문 답변의 강조 카드 (frontend/js/pages/chat.js cautionCard). guide는 답변 전체, original은 운전주의 원문."""
+    """운전 질문 답변의 강조 카드 (frontend_v5/js/pages/chat.js cautionCard). guide는 답변 전체, original은 운전주의 원문."""
 
     title: str
     guide: str

@@ -312,7 +312,7 @@ const normMedGuide = (m) => {
   const d = m.driving || {};
   // "공식 주의문구 원문"에는 운전 근거 문장을 먼저 씁니다 (일반 주의사항 목록은 운전과 관계없는 문장일 수 있어요).
   const raw = (d.sentences || []).join("\n") || (m.cautions || []).map((c) => c.text).filter(Boolean).join("\n");
-  return { ...m, driving_caution_code: m.driving_caution_code || d.caution_code, driving_guide_plain: m.driving_guide_plain || d.display_label || "", official_caution_raw: m.official_caution_raw || raw };
+  return { ...m, driving_check_status: m.driving_check_status || d.check_status, driving_caution_code: m.driving_caution_code || d.caution_code, driving_guide_plain: m.driving_guide_plain || d.display_label || "", official_caution_raw: m.official_caution_raw || raw };
 };
 const flattenGuide = (g) => {
   const c = g.content || {};
@@ -336,6 +336,17 @@ export const listGuides = () => run("listGuides", [], () => request("/guides", {
 export const discardGuide = (id) => run("discardGuide", [id], () =>
   request(`/guides/${encodeURIComponent(id)}`, { method: "DELETE", what: "처방 결과 폐기" })
     .catch((e) => { if (e instanceof NotReadyError) return { detail: "local-only" }; throw e; }));
+
+// 가이드 평가 (👍/👎 + 이유). 프롬프트 버전별로 모아 개선에 사용
+export const sendGuideFeedback = (id, body) => run("sendGuideFeedback", [id, body], () =>
+  request(`/guides/${encodeURIComponent(id)}/feedback`, { method: "POST", body, what: "가이드 평가" }));
+
+// 음성 번호 명령: 브라우저 음성 인식 결과("1번")를 보내면 해당 질문 버튼의 답변을 돌려줍니다.
+export const sendVoiceCommand = (body) => run("sendVoiceCommand", [body], () =>
+  request("/chatbot/voice-commands", { method: "POST", body, what: "음성 선택" }));
+// 답변 읽어주기: 서버가 읽기 좋게 문장을 나눠 주고, 소리는 브라우저(speechSynthesis)로 냅니다.
+export const getSpeechSegments = (messageId) => run("getSpeechSegments", [messageId], () =>
+  request("/tts/synthesize", { method: "POST", body: { message_id: messageId }, what: "읽어주기" }));
 
 /* ================= 챗봇 ================= */
 export const getPresets = (guideId) => run("getPresets", [guideId], () =>

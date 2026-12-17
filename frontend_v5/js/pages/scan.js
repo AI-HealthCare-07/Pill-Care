@@ -2,6 +2,8 @@ import { ApiError, NotReadyError, analyzeDriving, confirmOcrItems, generateGuide
 import { blankItem, persistResult, state, toConfirmedItem } from "../state.js";
 import { cautionGroupNodes, groupCautions } from "./raw-drawer.js";
 import { errorNotice, h, icon, openImageViewer, prepNotice, srcLabel } from "../ui.js";
+import { openProgress, settleRoute } from "../progress.js";
+import { glideTo } from "../scroll.js";
 
 const STATUS_CHIP = {
   AUTO_MATCHED: ["제품 자동 일치", ""], CONFIRMED: ["확인됨", ""],
@@ -49,7 +51,7 @@ export default function scan() {
 
   const itemsBox = h("div", { class: "stack" });
   const result = h("div", { class: "stack", "aria-live": "polite" });
-  const submitBtn = h("button", { class: "btn lg block", type: "button" }, "제출하기");
+  const submitBtn = h("button", { class: "btn lg shot-submit", type: "button" }, "제출하기");
 
   const missingChip = (it, k) => (it.unconfirmed.includes(k) && String(it[k]) === "" ? h("span", { class: "chip check", style: "margin-left:8px" }, "미확인") : null);
   const field = (it, k, label, attrs) => h("div", { class: "field" },
@@ -202,6 +204,7 @@ export default function scan() {
   }
 
   /* ---- 제출: 저장 → 분석 → 가이드 ---- */
+  let submitting = false;
   async function submit() {
     const errors = [];
     if (!o.items.length) errors.push("약을 한 개 이상 추가해 주세요.");
@@ -212,31 +215,52 @@ export default function scan() {
     if (errors.length) {
       // 제품을 아직 안 고른 첫 번째 약으로 이동해 알림을 보여 줍니다
       const first = o.items.find((it) => it.drug_name.trim() && !it.selected);
-      if (first) document.getElementById(`${first.key}-card`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+      if (first) { const c = document.getElementById(`${first.key}-card`); if (c) glideTo(c, { block: "center" }); }
       result.replaceChildren(h("div", { class: "notice err", role: "alert" }, icon("alert"), h("div", null, h("b", null, "확인이 필요해요"), errors.map((m) => h("span", null, m)))));
       return;
     }
+    if (submitting) return; // 처리 중에는 다시 제출되지 않게
+    submitting = true;
     submitBtn.disabled = true;
-    const step = (t) => result.replaceChildren(h("p", { class: "muted", role: "status" }, t));
+    result.replaceChildren();
+    // 단계 표시는 실제 API 호출이 끝날 때마다 바뀝니다(저장 → 운전 주의 분석 → AI 가이드 생성).
+    const pg = openProgress({
+      steps: [
+        { label: "업로드 문서 확인", detail: "올린 문서와 확인하신 약 목록을 점검하고 있어요." },
+        { label: "OCR 및 의약품 정보 매칭", detail: "확인한 약과 제품 정보를 맞춰 저장하는 중이에요." },
+        { label: "의약품 주의사항 분석", detail: "공식 자료에서 운전 관련 주의사항을 찾는 중이에요.", slow: [[20, "자료가 많은 약은 조금 더 걸려요. 계속 분석하고 있어요."]] },
+        { label: "LLM 맞춤형 가이드 생성", detail: "AI가 쉬운 설명을 작성하는 중이에요. 보통 수십 초 걸려요.",
+          slow: [[15, "AI 응답을 기다리고 있어요. 아직 처리 중이에요."], [40, "평소보다 오래 걸리고 있어요. 창을 닫지 말고 조금만 더 기다려 주세요."]] },
+        { label: "결과 표시", detail: "결과 화면을 준비하는 중이에요." },
+      ],
+      onRetry: () => { submitting = false; submit(); },
+      onClose: () => { submitting = false; submitBtn.disabled = false; },
+    });
     try {
+      pg.set(0);
       // 사진 없이 직접 입력한 약도 여기서 저장해야 가이드에 쓸 수 있습니다.
-      step("확인한 내용을 저장하는 중이에요…");
+      pg.set(1);
       const saved = await confirmOcrItems(o.sessionId, { confirmed_items: o.items.map(toConfirmedItem) });
-      step("공식 자료에서 운전 주의정보를 찾는 중이에요…");
+      pg.set(2);
       const analysis = await analyzeDriving(o.items.map((it) => it.selected));
-      step("쉬운 설명을 만드는 중이에요…");
+      pg.set(3);
       const guide = await generateGuide({ medication_ids: saved.medication_ids });
       // 가이드 응답에는 의료기관·처방일이 없어서, 확인 화면에서 본 값을 요약에 합칩니다.
       guide.prescription_summary = { ...(guide.prescription_summary || {}), hospital_name: o.hospital_name.trim() || undefined, prescribed_date: o.prescribed_date || undefined, otc: o.otc || undefined };
       state.analysis = analysis;
       state.guide = guide;
       persistResult(); // 새로고침하거나 껐다 켜도 결과를 다시 볼 수 있게 기억
+      await pg.finish(); // 마지막 단계를 보여 준 뒤 결과 화면으로 자연스럽게 전환
       location.hash = `#/guide/${encodeURIComponent(guide.guide_id)}`;
+      await settleRoute("guide");
+      pg.close();
+      submitting = false;
     } catch (e) {
+      const msg = e instanceof NotReadyError ? e.message : (e instanceof ApiError ? e.message : "제출하지 못했어요.");
       result.replaceChildren(
         e instanceof NotReadyError ? prepNotice(e) : errorNotice(e instanceof ApiError ? e.message : "제출하지 못했어요."),
         h("p", { class: "muted small" }, "입력하신 내용은 그대로 남아 있어요. 고친 뒤 다시 제출할 수 있어요."));
-      submitBtn.disabled = false;
+      pg.fail(e instanceof NotReadyError ? { reason: e.reason || msg } : { message: msg });
     }
   }
   submitBtn.addEventListener("click", submit);
@@ -248,10 +272,13 @@ export default function scan() {
     h("header", { class: "page-head" },
       h("div", null, h("h1", null, "1차 확인"),
         h("p", { class: "sub" }, "올린 사진과 비교하면서 인식된 내용을 확인하고, 틀린 곳은 직접 고쳐 주세요."))),
+    h("div", { class: "shotbar" },
     h("div", { class: "thumbs" }, o.images.map((im, i) => h("div", { class: "thumb" },
       im.isPdf ? h("div", { class: "pdf" }, icon("doc"), h("span", { class: "small" }, im.name))
         : h("button", { class: "thumb-open", type: "button", "aria-label": `올린 사진 ${i + 1} 크게 보기`, onclick: () => openImageViewer(o.images, i) },
-          h("img", { src: im.url, alt: `올린 사진 ${i + 1}` }), h("span", { class: "thumb-zoom", "aria-hidden": "true" }, icon("search")))))),
+          h("img", { decoding: "async", src: im.url, alt: `올린 사진 ${i + 1}` }), h("span", { class: "thumb-zoom", "aria-hidden": "true" }, icon("search")))))),
+    submitBtn),
+    result,
     o.images.some((im) => im.url) ? h("p", { class: "muted small" }, "사진을 누르면 크게 볼 수 있어요.") : null,
     o.notReady ? prepNotice(o.notReady, []) : null,
     o.notReady ? h("p", { class: "muted small" }, "사진을 보면서 아래에 직접 입력해 주세요.") : null,
@@ -265,6 +292,11 @@ export default function scan() {
       ? h("div", { class: "notice drive", role: "alert" }, icon("camera"),
         h("div", null, h("b", null, "사진이 흐리거나 읽기 어려워요"), q.message || "밝은 곳에서 문서 전체가 보이게 다시 촬영해 주세요.", h("div", { class: "actions" }, h("a", { class: "btn secondary", href: "#/" }, "다시 촬영하기"))))
       : null,
+    o.typeMessage ? h("div", { class: "notice", role: "note" }, icon("alert"), h("div", null, o.typeMessage)) : null,
+    (o.notices || []).length ? h("section", { class: "card stack", "aria-labelledby": "nt-h" },
+      h("div", { class: "row" }, h("h2", { id: "nt-h" }, "약봉투 안내문구"), srcLabel("ocr")),
+      h("ul", { style: "margin:0;padding-left:20px" }, o.notices.map((t) => h("li", null, t))),
+      h("p", { class: "muted small" }, "사진에서 읽은 문구 그대로예요. 결과 화면의 증상 안전수칙에도 함께 보여 드려요.")) : null,
     h("p", { class: "disclaimer" }, "읽지 못한 항목은 '미확인'으로 비워 두었어요. 임의로 채우지 않으니 약봉투와 비교해 확인해 주세요."),
     o.otc ? null : h("section", { class: "card stack", "aria-labelledby": "meta-h" },
       h("div", { class: "row" }, h("h2", { id: "meta-h" }, "처방 정보"), srcLabel("ocr")),
@@ -276,7 +308,6 @@ export default function scan() {
     itemsBox,
     h("p", { class: "muted small" }, "약 인식이 안 되었다면 아래 버튼으로 약을 직접 추가해 주세요."),
     h("button", { class: "btn secondary", type: "button", onclick: () => { o.items.push(blankItem()); paintItems(); } }, "+ 약 추가하기"),
-    submitBtn, result,
     h("a", { class: "btn ghost", href: "#/" }, "처음으로 돌아가기"),
   );
 }

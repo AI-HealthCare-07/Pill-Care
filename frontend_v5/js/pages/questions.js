@@ -189,7 +189,7 @@ export default async function questions() {
   }
   async function reloadHist() {
     hist.status = "loading"; paintHist(); paintView();
-    try { const r = await listQuestionCards(); hist.items = (r && r.items) || []; hist.status = "ready"; }
+    try { const r = await listQuestionCards(); hist.items = (r && r.items) || []; hist.status = "ready"; state.savedSheets = hist.items.length; cardChanged(); }
     catch (e) { hist.error = e; hist.status = "error"; }
     paintHist(); paintView();
   }

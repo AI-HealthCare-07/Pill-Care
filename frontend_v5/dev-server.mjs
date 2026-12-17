@@ -1,24 +1,35 @@
 // 개발용 서버: 정적 파일 제공 + /api 를 백엔드로 프록시 (같은 도메인처럼 동작 → CORS 설정 불필요, 쿠키 정상 동작)
-// 사용법: node dev-server.mjs            (프론트 http://localhost:5173, 백엔드 http://localhost:8000)
-//         BACKEND=http://localhost:8000 PORT=5173 node dev-server.mjs
+// 사용법: node dev-server.mjs            (프론트 http://localhost:5178, 백엔드 http://localhost:8000)
+//         BACKEND=http://localhost:8000 PORT=5178 node dev-server.mjs
 import { createServer, request as httpRequest } from "node:http";
 import { readFile, stat } from "node:fs/promises";
-import { extname, join, normalize, resolve, sep } from "node:path";
+import { extname, join, normalize, posix, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(fileURLToPath(new URL(".", import.meta.url)));
-const PORT = Number(process.env.PORT || 5173);
+const PORT = Number(process.env.PORT || 5178);
+const HOST = process.env.HOST || "127.0.0.1"; // 기본은 이 컴퓨터에서만 접속 (같은 네트워크의 다른 기기에서 열려면 HOST=0.0.0.0)
 const BACKEND = new URL(process.env.BACKEND || "http://localhost:8000");
 
 const TYPES = {
   ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
   ".mjs": "text/javascript; charset=utf-8", ".json": "application/json; charset=utf-8", ".svg": "image/svg+xml",
-  ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".ico": "image/x-icon", ".woff2": "font/woff2",
+  ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".ico": "image/x-icon", ".woff2": "font/woff2", ".map": "application/json",
 };
 
-function proxy(req, res) {
+// /api 요청 주소를 검사해 "정규화한 경로"만 백엔드로 보냅니다. (../, 인코딩된 점·슬래시, 역슬래시로 /api 밖을 가리키면 거절)
+function apiPath(rawUrl) {
+  try {
+    const u = new URL(rawUrl, "http://x");
+    if (/%2e|%2f|%5c|\\/i.test(u.pathname)) return null; // 점·슬래시·역슬래시를 인코딩해 우회하는 요청
+    const path = posix.normalize(decodeURIComponent(u.pathname));
+    return path.startsWith("/api/") ? path + u.search : null;
+  } catch { return null; }
+}
+
+function proxy(req, res, path) {
   const upstream = httpRequest(
-    { hostname: BACKEND.hostname, port: BACKEND.port, path: req.url, method: req.method, headers: { ...req.headers, host: BACKEND.host } },
+    { hostname: BACKEND.hostname, port: BACKEND.port, path, method: req.method, headers: { ...req.headers, host: BACKEND.host } },
     (up) => { res.writeHead(up.statusCode || 502, up.headers); up.pipe(res); },
   );
   upstream.on("error", () => {
@@ -46,6 +57,9 @@ async function serveStatic(req, res) {
 }
 
 createServer((req, res) => {
-  if (req.url.startsWith("/api/")) proxy(req, res);
-  else serveStatic(req, res).catch(() => { if (!res.headersSent) res.writeHead(500); res.end(); });
-}).listen(PORT, () => console.log(`프론트  http://localhost:${PORT}\n프록시  /api → ${BACKEND.origin}`));
+  if (req.url.startsWith("/api")) {
+    const path = apiPath(req.url);
+    if (path) proxy(req, res, path);
+    else { res.writeHead(400, { "Content-Type": "application/json; charset=utf-8" }); res.end(JSON.stringify({ detail: "허용되지 않는 주소예요." })); }
+  } else serveStatic(req, res).catch(() => { if (!res.headersSent) res.writeHead(500); res.end(); });
+}).listen(PORT, HOST, () => console.log(`프론트  http://localhost:${PORT}\n프록시  /api → ${BACKEND.origin}`));

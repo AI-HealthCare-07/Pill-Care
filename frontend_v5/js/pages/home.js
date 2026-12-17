@@ -1,6 +1,8 @@
 import { ApiError, NotReadyError, uploadOcr } from "../api.js";
 import { manualOcr, ocrFromResponse, state } from "../state.js";
 import { DISCLAIMER, h, icon, toast } from "../ui.js";
+import { openProgress, settleRoute } from "../progress.js";
+import { glideTo } from "../scroll.js";
 
 const MAX_FILES = 5;
 const MAX_MB = 10;
@@ -21,7 +23,7 @@ export default function home() {
       const isPdf = f.type === "application/pdf";
       const url = isPdf ? null : URL.createObjectURL(f);
       return h("div", { class: "thumb" },
-        isPdf ? h("div", { class: "pdf" }, icon("doc"), h("span", { class: "small" }, "PDF")) : h("img", { src: url, alt: `선택한 이미지 ${i + 1}`, onload: () => URL.revokeObjectURL(url) }),
+        isPdf ? h("div", { class: "pdf" }, icon("doc"), h("span", { class: "small" }, "PDF")) : h("img", { decoding: "async", src: url, alt: `선택한 이미지 ${i + 1}`, onload: () => URL.revokeObjectURL(url) }),
         h("button", { type: "button", "aria-label": `${i + 1}번째 파일 삭제`, onclick: () => { files.splice(i, 1); paint(); } }, icon("x")));
     }));
     thumbs.hidden = next.hidden = files.length === 0;
@@ -96,49 +98,83 @@ export default function home() {
   ["dragleave", "drop"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
   drop.addEventListener("drop", (e) => add([...e.dataTransfer.files]));
 
-  next.addEventListener("click", async () => {
+  let busy = false;
+  async function recognize() {
+    if (busy) return; // 인식 중에는 다시 누를 수 없게
+    busy = true;
     next.disabled = true;
-    status.replaceChildren(h("p", { class: "muted", role: "status" }, "이미지를 확인하는 중이에요…"));
+    status.replaceChildren();
+    // 단계 표시: 업로드 파일 검사는 이미 끝났고, OCR·약 매칭은 서버 한 번의 처리(진행률은 알 수 없음)라 한 단계로 보여 줍니다.
+    const pg = openProgress({
+      title: "처방전을 읽고 있어요",
+      steps: [
+        { label: "업로드 문서 확인", detail: "올린 사진을 확인했어요." },
+        { label: "OCR 및 의약품 정보 매칭", detail: "사진 속 글자를 읽고 약 정보를 찾는 중이에요.",
+          slow: [[12, "사진이 많거나 글자가 작으면 조금 더 걸려요. 계속 읽고 있어요."], [35, "평소보다 오래 걸리고 있어요. 창을 닫지 말고 조금만 더 기다려 주세요."]] },
+        { label: "확인 화면 표시", detail: "인식 결과 확인 화면을 준비하는 중이에요." },
+      ],
+      onRetry: () => { busy = false; recognize(); },
+      onClose: () => { busy = false; next.disabled = false; },
+    });
+    pg.set(1);
     const images = files.map((f) => ({ name: f.name, isPdf: f.type === "application/pdf", url: f.type === "application/pdf" ? null : URL.createObjectURL(f) }));
     try {
       const r = await uploadOcr(files, docType);
       state.ocr = ocrFromResponse(r, images, docType);
+      await pg.finish();
       location.hash = "#/scan";
+      await settleRoute("scan");
+      pg.close(); busy = false;
     } catch (e) {
       if (e instanceof NotReadyError) {
         // 인식 서버가 준비되지 않아도 사진을 보면서 직접 입력하는 1차 확인 화면으로 이어갑니다.
         state.ocr = manualOcr(images, docType, e);
         location.hash = "#/scan";
+        await settleRoute("scan");
+        pg.close(); busy = false;
       } else {
         images.forEach((im) => im.url && URL.revokeObjectURL(im.url));
         const guide = e instanceof ApiError && e.data && e.data.retake_guide;
         status.replaceChildren(h("div", { class: "notice err", role: "alert" }, icon("alert"),
           h("div", null, h("b", null, e.message || "업로드에 실패했어요."), guide ? h("span", null, guide) : null)));
-        next.disabled = false;
+        pg.fail({ message: [e.message || "업로드에 실패했어요.", guide].filter(Boolean).join(" ") }, "올린 사진은 그대로 남아 있어요. 다시 시도하거나, 사진을 더 선명하게 다시 찍어 올려 주세요.");
       }
     }
-  });
+  }
+  next.addEventListener("click", recognize);
 
   // 촬영하기 타일: 아래 업로드 카드로 부드럽게 내려가서 촬영 버튼을 강조합니다.
   function goShoot() {
     const box = document.getElementById("upload");
-    box.scrollIntoView({ behavior: "smooth", block: "center" });
-    const btn = box.querySelector('label[for="cam"]');
+    glideTo(box, { block: "center" });
+    const btn = box.querySelector('label[for="cam"], .drop .btn');
+    if (!btn) return;
     btn.classList.add("pulse");
     setTimeout(() => { btn.focus?.(); btn.classList.remove("pulse"); }, 1800);
   }
 
   paint();
-  return h("div", { class: "stack" },
-    h("header", { class: "hero pills compact" },
-      h("h1", null, "복용 중인 약, 운전에 영향이 있을까요?"),
-      h("p", null, "처방전이나 약봉투를 올리면 공식 자료에서 운전 관련 주의사항을 찾아 드려요.")),
-    h("nav", { class: "bento", "aria-label": "바로가기" },
-      h("a", { class: "tile", style: "--img:url(../img/tile-search.jpg)", href: "#/search" }, "약 검색", icon("search")),
-      h("a", { class: "tile", style: "--img:url(../img/tile-questions.jpg)", href: "#/questions" }, "질문지", icon("doc")),
-      h("a", { class: hasGuide ? "tile" : "tile locked", style: "--img:url(../img/tile-ai.jpg)", href: "#/chat" }, h("span", null, "AI에게 물어보기", hasGuide ? null : h("small", null, "처방전 확인 후")), icon("chat")),
-      h("button", { class: "tile shoot", style: "--img:url(../img/tile-shoot.jpg)", type: "button", onclick: goShoot }, "촬영하기", icon("camera"))),
-    h("section", { class: "card how", "aria-labelledby": "how-h" },
+  // 메뉴의 "처방 결과"(#/?shoot)로 들어오거나 이미 홈에서 다시 누르면 바로 촬영·앨범 선택 영역으로 내려갑니다.
+  window.pcShoot = goShoot;
+  if (location.hash.includes("?shoot")) setTimeout(goShoot, 500);
+  const idx = (n, title, desc, href, locked) => h("a", { class: locked ? "idx locked" : "idx", href },
+    h("span", { class: "idx-n" }, n), h("span", { class: "idx-t" }, h("b", null, title), h("small", null, desc)), icon("chevron"));
+  return h("div", { class: "stack home" },
+    h("header", { class: "mast" },
+      h("p", { class: "eyebrow" }, "PILLCARE · 복약과 운전 안내"),
+      h("h1", null, "복용 중인 약,", h("br"), "운전에 영향이 있을까요?"),
+      h("p", { class: "lede" }, "처방전이나 약봉투를 올리면 공식 자료에서 운전 관련 주의사항을 찾아 드려요."),
+      h("div", { class: "row mast-cta" },
+        h("button", { class: "btn lg", type: "button", onclick: goShoot }, icon("camera"), "처방전 촬영하기"),
+        h("a", { class: "btn secondary lg", href: "#/search" }, icon("search"), "약 이름으로 찾기"))),
+    h("nav", { class: "index", "aria-label": "바로가기" },
+      idx("01", "약 검색", "약 이름·성분으로 공식 정보를 바로 확인", "#/search"),
+      idx("02", "AI에게 물어보기", hasGuide ? "확인한 약 정보를 바탕으로 답해 드려요" : "처방전 확인 후 이용할 수 있어요", "#/chat", !hasGuide),
+      idx("03", "의료진 질문지", "진료 때 물어볼 내용을 미리 정리", "#/questions")),
+    h("figure", { class: "photo" },
+      h("img", { class: "photo-img", src: "img/photo-trust.webp", alt: "", width: "1600", height: "1067", loading: "lazy", decoding: "async" }),
+      h("figcaption", null, h("b", null, "근거 없는 판단은 하지 않아요."), "공식 자료에 있는 운전 관련 주의사항만 원문과 함께 보여드려요.")),
+    h("section", { class: "how", "aria-labelledby": "how-h" },
       h("h2", { id: "how-h" }, "이렇게 확인해요"),
       h("ol", { class: "steps" },
         h("li", null, "처방전·약봉투 사진을 올려요"),
