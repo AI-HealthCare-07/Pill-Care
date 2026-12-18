@@ -1,4 +1,4 @@
-import { ApiError, NotReadyError, getGuide, getPresets, getSpeechSegments, searchChatDrugs, sendMessageFeedback, sendMessageStream, sendVoiceCommand } from "../api.js";
+import { ApiError, NotReadyError, getDrivingQuestions, getGuide, getPresets, getSpeechSegments, searchChatDrugs, sendMessageFeedback, sendMessageStream, sendVoiceCommand } from "../api.js";
 import { autoAddMed, state } from "../state.js";
 import { DISCLAIMER, errorNotice, h, icon, prepNotice, srcLabel, toast } from "../ui.js";
 
@@ -78,6 +78,7 @@ export default async function chat({ args }) {
     selected = list;
     state.chatSelected = selected;
     paintPicker();
+    loadDrivingQs();
   }
   function paintPicker() {
     const row = h("div", { class: "ac-picker-row" }, h("span", { class: "ac-label" }, "상담할 약"),
@@ -112,6 +113,21 @@ export default async function chat({ args }) {
       h("button", { type: "button", class: "btn secondary", onclick: () => { pickerOpen = false; paintPicker(); } }, "닫기"), msg, results));
   }
   paintPicker();
+
+  /* ---- 운전 관련 질문: 고른 약이 바뀔 때마다 서버에서 다시 받습니다 (감기약 질문은 항히스타민제가 든 약일 때만) ---- */
+  const drivingQs = h("section", { class: "ac-dq", "aria-label": "운전 관련 질문", hidden: true });
+  let dqSeq = 0;
+  async function loadDrivingQs() {
+    const seq = ++dqSeq;
+    let qs = [];
+    try { qs = (await getDrivingQuestions(itemSeqsNow().slice(0, 20))).questions || []; } catch { qs = []; } // 서버는 약 20개까지 봅니다
+    if (seq !== dqSeq) return; // 더 최근 요청이 있으면 버림
+    drivingQs.replaceChildren(h("p", { class: "ac-label" }, "운전 관련 질문"),
+      h("div", { class: "qbtns" }, qs.map((q) => h("button", { class: "qbtn ac-dq-btn", type: "button", disabled: busy, "data-question": q.question_id, onclick: () => ask(null, q.question_text, "BUTTON") },
+        h("span", { class: "ac-dq-icon", "aria-hidden": "true" }, icon("car")),
+        h("span", null, q.question_text, q.reason ? h("small", { class: "ac-dq-why" }, q.reason) : null)))));
+    drivingQs.hidden = qs.length === 0;
+  }
 
   /* ---- 운전주의 예시 약: 누르면 그 약 하나로 새 상담을 시작해 운전 질문을 바로 보냅니다 ---- */
   const examples = h("section", { class: "ac-examples", "aria-label": "운전주의 예시 약" },
@@ -187,7 +203,7 @@ export default async function chat({ args }) {
   let busy = false;
   function setBusy(v) {
     busy = v;
-    [qbtns, followBox, examples].forEach((box) => box.querySelectorAll("button").forEach((b) => { b.disabled = v; }));
+    [qbtns, followBox, examples, drivingQs].forEach((box) => box.querySelectorAll("button").forEach((b) => { b.disabled = v; }));
     form.querySelector("button[type=submit]").disabled = v;
   }
 
@@ -382,6 +398,7 @@ export default async function chat({ args }) {
     }
   }
 
+  loadDrivingQs(); // 처음 고른 약(처방 약 등) 기준으로 운전 관련 질문을 불러옵니다
   return h("div", { class: "stack ac" }, head,
     h("div", { class: "notice drive" }, icon("car"), h("div", null, h("b", null, "운전 중에는 사용하지 마세요"), notice)),
     presetErr ? (presetErr instanceof NotReadyError ? prepNotice(presetErr) : errorNotice(presetErr.message)) : null,
@@ -389,6 +406,7 @@ export default async function chat({ args }) {
     picker,
     examples,
     log, followBox, qbtns, moreQ, form,
+    drivingQs,
     voiceBtn,
     h("p", { class: "disclaimer" }, DISCLAIMER),
   );

@@ -338,3 +338,10 @@ mark { background: color-mix(in srgb, var(--dw2) 28%, transparent); color: inher
 .ac-src { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); font-size: .8125rem; color: var(--ink-2); }
 .ac-src summary { cursor: pointer; margin-top: 4px; font-weight: 600; color: var(--ink); }
 .ac-src ol { margin: 6px 0 0; padding-left: 18px; }
+/* 운전 관련 질문 버튼: 자동차 아이콘 + 질문, 조건이 맞아 보인 질문은 이유를 작게 */
+.ac-dq .ac-label { margin-bottom: 10px; }
+.ac-dq-btn { align-items: flex-start; text-align: left; }
+.ac-dq-icon { flex: none; display: grid; place-items: center; color: var(--dw2); }
+.ac-dq-icon svg { width: 18px; height: 18px; }
+.ac-dq-why { display: block; margin-top: 2px; font-size: .75rem; font-weight: 500; color: var(--dw1); }
+.ac-dq-btn:disabled { opacity: .5; }

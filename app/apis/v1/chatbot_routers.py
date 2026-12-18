@@ -7,6 +7,7 @@ from app.dependencies.security import get_request_user
 from app.dtos.chatbot import (
     ChatMessageRequest,
     ChatMessageResponse,
+    DrivingQuestionsResponse,
     DrugItem,
     DrugSearchResponse,
     FeedbackRequest,
@@ -16,6 +17,7 @@ from app.dtos.chatbot import (
     PresetsResponse,
 )
 from app.models.users import User
+from app.services.chatbot.driving_questions import driving_question_buttons
 from app.services.chatbot.drug_lookup import find_candidates
 from app.services.chatbot.pipeline import PRESETS
 from app.services.chatbot.service import ChatbotError, ChatbotService
@@ -42,6 +44,15 @@ async def get_presets() -> Response:
 async def search_drugs(q: Annotated[str, Query(min_length=1, max_length=50)]) -> Response:
     items = [DrugItem(**c.model_dump()) for c in await find_candidates(q, limit=10)]
     return Response(DrugSearchResponse(items=items).model_dump())
+
+
+@chatbot_router.get("/driving-questions", response_model=DrivingQuestionsResponse)
+async def get_driving_questions(
+    item_seqs: Annotated[list[Annotated[str, Query(max_length=20)]] | None, Query(max_length=20)] = None,
+) -> Response:
+    """'운전 관련 질문' 버튼. 1번(감기약)은 고른 약에 졸음 유발 항히스타민제가 있을 때만 준다."""
+    questions = await driving_question_buttons(item_seqs or [])
+    return Response(DrivingQuestionsResponse.model_validate({"questions": questions}).model_dump())
 
 
 @chatbot_router.post("/messages", response_model=ChatMessageResponse)
