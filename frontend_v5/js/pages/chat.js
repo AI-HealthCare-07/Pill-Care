@@ -114,16 +114,17 @@ export default async function chat({ args }) {
   }
   paintPicker();
 
-  /* ---- 운전 관련 질문: 고른 약이 바뀔 때마다 서버에서 다시 받습니다 (감기약 질문은 항히스타민제가 든 약일 때만) ---- */
-  const drivingQs = h("section", { class: "ac-dq", "aria-label": "운전 관련 질문", hidden: true });
+  /* ---- 운전 관련 질문 예시: 고른 약이 바뀔 때마다 서버에서 다시 받습니다 (감기약 질문은 항히스타민제가 든 약일 때만)
+     누르는 버튼이 아니라 이렇게 물어보면 된다는 예시 글입니다. 질문은 아래 입력창에 직접 적어요. ---- */
+  const drivingQs = h("section", { class: "ac-dq", "aria-label": "운전 관련 질문 예시", hidden: true });
   let dqSeq = 0;
   async function loadDrivingQs() {
     const seq = ++dqSeq;
     let qs = [];
     try { qs = (await getDrivingQuestions(itemSeqsNow().slice(0, 20))).questions || []; } catch { qs = []; } // 서버는 약 20개까지 봅니다
     if (seq !== dqSeq) return; // 더 최근 요청이 있으면 버림
-    drivingQs.replaceChildren(h("p", { class: "ac-label" }, "운전 관련 질문"),
-      h("div", { class: "qbtns" }, qs.map((q) => h("button", { class: "qbtn ac-dq-btn", type: "button", disabled: busy, "data-question": q.question_id, onclick: () => ask(null, q.question_text, "BUTTON") },
+    drivingQs.replaceChildren(h("p", { class: "ac-dq-title" }, "운전 관련 질문 예시"),
+      h("ul", { class: "ac-dq-list" }, qs.map((q) => h("li", { class: "ac-dq-item", "data-question": q.question_id },
         h("span", { class: "ac-dq-icon", "aria-hidden": "true" }, icon("car")),
         h("span", null, q.question_text, q.reason ? h("small", { class: "ac-dq-why" }, q.reason) : null)))));
     drivingQs.hidden = qs.length === 0;
