@@ -48,6 +48,11 @@ class TestQuestionCards(TestCase):
             too_long = await c.post(URL, headers=ME, json={"symptoms": ["가" * 61]})
             assert too_long.status_code == 422
 
+    async def test_bad_card_id_is_404(self):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+            for bad in ("qc_²", "qc_" + "9" * 20, "qc_abc", "qc_-1"):
+                assert (await c.put(f"{URL}/{bad}", headers=ME, json={})).status_code == 404, bad
+
     async def test_profile_allergies_and_login_nickname(self):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
             put = await c.put(

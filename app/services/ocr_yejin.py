@@ -187,10 +187,20 @@ async def get_engine() -> DrugNameEngine:
         return _cache.engine
 
 
+# CLOVA가 제형 글자를 자주 틀리게 읽는 경우 (예: 로프민캡슬, 경질캡술). 엔진이 제형을 못 알아봐 이름을 놓친다
+_FORM_TYPO = re.compile(r"캡슬|캡술|캡쓸|캅슐|켑슐|캡숄")
+
+
+def fix_form_typos(text: str) -> str:
+    return _FORM_TYPO.sub("캡슐", text)
+
+
 def pages_from_payload(payload: dict[str, Any]) -> list[dict[str, Any]]:
-    """원본 batch_ocr_eval_v22.pages_from_payload와 같은 형식."""
+    """원본 batch_ocr_eval_v22.pages_from_payload와 같은 형식. 제형 오인식 글자는 먼저 바로잡는다."""
     pages = []
     for _, tokens in raw_v1.extract(payload):
+        for t in tokens:
+            t["text"] = fix_form_typos(t["text"])
         text, order, notes = raw_v1.reconstruct(tokens)
         pages.append(
             {
@@ -241,7 +251,9 @@ async def name_candidates(payload: dict[str, Any]) -> tuple[list[dict[str, Any]]
     try:
         pages = pages_from_payload(payload)
         engine = await get_engine()
-        hits = [h for h in engine.candidates(pages) if not _ingredient_fuzzy(h, pages, _cache.ingredients)]
+        # 제품 사전 전체를 훑는 CPU 작업이라 이벤트 루프를 막지 않게 스레드에서
+        found = await asyncio.to_thread(engine.candidates, pages)
+        hits = [h for h in found if not _ingredient_fuzzy(h, pages, _cache.ingredients)]
         observed = {product_index.norm(t["text"]) for p in pages for t in p["tokens"]}
         for h in hits:
             row = engine.rows[str(h["item_seq"])]

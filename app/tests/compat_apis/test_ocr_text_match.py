@@ -19,6 +19,7 @@ from tortoise.contrib.test import TestCase
 from app.main import app
 from app.models.drugs import Drug, DrugBarcode, DrugIngredient, DrugLabel, DrugText, TextSection, TextSource
 from app.services import ocr_text_match, ocr_yejin
+from app.services.documents import _barcode_item
 from app.services.drug_text import normalize_name
 from app.services.ocr_client import output_from_payload
 from app.tests.helpers import PNG_BYTES
@@ -97,6 +98,9 @@ def test_sections_ingredients_barcodes_forms() -> None:
         "8806573018938",
         "8806500024650",
     ]
+    # 체크 숫자가 틀린 코드(숫자 하나 오인식)는 버림
+    assert ocr_text_match.ean13_ok("8806573018938") and not ocr_text_match.ean13_ok("8806578018938")
+    assert ocr_text_match.barcodes_in("(01)08806578018938") == []
     # 서방정 안의 '정'은 따로 세지 않아 일반 정제는 제형 불일치
     forms = ocr_text_match.observed_forms("유메트포르민 서방정 30정")
     assert ocr_text_match.form_score("서방정", forms) == 1.0
@@ -117,6 +121,13 @@ class TestPackageWithoutName(TestCase):
     async def test_barcode(self) -> None:
         hits = await ocr_text_match.barcode_candidates(pages("beid_barcode"))
         assert [(h["item_seq"], h["score"], h["strength_status"]) for h in hits] == [("T0040", 1.0, "matched")]
+
+    async def test_barcode_shared_by_two_products_needs_confirm(self) -> None:
+        # 같은 코드에 품목이 둘 (하나는 drugs에 없음) → 남은 하나도 자동 확정 점수로 주지 않음
+        await DrugBarcode.create(item_seq="T9999", barcode="8806573018938", source_name="test")
+        hits = await ocr_text_match.barcode_candidates(pages("beid_barcode"))
+        assert [(h["item_seq"], h["strength_status"]) for h in hits] == [("T0040", "unverified")]
+        assert hits[0]["score"] < 1.0
 
     async def test_rescue_split_and_broken_names(self) -> None:
         split = await ocr_text_match.rescue_candidates(pages("oenji_split"))
@@ -159,3 +170,42 @@ class TestPackageWithoutName(TestCase):
         items = await self._upload("oenji_split", "sess_rescue123456")
         assert len(items) == 1 and items[0]["match_status"] == "NEEDS_CONFIRM"
         assert items[0]["candidates"][0]["item_seq"] == "T0041"
+
+
+def test_barcode_conflicting_with_name_engine_needs_confirm() -> None:
+    """바코드 제품과 이름 엔진 1순위가 다르면 두 쪽 후보를 함께 보여 주고 사용자 확인 (자동 확정 안 함)."""
+    barcode = [
+        {
+            "item_seq": "T0040",
+            "name": "베이드크림",
+            "score": 1.0,
+            "match_type": "barcode_exact",
+            "strength_status": "matched",
+            "selection_blocked": False,
+            "barcodes": ["8806573018938"],
+        }
+    ]
+    engine = [
+        {
+            "item_seq": "T0043",
+            "name": "베타베이트연고",
+            "score": 1.0,
+            "match_type": "exact",
+            "selection_blocked": False,
+            "evidence": [{"strength_status": "matched"}],
+        }
+    ]
+    item = _barcode_item(barcode, engine)
+    assert item.unconfirmed_fields == ["drug_name"]
+    assert [c["item_seq"] for c in item.engine_candidates] == ["T0040", "T0043"]
+    same = _barcode_item(barcode, [{**engine[0], "item_seq": "T0040"}])
+    assert same.unconfirmed_fields == [] and len(same.engine_candidates) == 1
+
+
+def test_form_typos_fixed_before_engine() -> None:
+    """CLOVA가 '캡슐'을 '캡슬'·'캡술'로 읽어도 엔진에 넘기기 전에 바로잡는다 (실제 약봉투: 로프민캡슬, 경질캡술)."""
+    assert ocr_yejin.fix_form_typos("로프민캡슬 경질캡술 [2mg/1캡술]") == "로프민캡슐 경질캡슐 [2mg/1캡슐]"
+    payload = clova("cofu")
+    payload["images"][0]["fields"][0]["inferText"] = "로프민캡슬"
+    tokens = ocr_yejin.pages_from_payload(payload)[0]["tokens"]
+    assert any(t["text"] == "로프민캡슐" for t in tokens)

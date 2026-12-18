@@ -144,10 +144,18 @@ def form_score(form: str, seen: set[str]) -> float | None:
     return 0.0
 
 
+def ean13_ok(code: str) -> bool:
+    """EAN-13 체크 숫자 검사. OCR이 숫자 하나를 잘못 읽으면 대부분 여기서 걸러진다."""
+    if len(code) != 13 or not code.isdigit():
+        return False
+    total = sum(int(c) * (3 if i % 2 else 1) for i, c in enumerate(code[:12]))
+    return (10 - total % 10) % 10 == int(code[12])
+
+
 def barcodes_in(text: str) -> list[str]:
-    """사진 글자 속 13자리 표준코드 (공백·하이픈 무시, GS1 14자리 '0880…'은 앞 0을 뗀다)."""
+    """사진 글자 속 13자리 표준코드 (공백·하이픈 무시, GS1 14자리 '0880…'은 앞 0을 뗀다). 체크 숫자가 맞는 것만."""
     compact = re.sub(r"[\s\-]", "", text)
-    return list(dict.fromkeys(m.group(1) for m in _BARCODE.finditer(compact)))
+    return list(dict.fromkeys(m.group(1) for m in _BARCODE.finditer(compact) if ean13_ok(m.group(1))))
 
 
 def sections(text: str) -> dict[str, str]:
@@ -647,14 +655,18 @@ async def get_index() -> TextIndex:
         for row in await DrugIngredient.all().values("drug_id", "ingredient_name", "amount", "unit"):
             ings[row["drug_id"]].append((row["ingredient_name"], _strength_of(row["amount"], row["unit"])))
         labels = {row["item_seq"]: row for row in await DrugLabel.all().values()}
-        docs = [
-            make_doc(d, ings.get(d["id"], []), texts.get(d["id"], {}), labels.get(d["item_seq"]))
-            for d in drugs
-            if d["item_name"]
-        ]
-        _cache.index = await asyncio.to_thread(TextIndex, docs)
+
+        def build() -> TextIndex:
+            docs = [
+                make_doc(d, ings.get(d["id"], []), texts.get(d["id"], {}), labels.get(d["item_seq"]))
+                for d in drugs
+                if d["item_name"]
+            ]
+            return TextIndex(docs)
+
+        _cache.index = await asyncio.to_thread(build)
         _cache.key = key
-        default_logger.info("OCR 텍스트 매칭 색인 준비: 제품 %s개 (표기 정보 %s개)", len(docs), labels_n)
+        default_logger.info("OCR 텍스트 매칭 색인 준비: 제품 %s개 (표기 정보 %s개)", len(_cache.index.docs), labels_n)
         return _cache.index
 
 
@@ -663,7 +675,11 @@ def page_text(pages: list[dict[str, Any]]) -> str:
 
 
 async def barcode_candidates(pages: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """사진 속 표준코드와 일치하는 제품. 일치하면 점수 1.0·함량 일치(자동 확정 가능)."""
+    """사진 속 표준코드(체크 숫자 통과)와 일치하는 제품.
+
+    코드가 가리키는 품목이 하나일 때만 점수 1.0·함량 일치(자동 확정 가능)로 돌려준다.
+    한 코드에 품목이 여러 개면(drugs에 없는 품목 포함) 모두 1.0 미만으로 낮춰 사용자 확인을 받는다.
+    """
     try:
         codes = barcodes_in(page_text(pages))
         if not codes:
@@ -674,6 +690,7 @@ async def barcode_candidates(pages: list[dict[str, Any]]) -> list[dict[str, Any]
             d["item_seq"]: d
             for d in await Drug.filter(item_seq__in=seqs).values("item_seq", "item_name", "cancel_status")
         }
+        sole = len(seqs) == 1
         hits = []
         for seq in seqs:
             if seq not in drugs:
@@ -683,9 +700,9 @@ async def barcode_candidates(pages: list[dict[str, Any]]) -> list[dict[str, Any]
                 {
                     "item_seq": seq,
                     "name": drugs[seq]["item_name"],
-                    "score": 1.0,
+                    "score": 1.0 if sole else MAX_SCORE,
                     "match_type": BARCODE_TYPE,
-                    "strength_status": "matched",
+                    "strength_status": "matched" if sole else "unverified",
                     "observed_strengths": [],
                     "selection_blocked": False,
                     "permit_status": status if status and "정상" not in status else "정상",
@@ -703,7 +720,8 @@ async def rescue_candidates(pages: list[dict[str, Any]]) -> list[dict[str, Any]]
     try:
         text = page_text(pages)
         index = await get_index()
-        return index.rescue(text, panel=is_panel(text))
+        # 4만여 제품을 훑는 CPU 작업이라 이벤트 루프를 막지 않게 스레드에서
+        return await asyncio.to_thread(index.rescue, text, is_panel(text))
     except Exception:
         default_logger.exception("OCR 이름 복원 실패")
         return []
@@ -713,7 +731,7 @@ async def text_candidates(pages: list[dict[str, Any]]) -> tuple[list[dict[str, A
     """ocr_yejin.pages_from_payload 결과(복원 글자)로 성분표 매칭 후보 찾기. 실패하면 빈 목록."""
     try:
         index = await get_index()
-        return index.match(page_text(pages))
+        return await asyncio.to_thread(index.match, page_text(pages))
     except Exception:
         default_logger.exception("OCR 텍스트 매칭 실패")
         return [], {}

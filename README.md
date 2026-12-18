@@ -65,14 +65,19 @@
 # 1. 환경 변수 준비
 cp .env.example .env        # DB 계정·SECRET_KEY 수정, 필요하면 CLOVA OCR·Anthropic 키 입력
 
-# 2. 서비스 실행 (postgres, redis, fastapi, ai-worker, nginx)
-docker compose up -d
+# 2. 서비스 실행 (postgres, redis, fastapi, nginx — ai-worker는 기본 제외, 필요하면 --profile ai)
+docker compose up -d --build
 
-# 3. 테이블 생성 + 의약품 데이터 적재 (최초 1회)
+# 3. 테이블 생성 + 의약품 데이터 적재 (최초 1회, 호스트에서 실행 → .env의 DB_HOST=localhost로 접속)
 uv sync --group app --group dev
 uv run aerich upgrade
-uv run python scripts/load_e_yak.py --file "<저장소 밖 경로>/e약은요_항목별정리.xlsx"
+uv run python scripts/load_e_yak.py --file "<저장소 밖 경로>/e약은요_항목별정리.xlsx"   # 쉬운 요약 보조 자료
+uv run python scripts/load_preprocessed.py --dir "<전처리 폴더>"                       # 허가정보 상세 (약 4만 2천 건)
+uv run python scripts/load_ocr_reference.py --dir "<전처리 폴더>"                      # OCR용 바코드·포장 표기 정보
+uv run python -m app.scripts.seed                                                      # 건강정보(생활 가이드 근거)·추천 질문
 ```
+
+- 전처리 폴더(`out/chunk_*/*.csv`) 없이 통합 엑셀만 있으면 먼저 변환합니다: `uv run python scripts/xlsx_to_chunks.py "<엑셀 경로>" "<전처리 폴더>"`
 
 - 화면: http://localhost · API 문서: http://localhost/api/docs
 - 데이터 파일(엑셀·전처리 결과)은 용량 때문에 git에 올리지 않습니다. 팀 드라이브에서 받아 경로를 인자로 넘깁니다.
