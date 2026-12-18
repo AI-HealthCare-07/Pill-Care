@@ -118,7 +118,7 @@ function renderNav() {
     fab = h("a", { id: "fab-search", class: "fab-search", href: "#/search", "aria-label": "약 검색" }, icon("search"), h("span", null, "약 검색"));
     document.body.append(fab);
   }
-  fab.hidden = name === "search";
+  fab.hidden = name === "search" || name === "scan"; // 1차 확인 화면에서는 약 검색 대신 제출하기 버튼이 그 자리에 나옵니다
   window.dispatchEvent(new Event("nav-rendered")); // 상담 화면이 음성 버튼 상태(듣는 중·읽는 중)를 다시 칠하도록
 }
 
