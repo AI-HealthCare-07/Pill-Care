@@ -1,7 +1,7 @@
 import { ApiError, NotReadyError, auth, createQuestionCard, deleteAllQuestionCards, deleteQuestionCard, getProfile, listMyMedications, listQuestionCards, putProfile, updateQuestionCard } from "../api.js";
 import { CARD_KINDS, addCandidate, addToCard, autoAddInfo, autoAddMed, cardChanged, cardCount, dismissInfo, removeMed, state } from "../state.js";
 import { DISCLAIMER, append, errorNotice, h, icon, prepNotice, toast } from "../ui.js";
-import { ALCOHOL_FREQ, DRIVING_FREQ } from "./me.js";
+import { ALCOHOL_FREQ, DRIVING_FREQ, STALE_DAYS, daysSince, fmtDate, keepLifeChecked, lifeCheckedAt } from "./me.js";
 
 const FROM_LABEL = { chat: "AI 상담", guide: "처방", me: "내 정보", search: "검색", record: "복약 기록" };
 const KIND_ICON = { meds: "pill", allergies: "alert", symptoms: "info" };
@@ -55,6 +55,8 @@ async function addToProfile(profile, allergies, symptoms) {
     supplements: p.supplements || [], allergies: a.list, discomfort_symptoms: s.list,
     consent_to_use: true, // 생활정보 활용 동의는 가입·비회원 시작 때 이미 받았습니다 (내 정보 화면과 같음)
   });
+  // 질문지가 더한 것뿐이라 '마지막 확인' 날짜(함께 먹는 약 등을 직접 본 날)는 그대로 둡니다
+  keepLifeChecked(profile, saved);
   return { profile: saved || profile, added: a.n + s.n };
 }
 
@@ -124,9 +126,23 @@ export default async function questions() {
       h("div", { class: "qadd" }, input, h("button", { class: "btn secondary", type: "button", onclick: add }, "추가")));
   }
 
+  // 복용 중인 약 위 한 줄: 내 정보의 함께 먹는 약·건강기능식품을 언제 확인했는지, 오래됐으면 바뀌었는지 묻기
+  function suppNote() {
+    const sup = (profile && profile.supplements) || [];
+    const checkedAt = lifeCheckedAt(profile);
+    const days = daysSince(checkedAt);
+    const fix = h("a", { href: "#/me" }, "내 정보에서 고치기");
+    if (!sup.length) return h("span", null, "함께 먹는 건강기능식품이 있으면 내 정보에 적어 두세요. 질문지에 자동으로 담겨요. ", fix);
+    const stale = days !== null && days >= STALE_DAYS;
+    return h("span", { class: stale ? "q-supp-stale" : null },
+      `내 정보의 함께 먹는 약·건강기능식품 ${sup.length}개가 담겨 있어요` + (days !== null ? ` (마지막 확인 ${fmtDate(checkedAt)})` : "") + ". ",
+      stale ? h("b", null, `확인한 지 ${days}일 지났어요. 요즘도 그대로 드시나요? `) : "바뀌었으면 ",
+      fix);
+  }
+
   function refresh() {
     editor.replaceChildren(
-      listEditor("meds", "약 이름을 직접 입력"),
+      listEditor("meds", "약 이름을 직접 입력", suppNote()),
       listEditor("allergies", "예: 페니실린, 갑각류", "내 정보에 적은 알러지는 자동으로 담겨요. 더 있으면 직접 적어 주세요."),
       listEditor("symptoms", "예: 낮에 졸려요"));
     renderPreview();

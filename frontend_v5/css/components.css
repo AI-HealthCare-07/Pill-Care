@@ -35,6 +35,27 @@
 .notice .ic { margin-top: 3px; }
 .notice b { display: block; }
 .notice.wip { background: var(--wip-bg); border-color: var(--wip-line); color: var(--wip-ink); }
+/* 저장 완료 안내 (내 정보) */
+.notice.ok { background: var(--brand-soft); border-color: color-mix(in srgb, var(--brand) 35%, transparent); color: var(--ink); }
+.notice.ok > .ic { color: var(--brand); }
+.notice.ok a { color: var(--brand); font-weight: 700; }
+.btn.is-done { background: var(--brand); color: var(--brand-ink); }
+/* 모바일: 오른쪽 아래 '약 검색' 떠 있는 버튼이 내 정보 '저장' 버튼을 가리지 않게 아래 여백 */
+@media (max-width: 899px) { .me-page { padding-bottom: 84px; } }
+/* 내 정보: 칩 입력(알러지·함께 먹는 약·증상), 약 이름 후보, 마지막 확인일 */
+.me-chipfield .qchips { min-height: 8px; margin: 2px 0 8px; }
+.me-chip-foot { display: flex; justify-content: space-between; gap: 8px; margin-top: 4px; }
+.me-chip-limit { margin-left: auto; white-space: nowrap; }
+.me-sugg { list-style: none; margin: 6px 0 0; padding: 4px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: var(--shadow); }
+.me-sugg button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 8px 12px; border: 0; border-radius: 10px; background: none; color: var(--ink); font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+.me-sugg button:hover, .me-sugg button:focus-visible { background: var(--brand-soft); }
+.me-sugg .ic { width: 18px; height: 18px; color: var(--brand); flex: none; }
+.me-checked-line { display: flex; align-items: center; gap: 6px; margin: 0; }
+.me-checked-line .ic { width: 16px; height: 16px; color: var(--brand); }
+.me-stale b { margin-bottom: 4px; }
+.me-stale-actions { margin-top: 10px; gap: 8px; }
+.me-stale-actions .btn { min-height: 44px; }
+.q-supp-stale b { color: var(--dw2); }
 .notice.drive { background: var(--dw2-bg); border-color: color-mix(in srgb, var(--dw2) 35%, transparent); color: var(--dw2); }
 .notice.err { background: var(--dw1-bg); border-color: color-mix(in srgb, var(--dw1) 35%, transparent); color: var(--dw1); }
 .notice .actions { margin-top: 10px; display: flex; gap: 8px; flex-wrap: wrap; }
