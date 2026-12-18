@@ -1,11 +1,15 @@
-"""근거 기반 답변 생성: LLM(구조화 출력) 우선, 실패·금지 표현 시 규칙 기반."""
+"""근거 기반 답변 생성: LLM(구조화 출력) 우선, LLM 실패나 결론의 금지 표현이면 규칙 기반."""
 
+import logging
 import re
 from typing import Any
 
 from app.services.chatbot import llm
+from app.services.chatbot.text_utils import split_sentences
 from app.services.chatbot.types import AnswerOut, ChatState, DrugInfo, Evidence, GeneratedAnswer, Intent
-from app.services.chatbot.validate import DRIVING_LABELS, DRIVING_TYPES, has_forbidden
+from app.services.chatbot.validate import DRIVING_LABELS, DRIVING_TYPES, forbidden_match
+
+log = logging.getLogger("pillcare.chatbot")
 
 MAX_POINTS = 3
 # 근거 종류 → LLM 입력·화면에 쓰는 한글 이름 (원문 섹션 + 정형 데이터)
@@ -23,6 +27,11 @@ SECTION_LABELS = {
     "SYMPTOMS": "효능 증상",
 }
 POINT_CHARS = 120
+# 원문의 복용 중지 문구 ('이 약의 복용을 즉각 중지하고 의사, 약사와 상의할 것')
+_STOP_RE = re.compile(r"(복용|투여|사용)[을를]?\s*(즉각|즉시)?\s*중[지단]")
+_CITE_RE = re.compile(r"\[(\d+)\]")
+# 원문 문장 끝 ('~할 것.', '~한다.'). split_sentences는 '것.'에서 나누지 않아 따로 쓴다
+_ORIGINAL_END_RE = re.compile(r"[것다음함요]\.(?=\s|$)")
 _SENTENCE_END = re.compile(r"[다요]\.(?=\s|$)|\.\s")
 
 
@@ -46,12 +55,57 @@ CHAT_SYSTEM = """너는 '운전해도 되약?' 서비스의 복약 상담 챗봇
 - 운전 관련 문구가 없는 약을 '운전해도 안전하다'고 말하지 않는다.
 - [약 정보]의 운전주의 분류를 따른다: DW-01 운전 삼가, DW-02 졸음 주의, DW-03 집중 주의, DW-04 주의 없음(공식 자료에 운전 주의 문구가 없을 뿐, 안전하다는 뜻이 아님).
 - 진단, 처방 변경, 복용 중단, 용량 변경을 지시하지 않는다.
+  '복용을 중지', '복용하지 마세요', '드시지 마세요', '끊으세요' 같은 표현은 원문을 옮길 때도 쓰지 않는다.
+  원문이 복용 중지를 말하면 '이런 증상이 나타나면 의사, 약사와 상의하세요'로, 함께 먹지 말라는 내용은
+  '함께 드시기 전에 의사, 약사에게 확인하세요'로 쓴다. 이때 그 내용이 나온 문서 번호를 [n]으로 꼭 붙인다.
+- '운전 가능', '운전해도 됩니다', '안전합니다'는 '운전 가능 여부'처럼 묻는 말로도 쓰지 않는다. '운전해도 될지'로 쓴다.
 - 복용량·횟수·단위 숫자는 원문 그대로 쓰고 바꾸거나 계산하지 않는다.
 - 응급 증상(호흡곤란, 의식저하, 심한 알레르기 반응 등)이 언급되면 즉시 119 또는 가까운 응급실을 안내한다.
 - 사용자가 앞서 말한 운전 예정·시간대·증상이 있으면 summary 첫 문장에서 언급한다.
 - summary는 1~2문장 결론, points는 사용자가 할 행동 0~3개(각 한 문장)로 쓴다.
 - 근거로 쓴 문서는 [1], [2]처럼 번호로 표시한다.
 - 한국어 존댓말, 쉬운 말로 쓴다. 마크다운 기호를 쓰지 않는다."""
+
+
+def _stop_original(line: str, evidence: list[Evidence]) -> str | None:
+    """'상의하세요' 문장이 인용한 문서에 복용 중지 원문이 있으면 그 문장을 한 줄로 돌려준다."""
+    if "상의" not in line:
+        return None
+    for n in dict.fromkeys(int(x) for x in _CITE_RE.findall(line)):
+        if not 1 <= n <= len(evidence):
+            continue
+        for sentence in split_sentences(evidence[n - 1].text):
+            if m := _STOP_RE.search(sentence):
+                return f"주의사항 원문 [{n}]: {_sentence_around(sentence, m.start(), m.end())}"
+    return None
+
+
+_LEAD_CHARS = 50  # 긴 문장에서 중지 문구 앞에 남길 글자 수
+
+
+def _sentence_around(text: str, start: int, end: int) -> str:
+    """text에서 start~end를 포함한 한 문장 ('~할 것.'까지). 길면 중지 문구가 빠지지 않게 앞을 줄인다."""
+    before = [b.end() for b in _ORIGINAL_END_RE.finditer(text, 0, start)]
+    after = _ORIGINAL_END_RE.search(text, end)
+    s_start, s_end = (before[-1] if before else 0), (after.end() if after else len(text))
+    sentence = text[s_start:s_end].strip()
+    if len(sentence) <= POINT_CHARS:
+        return sentence
+    cut = max(s_start, start - _LEAD_CHARS)
+    space = text.find(" ", cut, start)
+    head = text[space + 1 if space >= 0 else cut : s_end].strip()
+    return clip(("…" if cut > s_start else "") + head)
+
+
+def with_stop_original(summary: str, points: list[str], evidence: list[Evidence]) -> list[str]:
+    """LLM은 원문의 '복용을 중지'를 '의사, 약사와 상의하세요'로 바꿔 쓴다. 원래 뜻이 흐려지지 않게
+    그 문장 바로 아래(결론이면 행동 안내 맨 앞)에 공식 원문을 한 줄 붙인다. 답 하나에 한 줄만."""
+    if original := _stop_original(summary, evidence):
+        return [original, *points]
+    for i, p in enumerate(points):
+        if original := _stop_original(p, evidence):
+            return [*points[: i + 1], original, *points[i + 1 :]]
+    return points
 
 
 def to_answer_text(summary: str, points: list[str]) -> str:
@@ -132,8 +186,17 @@ async def generate(
     messages = [*history[-12:], {"role": "user", "content": prompt}]
     out = await llm.parse(CHAT_SYSTEM, prompt, AnswerOut, messages=messages, max_tokens=2000)
     if out is not None:
-        points = out.points[:MAX_POINTS]
-        if not any(has_forbidden(t) for t in [out.summary, *points]):
+        # 행동 안내(points)에 금지 표현이 있으면 그 문장만 빼고 LLM 답을 쓴다. 결론(summary)이 걸리면 규칙 기반으로 바꾼다
+        points = []
+        for p in out.points[:MAX_POINTS]:
+            if hit := forbidden_match(p):
+                log.warning("챗봇 답의 행동 안내 한 줄을 금지 표현으로 뺌 (%s): %s", hit, p)
+            else:
+                points.append(p)
+        if hit := forbidden_match(out.summary):
+            log.warning("챗봇 답의 결론이 금지 표현에 걸려 규칙 기반으로 바꿈 (%s): %s", hit, out.summary)
+        else:
+            points = with_stop_original(out.summary, points, evidence)
             return GeneratedAnswer(summary=out.summary, points=points, engine=llm.last_model or "llm")
     fallback = rule_answer(state, drugs, evidence, intent)
     return GeneratedAnswer(summary=fallback.summary, points=fallback.points, engine="rule")

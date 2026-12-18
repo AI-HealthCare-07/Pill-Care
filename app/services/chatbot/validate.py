@@ -59,6 +59,11 @@ def has_forbidden(text: str) -> bool:
     return any(p.search(text) for p in FORBIDDEN_PATTERNS)
 
 
+def forbidden_match(text: str) -> str | None:
+    """금지 표현에 걸린 부분 (로그용). 없으면 None."""
+    return next((m.group(0) for p in FORBIDDEN_PATTERNS if (m := p.search(text))), None)
+
+
 def required_notices(drugs: list[DrugInfo], intent: Intent) -> list[str]:
     notices: list[str] = []
     if intent not in _DRIVING_INTENTS:

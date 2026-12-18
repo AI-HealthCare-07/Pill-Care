@@ -207,7 +207,10 @@ async def answer_turn(
     # 1. 추출 → 상태 누적
     ex = await _with_dictionary_names(question, await extract(question, state))
     if preset_id in _PRESET_INTENT:
-        ex = ex.model_copy(update={"intent": _PRESET_INTENT[preset_id]})
+        # 추천 질문 버튼은 정해진 문구라 사용자의 운전 예정이나 증상을 말한 것이 아니다
+        ex = ex.model_copy(
+            update={"intent": _PRESET_INTENT[preset_id], "driving_planned": None, "driving_time": None, "symptoms": []}
+        )
     state = merge(state, ex)
     intent: Intent = ex.intent if ex.intent != "general" else (state.last_intent or "general")
 
