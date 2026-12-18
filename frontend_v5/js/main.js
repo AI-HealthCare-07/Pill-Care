@@ -106,7 +106,10 @@ function renderNav() {
     h("p", { class: "foot" }, "운전 중에는 사용하지 마세요. 안전한 곳에 정차한 뒤 확인해 주세요."),
   );
   document.getElementById("tabs").replaceChildren(
-    ...NAV.filter((n) => !n.sideOnly).map((n) => h("a", { class: n.key === "result" ? "tab center" : "tab", href: n.key === "result" ? resultHref() : n.href, "aria-current": n.key === active ? "page" : null },
+    ...NAV.filter((n) => !n.sideOnly).map((n) => n.key === "result" && name === "chat"
+      // 상담 화면에서는 가운데 버튼이 "처방 결과" 대신 "음성으로 물어보기"가 됩니다 (chat.js가 voice-ask 이벤트를 받아 음성 인식을 시작)
+      ? h("button", { class: "tab center", type: "button", "aria-label": "음성으로 물어보기", onclick: () => window.dispatchEvent(new Event("voice-ask")) }, icon("mic"), "음성 질문")
+      : h("a", { class: n.key === "result" ? "tab center" : "tab", href: n.key === "result" ? resultHref() : n.href, "aria-current": n.key === active ? "page" : null },
       icon(n.icon), n.label, n.key === "questions" ? cardBadge() : null)),
   );
   // 모바일: 약 검색은 하단 탭 대신 오른쪽 아래에 페이지 위로 떠 있는 버튼으로 둡니다 (웹은 상단 메뉴의 "검색" 사용)
@@ -116,6 +119,7 @@ function renderNav() {
     document.body.append(fab);
   }
   fab.hidden = name === "search";
+  window.dispatchEvent(new Event("nav-rendered")); // 상담 화면이 음성 버튼 상태(듣는 중·읽는 중)를 다시 칠하도록
 }
 
 // 질문지에 담긴 항목 수 (0개면 표시하지 않음)

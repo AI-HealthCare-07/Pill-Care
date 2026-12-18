@@ -298,3 +298,22 @@ dialog.cam-dlg::backdrop { background: #000; }
 .cam-shot:active span { transform: scale(.88); }
 .cam-shot:focus-visible { outline: 3px solid #b9a4ff; outline-offset: 3px; }
 .cam-count { position: absolute; top: 14px; left: 0; right: 0; text-align: center; font-weight: 700; text-shadow: 0 1px 4px #000; pointer-events: none; }
+
+button.tab { background: none; border: 0; font: inherit; font-size: .75rem; font-weight: 500; cursor: pointer; }
+
+.listening-ind { position: fixed; left: 50%; bottom: calc(var(--tab-h, 64px) + 28px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 60; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center; max-width: calc(100vw - 32px); padding: 12px 18px; border-radius: 999px; background: rgba(20,16,48,.94); color: #fff; box-shadow: 0 10px 30px rgba(0,0,0,.4); }
+.listening-ind .small { opacity: .8; }
+.listening-ind .pulse { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--accent); animation: lpulse 1.1s ease-out infinite; }
+.listening-ind .pulse .ic { width: 20px; height: 20px; }
+button.tab.listening .ic { animation: lpulse 1.1s ease-out infinite; }
+@keyframes lpulse { 0% { box-shadow: 0 0 0 0 rgba(139,123,255,.7); } 100% { box-shadow: 0 0 0 16px rgba(139,123,255,0); } }
+@media (prefers-reduced-motion: reduce) { .listening-ind .pulse, button.tab.listening .ic { animation: none; } }
+
+.qbtns { transition: opacity .35s ease, transform .35s ease; }
+.qbtns.leaving { opacity: 0; transform: translateY(-8px); pointer-events: none; }
+.qbtn { transition: transform .25s cubic-bezier(.3,.7,.4,1), box-shadow .3s ease, background-color .3s ease, border-color .3s ease; }
+.qbtn.pressed { border-color: var(--brand); background: var(--brand-soft); transform: scale(.96); animation: qpress .85s ease-out; }
+@keyframes qpress { 0% { transform: scale(1); box-shadow: 0 0 0 0 var(--brand-soft); } 30% { transform: scale(.95); box-shadow: 0 0 0 0 var(--brand-soft); } 100% { transform: scale(.96); box-shadow: 0 0 0 16px rgba(139,123,255,0); } }
+.bubble.enter { animation: benter .5s cubic-bezier(.2,.8,.3,1); }
+@keyframes benter { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .qbtns, .qbtn, .qbtn.pressed, .bubble.enter { transition: none; animation: none; } }
