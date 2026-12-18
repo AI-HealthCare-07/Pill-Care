@@ -99,6 +99,13 @@ a.item:hover { border-color: var(--brand); }
 details.orig { border: 1px solid var(--line); border-radius: 12px; padding: 0 14px; background: var(--surface-2); }
 details.orig summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 700; font-size: .9375rem; }
 details.orig blockquote { margin: 0 0 14px; padding-left: 12px; border-left: 3px solid var(--line); color: var(--ink-2); font-size: .9375rem; }
+/* 공식 원문: 제목 줄은 굵게, 번호 항목은 번호 뒤로 내어쓰기 (raw-drawer.js rawText) */
+.raw-text { line-height: 1.65; overflow-wrap: anywhere; }
+.raw-text > * { margin: 0 0 4px; }
+.raw-text .h { margin: 14px 0 6px; font-weight: 700; color: var(--ink); }
+.raw-text .h:first-child { margin-top: 0; }
+.raw-text .li { padding-left: 1.7em; text-indent: -1.7em; }
+.raw-text .li2 { padding-left: 3em; }
 .kv { display: grid; grid-template-columns: 6.5em 1fr; gap: 6px 12px; margin: 0; font-size: .9375rem; }
 .kv dt { color: var(--ink-2); } .kv dd { margin: 0; }
 .disclaimer { font-size: .8125rem; color: var(--ink-2); padding: 12px 14px; border-radius: 12px; background: var(--surface-2); }

@@ -1,6 +1,6 @@
 import { lazyRawDrawers } from "./raw-drawer.js";
 import { NotReadyError, searchDrugs } from "../api.js";
-import { cancelChip, errorNotice, h, icon, prepNotice } from "../ui.js";
+import { cancelChip, dwBadge, errorNotice, h, icon, prepNotice } from "../ui.js";
 import { glideTo } from "../scroll.js";
 
 const SIZE = 10;
@@ -33,16 +33,28 @@ export default async function search({ args }) {
   const page = h("div", { class: "stack" }, head, form, list, foot);
   if (q.length === 1) { foot.replaceChildren(errorNotice("검색어는 2글자 이상 입력해 주세요.")); return page; }
 
+  // 운전 분류 이름표: 약 상세와 같은 기준(백엔드 DRIVING_CODE_BASIS = broad, 없으면 strict).
+  // 원문 분석 전인 약은 '주의 없음'으로 보이지 않게 '분석 전'으로 둡니다.
+  const driveTag = (d) => {
+    if (d.driving_check_status === "NOT_ANALYZED") return h("span", { class: "chip" }, "운전 분석 전");
+    const code = d.dw_code_broad || d.dw_code_strict;
+    return code ? dwBadge(code) : null;
+  };
+
   // 검색 결과도 다른 페이지로 넘어가지 않고, 누르면 아래로 펼쳐져 원문 서랍을 보여 줍니다.
+  // 운전 주의 근거와 복용법은 '약 상세 보기'로 이동해서 봅니다.
   const row = (d) => {
     const body = h("div", { class: "stack", style: "gap:8px" });
+    const tags = [driveTag(d), cancelChip(d.permit_status || d.cancel_status)].filter(Boolean);
     const host = h("details", { class: "med-more" },
       h("summary", { class: "item" },
         h("div", { class: "grow" }, h("div", { class: "name" }, d.item_name),
           h("div", { class: "meta" }, [d.entp_name, d.main_ingredient, d.strength, d.dosage_form].filter(Boolean).join(" · ")),
-          cancelChip(d.cancel_status) ? h("div", { style: "margin-top:6px" }, cancelChip(d.cancel_status)) : null),
+          tags.length ? h("div", { class: "row", style: "margin-top:6px;gap:6px" }, ...tags) : null),
         icon("chevron", "go")),
-      h("div", { class: "stack med-body" }, body));
+      h("div", { class: "stack med-body" },
+        h("a", { class: "btn secondary", href: `#/drug/${encodeURIComponent(d.item_seq)}` }, "약 상세 보기 (운전 주의 근거, 복용법)"),
+        body));
     lazyRawDrawers(host, body, d.item_seq);
     // 약을 누르면 그 약이 화면 위쪽에 오도록 부드럽게 이동합니다 (펼친 내용이 아래로 길어지므로)
     host.addEventListener("toggle", () => {
