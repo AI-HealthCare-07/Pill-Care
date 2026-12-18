@@ -1,6 +1,6 @@
 import { ApiError, NotReadyError, auth, createQuestionCard, deleteAllQuestionCards, deleteQuestionCard, getProfile, listMyMedications, listQuestionCards, putProfile, updateQuestionCard } from "../api.js";
 import { CARD_KINDS, addCandidate, addToCard, autoAddInfo, autoAddMed, cardChanged, cardCount, dismissInfo, removeMed, state } from "../state.js";
-import { DISCLAIMER, errorNotice, h, icon, prepNotice, toast } from "../ui.js";
+import { DISCLAIMER, append, errorNotice, h, icon, prepNotice, toast } from "../ui.js";
 import { ALCOHOL_FREQ, DRIVING_FREQ } from "./me.js";
 
 const FROM_LABEL = { chat: "AI 상담", guide: "처방", me: "내 정보", search: "검색", record: "복약 기록" };
@@ -290,12 +290,14 @@ export default async function questions() {
   const actions = h("div", { class: "row qactions" });
   function paintActions() {
     const loaded = !!card.savedId;
-    actions.replaceChildren(
+    // replaceChildren은 null을 "null" 글자로 넣어 버려서, h()의 append로 빈 값을 건너뜁니다
+    actions.replaceChildren();
+    append(actions, [
       h("button", { class: "btn", type: "button", onclick: (e) => saveCurrent(e) }, icon("doc"), loaded ? "고친 내용 저장" : "저장하기"),
       loaded ? h("button", { class: "btn secondary", type: "button", onclick: (e) => saveCurrent(e, true) }, icon("doc"), "새 질문지로 저장") : null,
       h("button", { class: "btn secondary", type: "button", onclick: () => go("edit") }, "수정하기"),
       h("button", { class: "btn secondary", type: "button", onclick: () => window.print() }, icon("upload"), "인쇄·PDF로 저장"),
-      h("a", { class: "btn secondary", href: state.guide ? `#/chat/${encodeURIComponent(state.guide.guide_id)}` : "#/chat" }, icon("chat"), "AI 상담에서 더 담기"));
+      h("a", { class: "btn secondary", href: state.guide ? `#/chat/${encodeURIComponent(state.guide.guide_id)}` : "#/chat" }, icon("chat"), "AI 상담에서 더 담기")]);
   }
 
   paintHist();
