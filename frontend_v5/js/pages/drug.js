@@ -1,5 +1,6 @@
 import { ApiError, NotReadyError, getDrug } from "../api.js";
 import { addCandidate, state } from "../state.js";
+import { rawText } from "./raw-drawer.js";
 import { DISCLAIMER, DW, DW_DESC, dwBadge, errorNotice, fmtDate, h, highlight, icon, prepNotice, srcLabel } from "../ui.js";
 
 const val = (v) => (v ? h("div", { class: "v" }, v) : h("div", { class: "v unknown" }, "미확인"));
@@ -52,7 +53,7 @@ export default async function drug({ args }) {
     spans.map((s) => h("blockquote", { style: "margin:0;padding-left:12px;border-left:3px solid var(--line)" },
       h("div", { class: "small muted" }, s.section_name), h("p", null, highlight(s.matched_sentence, s.keywords)))),
     cautionRaw ? h("details", { class: "orig" }, h("summary", null, "공식 원문 보기"),
-      h("blockquote", null, highlight(cautionRaw, keywords)),
+      h("blockquote", null, rawText(cautionRaw, keywords)),
       src ? h("p", { class: "small muted", style: "margin:0 0 12px" }, `출처: ${src.source_name} · 공식 데이터 갱신 ${fmtDate(src.source_updated_at)}${src.last_synced_at ? ` · 최종 조회 ${fmtDate(src.last_synced_at)}` : ""}`) : null) : null,
     mg && mg.easy_summary && (mg.source_labels || []).includes("AI_GENERATED")
       ? h("div", null, h("div", { class: "row", style: "margin-bottom:4px" }, srcLabel("ai")), h("p", { class: "small" }, mg.easy_summary)) : null,
@@ -73,14 +74,14 @@ export default async function drug({ args }) {
       dc.conditional_note ? h("p", { class: "small muted" }, dc.conditional_note) : null,
       dc.prescribed_dosage_raw ? h("div", null, h("div", { class: "row" }, srcLabel("personal"), h("span", { class: "small muted" }, "내 처방 원문")), h("p", null, dc.prescribed_dosage_raw)) : null)
       : h("p", { class: "muted small" }, "처방 복용법은 처방전을 제출하면 카드로 정리해 드려요."),
-    officialDosage ? h("details", { class: "orig" }, h("summary", null, "제품 허가 용법 원문 보기"), h("blockquote", null, officialDosage)) : h("p", { class: "muted small" }, "공식 허가 용법 정보를 찾지 못했어요 (확인 불가)."),
+    officialDosage ? h("details", { class: "orig" }, h("summary", null, "제품 허가 용법 원문 보기"), h("blockquote", null, rawText(officialDosage))) : h("p", { class: "muted small" }, "공식 허가 용법 정보를 찾지 못했어요 (확인 불가)."),
     h("p", { class: "small muted" }, "개인 처방이 있으면 처방 내용을 먼저 따르세요. 복용량·시간 변경은 의사·약사와 상의해 주세요."),
   );
 
   const more = info ? h("section", { class: "card stack" },
     h("h3", null, "공식 의약품 정보"),
     info.efficacy ? h("p", null, info.efficacy) : null,
-    info.official_side_effects_raw ? h("details", { class: "orig" }, h("summary", null, "이상반응 원문"), h("blockquote", null, info.official_side_effects_raw)) : null,
+    info.official_side_effects_raw ? h("details", { class: "orig" }, h("summary", null, "이상반응 원문"), h("blockquote", null, rawText(info.official_side_effects_raw))) : null,
     (info.dur_info || []).length ? h("div", null, h("div", { class: "small muted" }, "병용·주의(DUR)"), h("ul", { style: "margin:4px 0 0;padding-left:20px" }, info.dur_info.map((t) => h("li", null, t)))) : null,
   ) : null;
 
