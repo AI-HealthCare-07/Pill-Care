@@ -1,7 +1,7 @@
 // 주변 날씨(비·눈·안개·바람)를 3D 배경에 보여 주기 위한 조회. 화면 기능과는 무관한 장식용입니다.
-// - 기기 위치(GPS)는 쓰지 않습니다. 위치 권한을 묻지도 않아요. 날씨는 "도시 단위"로만 맞추고,
-//   도시는 사용자가 고른 값(기본 서울)입니다. 조회에는 그 도시의 대표 좌표만 Open-Meteo(무료·키 없음)에 보냅니다.
-// - 선택한 도시와 결과는 이 기기(localStorage)에만 저장하고, 결과는 30분 동안 다시 쓰며, 실패하면 맑음으로 둡니다.
+// - 기기 위치(GPS)로 "도시 단위"만 맞춥니다. 좌표는 소수 둘째 자리(약 1km)로 줄여 가장 가까운 도시를 고르고,
+//   그 도시의 대표 좌표만 Open-Meteo(무료·키 없음)에 보냅니다. 위치 권한을 거절·미지원이면 서울을 씁니다.
+// - 도시와 결과는 이 기기(localStorage)에만 저장하고, 결과는 30분 동안 다시 쓰며, 실패하면 맑음으로 둡니다.
 // - 테스트: 주소 뒤에 ?weather=rain | snow | fog | wind | clear
 export const CITIES = [
   { key: "seoul", name: "서울", lat: 37.57, lon: 126.98 }, { key: "incheon", name: "인천", lat: 37.46, lon: 126.71 },
@@ -13,15 +13,33 @@ export const CITIES = [
   { key: "ulsan", name: "울산", lat: 35.54, lon: 129.31 }, { key: "busan", name: "부산", lat: 35.18, lon: 129.08 },
   { key: "changwon", name: "창원", lat: 35.23, lon: 128.68 }, { key: "jeju", name: "제주", lat: 33.5, lon: 126.53 },
 ];
-const CITY_KEY = "pc-city";
+const CITY_KEY = "pc-city", GPS_KEY = "pc-gps";
+let gpsCity = null; // 이번에 GPS로 찾은 도시 (없으면 null)
+export const isGps = () => !!gpsCity;
 export function getCity() {
+  if (gpsCity) return gpsCity;
   let k = null;
   try { k = localStorage.getItem(CITY_KEY); } catch { /* 무시 */ }
   return CITIES.find((c) => c.key === k) || CITIES[0];
 }
 export function setCity(key) {
-  try { localStorage.setItem(CITY_KEY, key); } catch { /* 무시 */ }
+  gpsCity = null; // 직접 고르면 그 도시를 우선
+  try { localStorage.setItem(CITY_KEY, key); localStorage.setItem(GPS_KEY, "off"); } catch { /* 무시 */ }
 }
+const nearest = (lat, lon) => {
+  const d = (c) => { const x = (c.lon - lon) * Math.cos(lat * Math.PI / 180), y = c.lat - lat; return x * x + y * y; };
+  return CITIES.reduce((a, c) => (d(c) < d(a) ? c : a));
+};
+// GPS 위치 → 가장 가까운 도시. 권한 거절·시간 초과·미지원이면 null.
+export function detectCity() {
+  try { if (localStorage.getItem(GPS_KEY) === "off") return Promise.resolve(null); } catch { /* 무시 */ }
+  if (!navigator.geolocation) return Promise.resolve(null);
+  return new Promise((res) => navigator.geolocation.getCurrentPosition(
+    (p) => { gpsCity = nearest(Math.round(p.coords.latitude * 100) / 100, Math.round(p.coords.longitude * 100) / 100); res(gpsCity); },
+    () => res(null), { timeout: 8000, maximumAge: 30 * 60 * 1000 }));
+}
+// 다시 GPS를 쓰고 싶을 때
+export function useGps() { try { localStorage.removeItem(GPS_KEY); } catch { /* 무시 */ } return detectCity(); }
 const KEY = "pc-v3-wx", TTL = 30 * 60 * 1000;
 export const WX_LABEL = { clear: "맑음", rain: "비", snow: "눈", fog: "안개", wind: "바람" };
 
@@ -36,6 +54,7 @@ function kindOf(code, wind) {
 export async function loadWeather() {
   const forced = new URLSearchParams(location.search).get("weather");
   if (forced) return WX_LABEL[forced] ? forced : "clear";
+  if (!gpsCity) await detectCity();
   const city = getCity();
   try { const c = JSON.parse(localStorage.getItem(KEY) || "null"); if (c && c.city === city.key && Date.now() - c.t < TTL) return c.kind; } catch { /* 무시 */ }
   try {

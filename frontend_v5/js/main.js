@@ -3,7 +3,7 @@ import { cardCount, state } from "./state.js";
 import { h, icon } from "./ui.js";
 import { world } from "./world.js";
 import { reveal } from "./reveal.js";
-import { CITIES, WX_LABEL, getCity, loadWeather, setCity } from "./weather.js";
+import { WX_LABEL, getCity, isGps, loadWeather } from "./weather.js";
 
 import home from "./pages/home.js";
 import landing from "./pages/landing.js";
@@ -70,11 +70,9 @@ applyTime();
 function applyWeather(kind) {
   document.body.dataset.weather = kind; world.setWeather(kind);
   const city = getCity();
-  // 칩: "서울 · 비". 눌러서 도시를 바꿀 수 있어요 (기기 위치는 쓰지 않고, 도시 단위로만 날씨를 맞춰요).
-  const label = h("span", null, `${{ rain: "🌧", snow: "❄️", fog: "🌫", wind: "🌬" }[kind] || "☀️"} ${city.name} · ${WX_LABEL[kind]}`);
-  const sel = h("select", { class: "wx-city", "aria-label": "날씨 기준 도시 선택" }, CITIES.map((c) => h("option", { value: c.key, selected: c.key === city.key }, c.name)));
-  sel.addEventListener("change", async () => { setCity(sel.value); applyWeather(await loadWeather()); });
-  wxChip.replaceChildren(label, sel);
+  // 칩: "서울 · 비". 기기 위치(GPS)의 도시 단위로만 표시합니다. 위치를 못 쓰면 서울로 둡니다.
+  const label = h("span", null, `${{ rain: "🌧", snow: "❄️", fog: "🌫", wind: "🌬" }[kind] || "☀️"} ${isGps() ? "📍" : ""}${city.name} · ${WX_LABEL[kind]}`);
+  wxChip.replaceChildren(label);
   wxChip.hidden = fxOff();
 }
 setFxButton();

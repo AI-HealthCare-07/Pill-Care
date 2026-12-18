@@ -9,7 +9,7 @@ export const state = {
   guide: null,      // POST /guides/generate 응답
   chatSessionId: null,
   chatGuideId: null, // chatSessionId가 속한 가이드. 가이드가 바뀌면 새 대화로 시작합니다.
-  card: { meds: [], allergies: [], symptoms: [], candidates: [], removed: [], dismissed: [], savedId: null, prefilled: false }, // 진료 질문지. candidates = 복용약 후보(내 정보·검색), removed = 사용자가 질문지에서 뺀 약(다시 자동으로 담지 않음)
+  card: { meds: [], allergies: [], symptoms: [], candidates: [], removed: [], dismissed: [], savedId: null, prefilled: false, rxId: null }, // 진료 질문지. candidates = 복용약 후보(내 정보·검색), removed = 사용자가 질문지에서 뺀 약(다시 자동으로 담지 않음)
 };
 
 // 진료 질문지(#/questions)에 항목 추가. 챗봇·가이드·내 정보·직접 입력 어디서든 같은 함수를 씁니다.
@@ -28,12 +28,23 @@ export function addToCard(kind, text, from = "user") {
 }
 
 // 처방 결과·AI 상담에서 나온 약은 질문지의 "복용 중인 약"에 자동으로 담습니다. (사용자가 뺀 약은 다시 담지 않아요)
-export function autoAddMed(text, from) {
+// rx = 약이 나온 처방(가이드) id. 새 처방이 오면 이전 처방에서 담긴 약·후보를 비우고 새 처방 약만 남깁니다. (내 정보·복약 기록 약은 그대로)
+export function autoAddMed(text, from, rx = null) {
   const t = String(text || "").replace(/\s+/g, " ").trim().slice(0, 60);
   const c = state.card;
+  if (rx != null) {
+    rx = String(rx);
+    if (c.rxId && c.rxId !== rx) {
+      c.meds = c.meds.filter((x) => !x.rx || x.rx === rx);
+      c.candidates = c.candidates.filter((x) => !x.rx || x.rx === rx);
+      c.removed = [];
+      cardChanged();
+    }
+    c.rxId = rx;
+  }
   if (!t || c.meds.some((x) => x.text === t) || c.removed.includes(t)) return false;
   c.candidates = c.candidates.filter((x) => x.text !== t); // 후보에 있던 약이면 후보에서 옮김
-  c.meds.push({ text: t, from });
+  c.meds.push(rx != null ? { text: t, from, rx } : { text: t, from });
   cardChanged();
   return true;
 }
@@ -53,7 +64,7 @@ export function removeMed(index) {
   const [it] = c.meds.splice(index, 1);
   if (!it) return;
   if (!c.removed.includes(it.text)) c.removed.push(it.text);
-  if (!c.candidates.some((x) => x.text === it.text)) c.candidates.push({ text: it.text, from: it.from });
+  if (!c.candidates.some((x) => x.text === it.text)) c.candidates.push({ text: it.text, from: it.from, ...(it.rx ? { rx: it.rx } : {}) });
   cardChanged();
 }
 
@@ -63,6 +74,7 @@ export function addCandidate(text, from) {
   const c = state.card;
   if (!t || c.candidates.some((x) => x.text === t) || c.meds.some((x) => x.text === t)) return false;
   c.candidates.push({ text: t, from });
+  if (c.candidates.length > 12) c.candidates.splice(0, c.candidates.length - 12); // 찾아본 약이 끝없이 쌓이지 않게 최근 12개만
   cardChanged();
   return true;
 }
@@ -87,6 +99,10 @@ export function forgetResult() {
   try { sessionStorage.removeItem(RESULT_KEY); sessionStorage.removeItem("pc-last-guide"); } catch { /* 무시 */ }
   state.guide = null;
   state.analysis = null;
+  // 폐기한 처방에서 담긴 약은 질문지에서도 뺍니다.
+  const c = state.card;
+  c.meds = c.meds.filter((x) => !x.rx); c.candidates = c.candidates.filter((x) => !x.rx); c.removed = []; c.rxId = null;
+  cardChanged();
 }
 // 새로고침한 경우: 이 탭에서 받아 둔 결과를 되살립니다.
 {

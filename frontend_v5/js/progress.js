@@ -43,6 +43,7 @@ export function openProgress({ title = "처방 내용을 분석하고 있어요"
   root.addEventListener("keydown", (e) => { if (e.key === "Escape") e.preventDefault(); }); // 처리 중에는 닫히지 않게
   document.body.append(root);
   inertTargets.forEach((el) => { el.inert = true; });
+  document.documentElement.classList.add("pg-lock"); // 로딩 중에는 뒤 화면이 스크롤되지 않게
   requestAnimationFrame(() => { root.classList.add("on"); panel.focus({ preventScroll: true }); });
 
   function paint() {
@@ -100,6 +101,7 @@ export function openProgress({ title = "처방 내용을 분석하고 있어요"
       if (closed) return;
       closed = true; clearInterval(timer);
       inertTargets.forEach((el) => { el.inert = false; });
+      document.documentElement.classList.remove("pg-lock");
       root.classList.remove("on");
       setTimeout(() => root.remove(), reduce() ? 0 : 420);
       if (restoreFocus && opener && opener.isConnected) opener.focus?.({ preventScroll: true });

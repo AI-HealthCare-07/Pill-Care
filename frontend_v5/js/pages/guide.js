@@ -58,7 +58,7 @@ export default async function guide({ args }) {
   const gen = g.generation || {};
   if (gen.ai_pending) waitForAi(g.guide_id);
   const meds = g.medication_guides || [];
-  meds.forEach((m) => autoAddMed(m.item_name, "guide")); // 처방 결과의 약은 진료 질문지에 자동으로 담깁니다 (질문지에서 뺄 수 있어요)
+  meds.forEach((m) => autoAddMed(m.item_name, "guide", g.guide_id)); // 처방 결과의 약은 진료 질문지에 자동으로 담깁니다 (질문지에서 뺄 수 있어요)
   const counts = Object.fromEntries(DW_ORDER.map((c) => [c, meds.filter((m) => m.driving_caution_code === c).length]));
   // 분석 결과는 지금 보는 가이드와 같은 제출에서 나온 것일 때만 씁니다(다른 처방의 요약이 섞이지 않게).
   const analysis = state.guide && state.guide.guide_id === g.guide_id ? state.analysis : null;
@@ -123,15 +123,30 @@ export default async function guide({ args }) {
     medList.focus({ preventScroll: true });
   }
   paintMeds();
+  // 화면이 바뀌어 이 결과가 나타나면 운전 계기판이 한 화면에 다 보이도록, 가려질 때만 필요한 만큼 내려갑니다. (제목은 최대한 함께 보이게)
+  (function showGauge(tries = 0) {
+    const el = document.getElementById("gauge-card");
+    if (!el || !el.isConnected) { if (tries < 40) setTimeout(() => showGauge(tries + 1), 50); return; }
+    const hero = document.querySelector("#view .hero");
+    const fit = () => {
+      if (!el.isConnected) return;
+      const r = el.getBoundingClientRect(), hr = hero && hero.isConnected ? hero.getBoundingClientRect() : r;
+      // 제목(hero)부터 계기판 끝까지 한 화면에 들어오면 제목이 메뉴 아래에 오게, 아니면 계기판이 한 화면에 다 보이게 맞춥니다.
+      const heroFits = r.bottom - hr.top + 68 <= innerHeight - 4;
+      const y = window.scrollY + (heroFits ? hr.top - 68 : r.top - 72);
+      if (r.bottom > innerHeight - 4 || (heroFits ? Math.abs(hr.top - 68) > 24 : r.top < 72)) glideTo(y);
+    };
+    fit();
+    setTimeout(fit, 1500); // 배경(창문) 높이가 줄어드는 동안 위치가 밀릴 수 있어 자리가 잡힌 뒤 한 번 더
+  })();
 
-  return h("div", { class: "stack" }, back,
+  return h("div", { class: "stack" },
     h("header", { class: "hero drive" },
       h("span", { class: "hi" }, [sum.hospital_name, fmtDate(sum.prescribed_date)].filter((x) => x && x !== "미확인").join(" · ") || "제출 결과"),
       h("h1", null, "운전 주의정보"),
-      h("p", null, "제출하신 약을 공식 자료로 확인한 결과예요."),
-      h("div", { class: "pillrow" }, DW_ORDER.filter((c) => counts[c]).map((c) => h("span", null, `${DW[c].short} ${counts[c]}`)))),
+      h("p", null, "제출하신 약을 공식 자료로 확인한 결과예요.")),
 
-    h("section", { class: "card stack", "aria-labelledby": "gg-h" },
+    h("section", { class: "card stack", id: "gauge-card", "aria-labelledby": "gg-h" },
       h("h2", { id: "gg-h" }, "운전 계기판"),
       // 공식 문서를 분석했는데 운전 경고가 없는 약(NO_WARNING_TEXT)은 안전 쪽으로, 문서가 없거나 미분석인 약만 "운전 조심"으로 봅니다.
       driveGauge({ ...counts, "DW-04": meds.filter((m) => m.driving_caution_code === "DW-04" && m.driving_check_status !== "NO_WARNING_TEXT").length })),

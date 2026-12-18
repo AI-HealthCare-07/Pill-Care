@@ -5,6 +5,11 @@ import { errorNotice, h, icon, openImageViewer, prepNotice, srcLabel } from "../
 import { openProgress, settleRoute } from "../progress.js";
 import { glideTo } from "../scroll.js";
 
+// 입력칸을 글자 길이에 맞춥니다(한글은 2칸으로 셈). 칸 전체를 채우지 않고 이름까지만 보여 줍니다.
+const fitCh = (t) => Math.max(4, [...t].reduce((n, c) => n + (c.charCodeAt(0) > 127 ? 1.9 : 1), 0)) + 3;
+const fitWidth = (el) => { el.style.width = `calc(${fitCh(el.value || el.placeholder || "")}ch + 24px)`; };
+const rxCountText = (items) => (items.length ? `검색된 약 ${items.length}개` : "검색된 약이 없어요");
+
 const STATUS_CHIP = {
   AUTO_MATCHED: ["제품 자동 일치", ""], CONFIRMED: ["확인됨", ""],
   NEEDS_CONFIRM: ["제품 확인 필요", "check"], UNMATCHED: ["제품 미확인", "check"],
@@ -46,7 +51,7 @@ export default function scan() {
     return h("div", { class: "card empty" }, icon("doc"),
       h("h2", null, "확인할 사진이 없어요"),
       h("p", { class: "muted" }, "처방전이나 약봉투 사진을 먼저 올려 주세요."),
-      h("a", { class: "btn", href: "#/" }, "사진 올리러 가기"));
+      h("a", { class: "btn", href: "#/?shoot" }, "사진 올리러 가기"));
   }
 
   const itemsBox = h("div", { class: "stack" });
@@ -198,7 +203,10 @@ export default function scan() {
       h("div", null, h("button", { class: "btn ghost", type: "button", onclick: () => { o.items.splice(idx, 1); paintItems(); } }, "이 약 지우기")),
     );
   }
+  const showMeta = !o.otc || ["PRESCRIPTION", "PILL_ENVELOPE"].includes(o.documentType);
+  const countEl = h("p", { class: "muted small", id: "rx-count", role: "status", "aria-live": "polite" }, rxCountText(o.items));
   function paintItems() {
+    countEl.textContent = rxCountText(o.items);
     itemsBox.replaceChildren(...o.items.map(itemCard));
     if (!o.items.length) itemsBox.append(h("p", { class: "muted" }, "약이 없어요. 아래에서 추가해 주세요."));
   }
@@ -267,8 +275,26 @@ export default function scan() {
 
   /* ---- 화면 ---- */
   const q = o.quality;
+  const noName = !o.notReady && !o.items.length;
+  const blurry = !!(q && (q.retake_recommended || q.status !== "OK"));
   paintItems();
+  // 제출하기 버튼이 스크롤로 화면 밖에 나가면, 화면 아래에 떠 있는 제출 버튼을 보여 줍니다.
+  const floatSubmit = h("button", { class: "btn float-submit", type: "button", hidden: true, onclick: () => submitBtn.click() }, "제출하기");
+  if ("IntersectionObserver" in window) {
+    new IntersectionObserver(([e]) => { floatSubmit.hidden = e.isIntersecting || !submitBtn.isConnected; }).observe(submitBtn);
+    new MutationObserver(() => { floatSubmit.disabled = submitBtn.disabled; }).observe(submitBtn, { attributes: true, attributeFilter: ["disabled"] });
+  }
+  // 화면 아래에 "약 검색" 떠 있는 버튼이 있으면 그 바로 위에, 두 버튼의 가운데가 세로로 맞도록 놓습니다. 없으면(데스크톱) 아래 가운데.
+  const placeFloat = () => {
+    const fab = document.getElementById("fab-search");
+    const r = fab && getComputedStyle(fab).display !== "none" ? fab.getBoundingClientRect() : null;
+    if (r && r.width) { floatSubmit.style.right = "auto"; floatSubmit.style.transform = "translateX(-50%)"; floatSubmit.style.left = `${r.left + r.width / 2}px`; floatSubmit.style.bottom = `${innerHeight - r.top + 8}px`; }
+    else { for (const k of ["left", "right", "bottom", "transform"]) floatSubmit.style[k] = ""; }
+  };
+  addEventListener("resize", placeFloat);
+  new MutationObserver(() => { if (!floatSubmit.hidden) placeFloat(); }).observe(floatSubmit, { attributes: true, attributeFilter: ["hidden"] });
   return h("div", { class: "stack" },
+    floatSubmit,
     h("header", { class: "page-head" },
       h("div", null, h("h1", null, "1차 확인"),
         h("p", { class: "sub" }, "올린 사진과 비교하면서 인식된 내용을 확인하고, 틀린 곳은 직접 고쳐 주세요."))),
@@ -282,15 +308,16 @@ export default function scan() {
     o.images.some((im) => im.url) ? h("p", { class: "muted small" }, "사진을 누르면 크게 볼 수 있어요.") : null,
     o.notReady ? prepNotice(o.notReady, []) : null,
     o.notReady ? h("p", { class: "muted small" }, "사진을 보면서 아래에 직접 입력해 주세요.") : null,
-    !o.notReady && !o.items.length
+    // 안내가 둘 다 나와도 "다시 촬영하기"는 하나만: 사진 품질 안내가 있으면 그쪽(아래)에, 없으면 이름 안내에 둡니다.
+    noName
       ? h("div", { class: "notice", role: "note" }, icon("camera"),
         h("div", null, h("b", null, "약 이름을 읽지 못했어요"),
           "의약품 상자라면 제품명이 크게 보이는 면을 가까이에서 밝게 찍어 다시 올려 주세요. 아니면 아래 ‘제품 찾기’에 약 이름을 입력해 추가할 수 있어요.",
-          h("div", { class: "actions" }, h("a", { class: "btn secondary", href: "#/" }, "다시 촬영하기"))))
+          blurry ? null : h("div", { class: "actions" }, h("a", { class: "btn secondary", href: "#/?retake" }, "다시 촬영하기"))))
       : null,
-    q && (q.retake_recommended || q.status !== "OK")
+    blurry
       ? h("div", { class: "notice drive", role: "alert" }, icon("camera"),
-        h("div", null, h("b", null, "사진이 흐리거나 읽기 어려워요"), q.message || "밝은 곳에서 문서 전체가 보이게 다시 촬영해 주세요.", h("div", { class: "actions" }, h("a", { class: "btn secondary", href: "#/" }, "다시 촬영하기"))))
+        h("div", null, h("b", null, "사진이 흐리거나 읽기 어려워요"), q.message || "밝은 곳에서 문서 전체가 보이게 다시 촬영해 주세요.", h("div", { class: "actions" }, h("a", { class: "btn secondary", href: "#/?retake" }, "다시 촬영하기"))))
       : null,
     o.typeMessage ? h("div", { class: "notice", role: "note" }, icon("alert"), h("div", null, o.typeMessage)) : null,
     (o.notices || []).length ? h("section", { class: "card stack", "aria-labelledby": "nt-h" },
@@ -298,16 +325,19 @@ export default function scan() {
       h("ul", { style: "margin:0;padding-left:20px" }, o.notices.map((t) => h("li", null, t))),
       h("p", { class: "muted small" }, "사진에서 읽은 문구 그대로예요. 결과 화면의 증상 안전수칙에도 함께 보여 드려요.")) : null,
     h("p", { class: "disclaimer" }, "읽지 못한 항목은 '미확인'으로 비워 두었어요. 임의로 채우지 않으니 약봉투와 비교해 확인해 주세요."),
-    o.otc ? null : h("section", { class: "card stack", "aria-labelledby": "meta-h" },
+    // 처방전·약봉투는 의료기관이 안 읽혀도 처방 정보 칸을 보여 줍니다(직접 적을 수 있게). 일반 의약품 사진만 감춥니다.
+    showMeta ? h("section", { class: "card stack", "aria-labelledby": "meta-h" },
       h("div", { class: "row" }, h("h2", { id: "meta-h" }, "처방 정보"), srcLabel("ocr")),
-      h("div", { class: "form-grid two" },
+      countEl,
+      h("div", { style: "display:flex;flex-wrap:wrap;gap:14px 28px;align-items:flex-start" },
         h("div", { class: "field" }, h("label", { for: "hosp" }, "처방 의료기관"),
-          h("input", { id: "hosp", class: "input", value: o.hospital_name, placeholder: "미확인", oninput: (e) => { o.hospital_name = e.target.value; } })),
+          h("input", { id: "hosp", class: "input fit", style: `width:calc(${fitCh(o.hospital_name || "미확인")}ch + 24px)`, value: o.hospital_name, placeholder: "미확인", oninput: (e) => { o.hospital_name = e.target.value; fitWidth(e.target); } })),
         h("div", { class: "field" }, h("label", { for: "pdate" }, "처방일"),
-          h("input", { id: "pdate", class: "input", type: "date", value: o.prescribed_date, oninput: (e) => { o.prescribed_date = e.target.value; } })))),
+          h("input", { id: "pdate", class: "input fit date", type: "date", value: o.prescribed_date, onclick: (e) => { try { e.target.showPicker(); } catch { /* 지원 안 하면 기본 동작 */ } }, oninput: (e) => { o.prescribed_date = e.target.value; } })))) : countEl, // 처방 정보 칸이 없을 땐 개수만 따로 보여 줍니다
     itemsBox,
     h("p", { class: "muted small" }, "약 인식이 안 되었다면 아래 버튼으로 약을 직접 추가해 주세요."),
     h("button", { class: "btn secondary", type: "button", onclick: () => { o.items.push(blankItem()); paintItems(); } }, "+ 약 추가하기"),
+    h("button", { class: "btn ghost to-top", type: "button", onclick: () => glideTo(0) }, "↑ 맨 위로 올라가기"),
     h("a", { class: "btn ghost", href: "#/" }, "처음으로 돌아가기"),
   );
 }

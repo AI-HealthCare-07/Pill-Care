@@ -144,10 +144,10 @@ export default function home() {
   next.addEventListener("click", recognize);
 
   // 촬영하기 타일: 아래 업로드 카드로 부드럽게 내려가서 촬영 버튼을 강조합니다.
-  function goShoot() {
+  function goShoot(target) {
     const box = document.getElementById("upload");
     glideTo(box, { block: "center" });
-    const btn = box.querySelector('label[for="cam"], .drop .btn');
+    const btn = target === "album" ? box.querySelector('label[for="album"]') : box.querySelector('label[for="cam"], .drop .btn');
     if (!btn) return;
     btn.classList.add("pulse");
     setTimeout(() => { btn.focus?.(); btn.classList.remove("pulse"); }, 1800);
@@ -155,8 +155,18 @@ export default function home() {
 
   paint();
   // 메뉴의 "처방 결과"(#/?shoot)로 들어오거나 이미 홈에서 다시 누르면 바로 촬영·앨범 선택 영역으로 내려갑니다.
-  window.pcShoot = goShoot;
+  window.pcShoot = () => goShoot();
   if (location.hash.includes("?shoot")) setTimeout(goShoot, 500);
+  // 1차 확인 화면의 "다시 촬영하기": 카메라 권한이 이미 있으면 바로 카메라를 켜고, 없거나 확인할 수 없으면 앨범·파일 선택 쪽으로 안내합니다.
+  if (location.hash.includes("?retake")) {
+    history.replaceState(null, "", "#/");
+    setTimeout(async () => {
+      let granted = false;
+      try { granted = (await navigator.permissions.query({ name: "camera" })).state === "granted"; } catch { /* 권한 조회를 못 하는 브라우저 */ }
+      if (granted && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) { glideTo(document.getElementById("upload"), { block: "center" }); takePhoto(); }
+      else goShoot("album");
+    }, 400);
+  }
   const idx = (n, title, desc, href, locked) => h("a", { class: locked ? "idx locked" : "idx", href },
     h("span", { class: "idx-n" }, n), h("span", { class: "idx-t" }, h("b", null, title), h("small", null, desc)), icon("chevron"));
   return h("div", { class: "stack home" },
@@ -165,7 +175,7 @@ export default function home() {
       h("h1", null, "복용 중인 약,", h("br"), "운전에 영향이 있을까요?"),
       h("p", { class: "lede" }, "처방전이나 약봉투를 올리면 공식 자료에서 운전 관련 주의사항을 찾아 드려요."),
       h("div", { class: "row mast-cta" },
-        h("button", { class: "btn lg", type: "button", onclick: goShoot }, icon("camera"), "처방전 촬영하기"),
+        h("button", { class: "btn lg", type: "button", onclick: () => goShoot() }, icon("camera"), "처방전 촬영하기"),
         h("a", { class: "btn secondary lg", href: "#/search" }, icon("search"), "약 이름으로 찾기"))),
     h("nav", { class: "index", "aria-label": "바로가기" },
       idx("01", "약 검색", "약 이름·성분으로 공식 정보를 바로 확인", "#/search"),
