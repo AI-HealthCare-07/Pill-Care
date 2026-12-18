@@ -19,6 +19,8 @@ class TextSection(StrEnum):
 
 class TextSource(StrEnum):
     E_YAK_EUN_YO = "E_YAK_EUN_YO"  # 식약처 e약은요
+    MFDS_PERMIT = "MFDS_PERMIT"  # 식약처 의약품 허가정보 (예전 scripts/load_mfds.py 적재분, 지금은 MFDS_DETAIL 사용)
+    MFDS_DETAIL = "MFDS_DETAIL"  # 식약처 의약품 제품 허가정보 (전처리 01_원문)
 
 
 class DrivingCode(StrEnum):
@@ -30,13 +32,14 @@ class DrivingCode(StrEnum):
 
 # 운전주의 분류 설명 (요구사항 정의서 8. 주의정보 분류 체계). DB 컬럼이 아니라 코드 상수.
 #   type : 유형
-#   label: 결과 화면 표시. 실제 안내는 팀 결정에 따라 원문 문장(drug_driving_warnings)을 우선 보여 주고,
-#          문장이 없을 때 이 문구를 쓴다. DW-01은 정의서에 짧은 문구 없이 "공식 문구에 따른 운전 회피 안내"로만 돼 있음
+#   label: 결과 화면 표시 이름 (계기판 4단계, 12/17 팀 확정: 운전 삼가 / 졸음 주의 / 집중 주의 / 주의 없음).
+#          실제 안내는 원문 문장(drug_driving_warnings)을 우선 보여 주고, 문장이 없을 때 이 이름을 쓴다.
+#   DW-04 '주의 없음'은 공식 자료에 운전 주의 문구가 없다는 뜻이지 운전해도 안전하다는 뜻이 아니다 (SAF-002)
 DRIVING_CODE_INFO = {
-    DrivingCode.DW_01: {"type": "운전 회피 관련 명시적 경고", "label": "공식 문구에 따른 운전 회피 안내"},
+    DrivingCode.DW_01: {"type": "운전 회피 관련 명시적 경고", "label": "운전 삼가"},
     DrivingCode.DW_02: {"type": "졸음·진정 관련 주의", "label": "졸음 주의"},
-    DrivingCode.DW_03: {"type": "어지러움·시각·인지기능 관련 주의", "label": "운전 관련 증상 주의"},
-    DrivingCode.DW_04: {"type": "운전 관련 정보 미확인", "label": "확인 필요"},
+    DrivingCode.DW_03: {"type": "어지러움, 시야, 인지 등 운전 관련 주의", "label": "집중 주의"},
+    DrivingCode.DW_04: {"type": "공식 자료에 운전 주의 문구 없음", "label": "주의 없음"},
 }
 
 
@@ -312,3 +315,62 @@ class DrugAction(models.Model):
     class Meta:
         table = "drug_actions"
         unique_together = (("drug", "seq"),)
+
+
+class DrugSafetyFlag(models.Model):
+    """[신규] 주의사항 원문에서 뽑은 운전·졸음·어지러움·음주 주의 여부 (전처리 08_주의사항 시트).
+
+    drugs에 아직 없는 약도 담을 수 있게 drug_id 대신 item_seq를 키로 둔다.
+    값이 None이면 추출 결과가 비어 있던 것(모름)이고, N(False)과 다르다.
+    """
+
+    item_seq = fields.CharField(max_length=20, primary_key=True)
+    drive_caution = fields.BooleanField(null=True)  # 운전주의
+    drowsiness = fields.BooleanField(null=True)  # 졸음
+    dizziness = fields.BooleanField(null=True)  # 어지러움
+    alcohol_caution = fields.BooleanField(null=True)  # 음주주의
+    extracted_by = fields.CharEnumField(enum_type=ExtractedBy, default=ExtractedBy.MODEL)
+    verified = fields.BooleanField(default=False)
+    source_name = fields.CharField(max_length=50)  # 적재한 데이터 묶음 이름
+    loaded_at = fields.DatetimeField(auto_now=True)
+
+    class Meta:
+        table = "drug_safety_flags"
+
+
+class DrugBarcode(models.Model):
+    """[신규] 표준코드(바코드, 전처리 12_바코드 시트). 포장 사진에 찍힌 13자리 코드로 제품을 찾는다.
+
+    포장 단위마다 코드가 달라 한 품목에 여러 행. drug_safety_flags처럼 drugs에 아직 없는 약도 담도록 item_seq로 연결한다.
+    """
+
+    id = fields.BigIntField(primary_key=True)
+    item_seq = fields.CharField(max_length=20, db_index=True)
+    barcode = fields.CharField(max_length=14, db_index=True)
+    source_name = fields.CharField(max_length=50)  # 적재한 데이터 묶음 이름
+    loaded_at = fields.DatetimeField(auto_now=True)
+
+    class Meta:
+        table = "drug_barcodes"
+        unique_together = (("item_seq", "barcode"),)
+
+
+class DrugLabel(models.Model):
+    """[신규] 포장·첨부문서 표기 정보 (전처리 01_원문의 영문명·업체·성상·저장방법·총량).
+
+    OCR이 제품명 없는 포장 면(성분표·설명 면)을 매칭할 때 쓴다. 같은 성분 복제약을 성상·저장방법·제조자로 구분한다.
+    drug_safety_flags처럼 drugs에 아직 없는 약도 담도록 item_seq를 키로 둔다.
+    """
+
+    item_seq = fields.CharField(max_length=20, primary_key=True)
+    english_name = fields.CharField(max_length=300, null=True)
+    company_english = fields.CharField(max_length=200, null=True)
+    manufacturer = fields.CharField(max_length=500, null=True)  # 위탁 제조자 (쉼표로 여러 곳)
+    appearance = fields.TextField(null=True)  # 성상 원문
+    storage = fields.TextField(null=True)  # 저장방법 원문
+    total_content = fields.TextField(null=True)  # 총량 원문
+    source_name = fields.CharField(max_length=50)
+    loaded_at = fields.DatetimeField(auto_now=True)
+
+    class Meta:
+        table = "drug_labels"

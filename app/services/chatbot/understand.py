@@ -38,8 +38,19 @@ DRIVING_RE = re.compile(r"운전|운행|차\s*몰|핸들")
 _TIME_RULES = [
     ("새벽", re.compile(r"새벽")),
     ("야간", re.compile(r"밤|야간")),
-    ("주간", re.compile(r"낮|오전|오후|출근")),
+    ("주간", re.compile(r"낮|아침|오전|오후|출근")),
 ]
+# 운전 예정: 운전 단어만으로는 정하지 않는다. '운전할 때 주의할 점'은 일반 질문이고,
+# 때('오늘 밤', '8시')나 계획('운전해야', '운전하는 중')을 말해야 예정으로 본다
+_DRIVING_WHEN_RE = re.compile(r"오늘|내일|모레|이따|곧|아침|저녁|밤|낮(?![아은추게])|새벽|오전|오후|출근|퇴근|\d+\s*시")
+_DRIVING_PLAN_RE = re.compile(
+    r"(운전|운행)[을은]?\s*(해야|할\s*(거|예정|계획|일)|하려|하러|할게|합니다|하는데|하는\s*중|하고\s*(있|가)|중)"
+    r"|(운전|운행)\s*(일|직|기사)|운전하면서|차를?\s*몰[고아]"
+)
+# '어지러움이 생기면', '어지러우면 어떻게'처럼 가정한 증상은 지금 겪는 증상이 아니다
+_HYPOTHETICAL_AFTER_RE = re.compile(
+    r"^[가-힣]{0,3}\s*(?:(?:생기|나|오|있|심하|느껴지)(?:으)?면|(?:우|하)면|(?:생길|날|올|느껴질)\s*때)"
+)
 
 INTENTS: list[tuple[Intent, re.Pattern[str]]] = [
     ("missed_dose", re.compile(r"놓쳤|잊었|깜빡|못\s*먹")),
@@ -47,7 +58,7 @@ INTENTS: list[tuple[Intent, re.Pattern[str]]] = [
     ("driving", re.compile(r"운전|운행|기계\s*조작|차\s*몰|핸들")),
     ("drowsy", re.compile(r"졸[음려리릴린]|나른|잠")),
     ("dizzy", re.compile(r"어지러|현기증")),
-    ("alcohol", re.compile(r"(?<![가-힣])술(?![폰파피])|음주|알코올|과음|맥주|소주|와인")),
+    ("alcohol", re.compile(r"(?<![가-힣])술(?![폰파피])|음주|알코올|과음|(?<!정)맥주|(?<!국)소주|와인")),
     ("dosage", re.compile(r"언제|얼마|몇\s*(번|알|정|회)|복용\s*(법|방법|시간)|용법|용량|먹어야|식후|식전")),
     ("interaction", re.compile(r"같이|함께|병용|다른\s*약|영양제|건강기능")),
     ("side_effect", re.compile(r"부작용|두드러기")),
@@ -100,6 +111,9 @@ _CHOICE_WORDS = {"첫": 1, "두": 2, "세": 3, "네": 4, "다섯": 5}
 EXTRACT_SYSTEM = """너는 복약 상담 챗봇의 질문 분석기다.
 사용자 질문에서 증상, 운전 예정 여부, 운전 시간대, 의약품 이름, 질문 의도를 추출한다.
 - 질문에 없는 값은 비워 둔다. 추측하지 않는다.
+- 운전 예정은 사용자가 운전할 때('오늘 밤', '내일 8시')나 계획('운전해야 해요', '운전하는 중')을 직접 말했을 때만 true다.
+  '운전할 때 주의할 점이 있나요?', '운전해도 되나요?'처럼 일반적으로 묻는 질문은 운전 예정이 아니므로 비워 둔다.
+- 증상은 사용자가 지금 겪고 있다고 말한 것만 넣는다. '어지러움이 생기면 어떻게 하나요?'처럼 가정한 증상은 넣지 않는다.
 - 의약품 이름은 사용자가 쓴 그대로 옮긴다. '감기약'처럼 일반 명칭은 의약품 이름이 아니다.
 - 약을 추천하거나 새로 떠올리지 않는다.
 - 의도: driving(운전), drowsy(졸음), dizzy(어지러움), alcohol(음주), food(음식·음료 상호작용),
@@ -148,11 +162,21 @@ def _choice_number(q: str) -> int | None:
     return None
 
 
+def _current_symptom(q: str, symptom: str) -> bool:
+    """질문에 나온 증상 가운데 가정('~하면', '~생길 때')이 아닌 것이 하나라도 있으면 True."""
+    return any(not _HYPOTHETICAL_AFTER_RE.match(q[m.end() :]) for m in re.finditer(re.escape(symptom), q))
+
+
+def is_driving_planned(q: str) -> bool:
+    return bool(DRIVING_RE.search(q)) and bool(_DRIVING_WHEN_RE.search(q) or _DRIVING_PLAN_RE.search(q))
+
+
 def rule_extract(question: str) -> Extraction:
     q = question.strip()
-    symptoms = list(dict.fromkeys(_SYMPTOM_NORMAL.get(s, s) for s in SYMPTOMS if s in q))
+    symptoms = list(dict.fromkeys(_SYMPTOM_NORMAL.get(s, s) for s in SYMPTOMS if s in q and _current_symptom(q, s)))
     driving = bool(DRIVING_RE.search(q))
-    driving_time = next((label for label, rx in _TIME_RULES if rx.search(q)), None) if driving else None
+    planned = is_driving_planned(q)
+    driving_time = next((label for label, rx in _TIME_RULES if rx.search(q)), None) if planned else None
     intent: Intent = next((name for name, rx in INTENTS if rx.search(q)), "general")
     drugs = _drug_mentions(q)
     choice = _choice_number(q)
@@ -162,7 +186,7 @@ def rule_extract(question: str) -> Extraction:
     )
     return Extraction(
         symptoms=symptoms,
-        driving_planned=True if driving else None,
+        driving_planned=True if planned else None,
         driving_time=driving_time,  # type: ignore[arg-type]
         drug_mentions=drugs,
         intent=intent,
@@ -188,6 +212,9 @@ async def extract(question: str, state: ChatState) -> Extraction:
         return rule
     return ex.model_copy(
         update={
+            # 질문에 운전 단어가 없으면 LLM이 운전 예정을 만들어 내지 않게 한다
+            "driving_planned": ex.driving_planned if DRIVING_RE.search(question) else None,
+            "driving_time": ex.driving_time if DRIVING_RE.search(question) else None,
             "is_emergency": ex.is_emergency or rule.is_emergency,
             "choice_number": rule.choice_number if rule.choice_number is not None else ex.choice_number,
             "is_in_scope": ex.is_in_scope or rule.choice_number is not None,

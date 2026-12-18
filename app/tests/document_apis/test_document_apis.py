@@ -4,6 +4,7 @@ from tortoise.contrib.test import TestCase
 
 from app.main import app
 from app.models.documents import Document, OcrResult
+from app.services.documents import OCR_FAILED_MESSAGE
 from app.services.ocr_client import OcrOutput, get_ocr_client
 from app.tests.helpers import auth_header, signup_and_login
 
@@ -71,7 +72,8 @@ class TestDocumentApis(TestCase):
             response = await self._upload(client, headers, [("a.png", PNG, "image/png")])
             detail = await client.get(f"/api/v1/documents/{response.json()['documents'][0]['id']}", headers=headers)
         assert detail.json()["status"] == "FAILED"
-        assert "OCR 서버 응답 없음" in detail.json()["ocr_result"]["error_message"]
+        # 원인 문자열(호출 주소 등)은 화면에 보내지 않고 고정 문구만
+        assert detail.json()["ocr_result"]["error_message"] == OCR_FAILED_MESSAGE
 
     async def test_low_confidence_marks_low_quality(self):
         app.dependency_overrides[get_ocr_client] = LowConfidenceOcrClient

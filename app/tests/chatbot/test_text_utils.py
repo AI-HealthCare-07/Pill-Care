@@ -67,3 +67,20 @@ def test_normalize_db_name_matches_team_loader():
     # scripts/load_e_yak.py normalize_name과 같은 규칙: NFKC, 공백 제거, 소문자 (괄호는 남김)
     assert normalize_db_name(" 타이레놀정 500밀리그람(아세트아미노펜) ") == "타이레놀정500밀리그람(아세트아미노펜)"
     assert normalize_db_name("ＡＢＣ정") == "abc정"
+
+
+def test_alcohol_tag_ignores_injection_words():
+    # '정맥주사'의 '맥주', '국소주사'의 '소주'는 술이 아니다
+    assert "alcohol" not in chunk_tags("정맥주사로 투여한다. 정맥주입 후 관찰한다.")
+    assert "alcohol" not in chunk_tags("국소주사 부위에 통증이 나타날 수 있다.")
+    assert "alcohol" in chunk_tags("맥주나 소주 등 술과 함께 복용하지 않는다.")
+
+
+def test_josa_follows_final_consonant():
+    from app.services.chatbot.text_utils import josa
+
+    assert josa("'스틸녹스'", "과", "와") == "와"
+    assert josa("'타이레놀'", "과", "와") == "과"
+    assert josa("'게보린'", "을", "를") == "을"
+    assert josa("'코푸정', '스틸녹스'", "을", "를") == "를"
+    assert josa("'Tylenol'", "과", "와") == "과(와)"  # 끝 글자가 한글이 아니면 둘 다

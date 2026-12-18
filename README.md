@@ -43,6 +43,70 @@
 | 이미지 분류 기반 의약품 분석 | 의약품 이미지를 분석하여 의약품 정보 제공 |
 | 알림 기능 | 복약 시간 및 건강 관리 일정 알림 제공 |
 
+## 🏗️ 서비스 구성과 실행 방법
+
+### 구성
+
+```
+브라우저 ── nginx(:80) ──┬─ frontend_v5/   정적 화면 (HTML+JS, 빌드 불필요)
+                         └─ /api/* ──> fastapi(:8000) ──┬─ PostgreSQL  (의약품·사용자·가이드·챗봇 기록)
+                                                        ├─ Redis
+                                                        ├─ CLOVA OCR   (외부 API, 처방전 인식)
+                                                        └─ Anthropic   (외부 API, 가이드·챗봇 LLM)
+```
+
+- **OCR과 LLM은 별도 서버가 아닙니다.** FastAPI(`app/`) 안에서 외부 API를 호출합니다. 따로 띄울 서버는 없고 `.env` 키만 있으면 됩니다.
+- **키가 없어도 실행됩니다.** `CLOVA_OCR_URL`·`CLOVA_OCR_SECRET`이 비어 있으면 개발용 고정 OCR 결과를, `ANTHROPIC_API_KEY`가 비어 있으면 규칙 기반 모드를 씁니다.
+- **약품 데이터는 PostgreSQL에 있습니다.** 모든 사용자가 같은 DB를 보지만, 새로 만든 DB는 비어 있으므로 아래 3단계로 데이터를 한 번 적재해야 약 검색·약 상세·챗봇이 동작합니다.
+
+### 전체 스택 실행 (Docker, 권장)
+
+```bash
+# 1. 환경 변수 준비
+cp .env.example .env        # DB 계정·SECRET_KEY 수정, 필요하면 CLOVA OCR·Anthropic 키 입력
+
+# 2. 서비스 실행 (postgres, redis, fastapi, nginx — ai-worker는 기본 제외, 필요하면 --profile ai)
+docker compose up -d --build
+
+# 3. 테이블 생성 + 의약품 데이터 적재 (최초 1회, 호스트에서 실행 → .env의 DB_HOST=localhost로 접속)
+uv sync --group app --group dev
+uv run aerich upgrade
+uv run python scripts/load_e_yak.py --file "<저장소 밖 경로>/e약은요_항목별정리.xlsx"   # 쉬운 요약 보조 자료
+uv run python scripts/load_preprocessed.py --dir "<전처리 폴더>"                       # 허가정보 상세 (약 4만 2천 건)
+uv run python scripts/load_ocr_reference.py --dir "<전처리 폴더>"                      # OCR용 바코드·포장 표기 정보
+uv run python -m app.scripts.seed                                                      # 건강정보(생활 가이드 근거)·추천 질문
+```
+
+- 전처리 폴더(`out/chunk_*/*.csv`) 없이 통합 엑셀만 있으면 먼저 변환합니다: `uv run python scripts/xlsx_to_chunks.py "<엑셀 경로>" "<전처리 폴더>"`
+
+- 화면: http://localhost · API 문서: http://localhost/api/docs
+- 데이터 파일(엑셀·전처리 결과)은 용량 때문에 git에 올리지 않습니다. 팀 드라이브에서 받아 경로를 인자로 넘깁니다.
+- 상세(허가정보 등 전처리 결과) 적재는 `scripts/load_preprocessed.py`, 규칙은 [docs/database/drug_data_rules.md](docs/database/drug_data_rules.md)를 보세요.
+
+### 화면만 빠르게 개발할 때
+
+백엔드(:8000)가 떠 있는 상태에서 프론트 개발 서버를 따로 실행합니다.
+
+```bash
+docker compose up -d postgres redis                      # DB만 띄우기
+uv run uvicorn app.main:app --port 8000                  # API 서버
+cd frontend_v5 && node dev-server.mjs                    # http://localhost:5178 (/api → :8000 프록시)
+```
+
+`frontend_v5`는 모바일 하단 탭 + 넓은 화면 상단 메뉴의 반응형 화면입니다. 화면별 API와 "준비중입니다" 처리 규칙은 [frontend_v5/README.md](frontend_v5/README.md)에 있습니다.
+
+### 폴더 구조
+
+| 폴더 | 설명 |
+|---|---|
+| `frontend_v5/` | 서비스 프론트엔드 (nginx가 정적으로 서빙) |
+| `chatbot-ui/` | 챗봇 단독 확인용 화면 (React + Vite, :5174) |
+| `app/` | FastAPI 백엔드 (API, 서비스, 모델, OCR 연결부) |
+| `ai_worker/` | AI 워커 |
+| `scripts/` | 의약품 데이터 적재·OCR 평가 등 보조 스크립트 |
+| `infra/` | nginx 설정, 운영 배포용 compose |
+| `docs/` | 기획·회의록·백엔드·DB 문서 |
+
 ## 💬 LLM 복약 상담 챗봇
 
 식약처 공식 문서 기반 복약 상담 챗봇(API + 모바일 상담 화면). 실행 방법·API·한계는 **[docs/backend/chatbot.md](docs/backend/chatbot.md)** 를 보세요.

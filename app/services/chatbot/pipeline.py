@@ -6,11 +6,25 @@ from app.models.chat import SafetyFlag
 from app.repositories.drug_repository import drug_summaries, get_drug_bundles
 from app.services.chatbot.drug_lookup import find_candidates, guess_mentions
 from app.services.chatbot.generate import generate, to_answer_text
-from app.services.chatbot.retrieve import drug_info, select_evidence
+from app.services.chatbot.retrieve import (
+    caution_card,
+    driving_caution_lines,
+    driving_cautions,
+    drug_info,
+    select_evidence,
+)
 from app.services.chatbot.state import merge
-from app.services.chatbot.text_utils import TAG_PATTERNS
-from app.services.chatbot.types import ChatState, DrugCandidate, Evidence, Extraction, Intent, TurnResult
-from app.services.chatbot.understand import OVERDOSE_RE, extract
+from app.services.chatbot.text_utils import TAG_PATTERNS, josa
+from app.services.chatbot.types import (
+    ChatState,
+    DrivingCaution,
+    DrugCandidate,
+    Evidence,
+    Extraction,
+    Intent,
+    TurnResult,
+)
+from app.services.chatbot.understand import OVERDOSE_RE, extract, rule_extract
 from app.services.chatbot.validate import (
     ASK_DRUG_ANSWER,
     EMERGENCY_ANSWER,
@@ -19,6 +33,8 @@ from app.services.chatbot.validate import (
     finalize,
     required_notices,
 )
+
+DRIVING_INTENTS: set[Intent] = {"driving", "drowsy", "dizzy"}  # 운전 질문: 강조 카드(caution_card)를 붙인다
 
 PRESETS: list[dict[str, Any]] = [
     {
@@ -150,14 +166,15 @@ async def _resolve_drugs(
                 }
             )
             lines = "\n".join(f"{n}. {c.item_name}" for n, c in enumerate(found, 1))
-            msg = f"'{mention}'과(와) 비슷한 이름의 약이 여러 개 있어요. 번호로 골라 주세요.\n{lines}"
+            quoted = f"'{mention}'"
+            msg = f"{quoted}{josa(quoted, '과', '와')} 비슷한 이름의 약이 여러 개 있어요. 번호로 골라 주세요.\n{lines}"
             return state, turn_drugs, not_found, await _fixed(msg, state, ex, intent, candidates=found)
         state = state.model_copy(update={"item_seqs": _add(state.item_seqs, found[0].item_seq)})
         turn_drugs = _add(turn_drugs, found[0].item_seq)
 
     if not_found and not state.item_seqs:
         names = ", ".join(f"'{n}'" for n in not_found)
-        msg = f"{names}을(를) 식약처 자료에서 찾지 못했어요. 약 봉투나 포장에 적힌 정확한 이름을 알려주세요."
+        msg = f"{names}{josa(names, '을', '를')} 식약처 자료에서 찾지 못했어요. 약 봉투나 포장에 적힌 정확한 이름을 알려주세요."
         return state, turn_drugs, not_found, await _fixed(msg, state, ex, intent)
     return state, turn_drugs, not_found, None
 
@@ -173,12 +190,35 @@ def _gather_evidence(bundles: list[dict[str, Any]], intent: Intent, question: st
     return evidence
 
 
+def _with_caution_evidence(
+    cautions: list[DrivingCaution], evidence: list[Evidence], targets: list[str]
+) -> list[Evidence]:
+    """운전 질문이면 운전주의 근거 문장(화면 강조와 같은 문장)을 참고 문서 맨 앞에 둔다.
+    분류 근거가 부작용 목록의 '졸음'뿐인 약도 LLM이 그 근거를 보고 답하게 한다 (화면과 답이 어긋나지 않게)."""
+    first = [e for c in cautions if c.item_seq in targets for e in c.evidence]
+    rest = [e for e in evidence if not any(e.text in f.text or f.text in e.text for f in first)]
+    return (first + rest)[:MAX_EVIDENCE]
+
+
+def _with_prescribed(
+    summary: str, intent: Intent, targets: list[str], prescribed: dict[str, tuple[str, str]] | None
+) -> str:
+    """[백엔드 머지] 복용법 질문은 사용자가 확인한 처방 복용법을 먼저 보여준다 (가이드에 연결된 대화일 때)."""
+    if intent != "dosage" or not prescribed:
+        return summary
+    lines = [f"- {prescribed[s][0]}: {prescribed[s][1]}" for s in targets if s in prescribed]
+    if not lines:
+        return summary
+    return "\n".join(["처방전(직접 확인한 내용) 기준:", *lines, "", "공식 허가 용법:", summary])
+
+
 async def answer_turn(
     state: ChatState,
     history: list[dict[str, Any]],
     question: str,
     preset_id: str | None = None,
     selected_item_seqs: list[str] | None = None,
+    prescribed: dict[str, tuple[str, str]] | None = None,
 ) -> TurnResult:
     if selected_item_seqs is not None:
         state = state.model_copy(update={"item_seqs": list(dict.fromkeys(selected_item_seqs))})
@@ -186,7 +226,10 @@ async def answer_turn(
     # 1. 추출 → 상태 누적
     ex = await _with_dictionary_names(question, await extract(question, state))
     if preset_id in _PRESET_INTENT:
-        ex = ex.model_copy(update={"intent": _PRESET_INTENT[preset_id]})
+        # 추천 질문 버튼은 정해진 문구라 사용자의 운전 예정이나 증상을 말한 것이 아니다
+        ex = ex.model_copy(
+            update={"intent": _PRESET_INTENT[preset_id], "driving_planned": None, "driving_time": None, "symptoms": []}
+        )
     state = merge(state, ex)
     intent: Intent = ex.intent if ex.intent != "general" else (state.last_intent or "general")
 
@@ -201,15 +244,22 @@ async def answer_turn(
         return early
 
     # 5. 범위 밖 / 6. 약 없음
-    if not ex.is_in_scope and not state.item_seqs:
+    # 상담할 약을 골라 둔 상태면 '날씨 어때?' 같은 질문도 답을 만들고 약 안내를 붙였다.
+    # 약이 있어도 LLM과 규칙 둘 다 범위 밖이라고 보면 거절한다 (한쪽만이면 답한다: 약 질문을 잘못 막지 않게)
+    out_of_scope = not ex.is_in_scope and (not state.item_seqs or not rule_extract(question).is_in_scope)
+    if out_of_scope:
         return await _fixed(OUT_OF_SCOPE_ANSWER, state, ex, intent, safety_flag=SafetyFlag.REFUSED, in_scope=False)
     if not state.item_seqs:
         return await _fixed(ASK_DRUG_ANSWER, state, ex, intent)
 
-    # 7. 근거 검색
+    # 7. 근거 검색 (운전주의 문장은 이번 질문 약이 아니어도 상담 중인 모든 약에서 찾아 맨 앞에 둔다)
     targets = turn_drugs or state.item_seqs
     bundles = await get_drug_bundles(targets)
+    all_bundles = bundles if set(targets) == set(state.item_seqs) else await get_drug_bundles(state.item_seqs)
+    cautions = [c for b in all_bundles if (c := driving_cautions(b)) is not None]
     evidence = _gather_evidence(bundles, intent, question)
+    if intent in DRIVING_INTENTS:
+        evidence = _with_caution_evidence(cautions, evidence, targets)
 
     # 8. 생성 → 안전 고지
     infos = [drug_info(b) for b in bundles]
@@ -217,22 +267,27 @@ async def answer_turn(
     notices = required_notices(infos, intent)
     if not_found:
         names = ", ".join(f"'{n}'" for n in not_found)
-        notices.append(f"{names}은(는) 식약처 자료에서 찾지 못해 이번 답변에서 제외했어요.")
+        notices.append(f"{names}{josa(names, '은', '는')} 식약처 자료에서 찾지 못해 이번 답변에서 제외했어요.")
     summary = finalize(gen.summary, notices)
+    summary = _with_prescribed(summary, intent, targets, prescribed)
 
     # 9. 안전 플래그
     alert = any(TAG_PATTERNS[t].search(e.text) for e in evidence for t in _ALERT_TAGS)
+    answer = "\n".join([*driving_caution_lines(cautions), to_answer_text(summary, gen.points)])
     return TurnResult(
-        answer=to_answer_text(summary, gen.points),
+        answer=answer,
         summary=summary,
         points=gen.points,
         selected_drugs=await _selected(state.item_seqs),
         state=state,
         extracted=ex,
-        evidence=evidence,
+        # 답변 속 [n] 번호가 어긋나지 않게 운전주의 근거는 뒤에 붙인다 (답변에서는 맨 앞 줄로 부각)
+        evidence=evidence + [e for c in cautions for e in c.evidence if e.text not in {x.text for x in evidence}],
         safety_flag=SafetyFlag.ESCALATED if alert else None,
         is_within_scope=True,
         medical_consult_recommended=True,
         suggested_followups=FOLLOWUPS.get(intent, FOLLOWUPS["general"]),
         engine=gen.engine,
+        driving_cautions=cautions,
+        caution_card=caution_card(cautions, answer) if intent in DRIVING_INTENTS else None,
     )

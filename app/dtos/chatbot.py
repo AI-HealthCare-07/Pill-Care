@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field, computed_field
 
 from app.models.chat import ChatInputType, ChatRole, SafetyFlag
 from app.models.guides import FeedbackReason, RatingType
-from app.services.chatbot.validate import DRIVING_LABELS
+from app.services.chatbot.validate import DRIVING_LABELS, NOT_ANALYZED_LABEL
 
 
 class ChatMessageRequest(BaseModel):
@@ -36,7 +36,7 @@ class DrugItem(BaseModel):
     @computed_field  # type: ignore[prop-decorator]
     @property
     def driving_label(self) -> str:
-        return DRIVING_LABELS.get(self.driving_class, "확인 필요")
+        return DRIVING_LABELS.get(self.driving_class, NOT_ANALYZED_LABEL)
 
 
 class NumberedDrug(DrugItem):
@@ -49,6 +49,31 @@ class Extracted(BaseModel):
     driving_time: str | None
     drug_names: list[str]
     intent: str
+
+
+class DrivingCautionItem(BaseModel):
+    """운전주의 분류(DW-01~03) 약의 운전 관련 원문 문장. 화면에서 강조 상자로 보여 준다."""
+
+    item_seq: str
+    item_name: str
+    driving_class: str
+    driving_label: str
+    sentences: list[str]
+
+
+class CautionOriginal(BaseModel):
+    item_name: str
+    text: str
+
+
+class CautionCard(BaseModel):
+    """운전 질문 답변의 강조 카드 (frontend_v5/js/pages/chat.js cautionCard). guide는 답변 전체, original은 운전주의 원문."""
+
+    title: str
+    guide: str
+    original: list[CautionOriginal]
+    source_label: str
+    original_caption: str
 
 
 class ChatMessageResponse(BaseModel):
@@ -67,6 +92,8 @@ class ChatMessageResponse(BaseModel):
     latency_ms: int
     extracted: Extracted
     drug_candidates: list[NumberedDrug]
+    driving_cautions: list[DrivingCautionItem] = []
+    caution_card: CautionCard | None = None
 
 
 class Preset(BaseModel):
@@ -79,6 +106,20 @@ class Preset(BaseModel):
 class PresetsResponse(BaseModel):
     driving_safety_notice: str
     presets: list[Preset]
+
+
+class DrivingQuestion(BaseModel):
+    question_id: str
+    question_text: str
+    reason: str | None = Field(
+        None, description="조건이 맞아 보여 주는 문항이면 화면에 보일 안내 (예: [운전삼가] 성분이 있어 보여드려요)"
+    )
+    matched_drug: str | None = Field(None, description="조건에 맞은 약 이름 (감기약 문항만)")
+    matched_ingredient: str | None = Field(None, description="조건에 맞은 성분 (예: 클로르페니라민)")
+
+
+class DrivingQuestionsResponse(BaseModel):
+    questions: list[DrivingQuestion]
 
 
 class DrugSearchResponse(BaseModel):

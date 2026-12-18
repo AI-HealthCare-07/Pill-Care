@@ -62,10 +62,10 @@ class TestCoreFlow(TestCase):
             assert detail["driving"]["caution_code"] == "DW-01"
             assert detail["structured_dosages"][0]["times_min"] == 3
             assert detail["source_metadata"]["source_name"].startswith("개발용 샘플")
-            # 운전 문구 없는 약은 '안전'이 아니라 DW-04 확인 필요 (SAF-003)
+            # 운전 문구 없는 약은 '안전'이 아니라 DW-04 주의 없음 (SAF-003, 12/17 이름 확정)
             tylenol = (await client.get("/api/v1/drugs/SAMPLE0005", headers=headers)).json()
             assert tylenol["driving"]["caution_code"] == "DW-04"
-            assert tylenol["driving"]["display_label"] == "확인 필요"  # 의약품 DB 파트 DRIVING_CODE_INFO
+            assert tylenol["driving"]["display_label"] == "주의 없음"  # 의약품 DB 파트 DRIVING_CODE_INFO
             assert "의사·약사와 상담" in tylenol["driving"]["summary_plain_korean"]
             amlo = (await client.get("/api/v1/drugs/SAMPLE0001", headers=headers)).json()
             assert amlo["driving"]["caution_code"] == "DW-03"

@@ -10,14 +10,16 @@ docker compose up -d postgres          # DB 실행
 uv sync --group app                    # Python 3.13 (.python-version)
 uv run aerich upgrade                  # 테이블 생성 (마이그레이션 전체 적용)
 uv run --with openpyxl python scripts/load_e_yak.py --file <e약은요 엑셀>  # 실제 의약품 (의약품 DB 파트)
-uv run python -m app.scripts.seed      # 엑셀이 없을 때: 샘플 의약품 5종 + 건강정보(생활 가이드 근거)
+uv run python -m app.scripts.seed      # 건강정보(생활 가이드 근거). 의약품이 비어 있을 때만 샘플 의약품 5종도 넣음
 uv run uvicorn app.main:app --reload   # http://localhost:8000/api/docs 에서 전체 API 확인·호출
 uv run pytest app                      # 테스트
 ```
 
 - 로그인 없이 확인: `POST /api/v1/auth/demo` → `access_token`을 Swagger 우측 상단 Authorize에 입력
 - `uv sync`는 `--all-groups`를 붙여 실행 (안 붙이면 앱 패키지가 지워짐)
-- 건강정보(health_contents)는 seed로만 들어가므로 엑셀로 적재한 경우에도 seed를 한 번 실행하면 생활 가이드 근거가 채워짐
+- 건강정보(health_contents)는 seed로만 들어가므로 실제 의약품을 적재한 경우에도 seed를 한 번 실행하면 생활 가이드 근거가 채워짐. 이때 샘플 의약품은 넣지 않음
+- 예전 seed로 샘플 의약품(업체 "샘플제약", item_seq SAMPLE0001~0005)이 실제 의약품과 섞인 DB는 아래 한 줄로 정리 (본문, 별칭 등은 함께 지워지고, 이 약을 가리키던 복약 기록은 연결만 끊김)
+  `docker exec postgres psql -U <DB_USER> -d <DB_NAME> -c "DELETE FROM drugs WHERE item_seq LIKE 'SAMPLE%';"`
 - 관리자 지정: `uv run python -m app.scripts.create_admin 이메일` (회원가입 후)
 
 ## 시연 흐름 (처방전 사진 1장으로 전체 확인)
@@ -66,7 +68,7 @@ uv run pytest app                      # 테스트
 |---|---|---|---|
 | OCR | `app/services/ocr_client.py` | `get_ocr_client()` → `recognize(content, mime_type)` | 고정 예시 텍스트 (StubOcrClient) |
 | OCR·LLM | `app/services/prescription_parser.py` | `get_prescription_parser()` → `parse(full_text)` | 규칙 기반 파싱 |
-| LLM | `app/services/guides.py` | `get_guide_generator()` → `generate(contexts, profile)` | 템플릿 가이드 |
+| LLM | `app/services/guides.py`, `app/services/guide_llm.py` | `get_guide_generator()` → `generate(contexts, profile)` | LLM 키 있으면 LLM 가이드(문장만 LLM, 숫자·근거는 템플릿), 없으면 템플릿 가이드 |
 | 챗봇 | `app/services/chatbot/` (챗봇 파트) | `ChatbotService` | 챗봇 파트 구현 사용 (LLM 키 없으면 규칙 모드) |
 | 의약품DB | `app/models/drugs.py`, `scripts/load_e_yak.py` (DB 파트) | e약은요 엑셀 적재 | 운전주의 분류는 `dw_code_broad` 사용 (`driving_warning.DRIVING_CODE_BASIS`) |
 

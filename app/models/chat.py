@@ -38,6 +38,7 @@ class VoiceResult(StrEnum):
     MATCHED = "MATCHED"
     INVALID_NUMBER = "INVALID_NUMBER"
     NOT_RECOGNIZED = "NOT_RECOGNIZED"
+    FREE_QUESTION = "FREE_QUESTION"  # 번호가 아닌 말 → 질문 내용으로 보고 챗봇에 그대로 물음
 
 
 class ChatPresetQuestion(models.Model):

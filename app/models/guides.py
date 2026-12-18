@@ -142,3 +142,24 @@ class ConsultQuestionnaire(models.Model):
 
     class Meta:
         table = "consult_questionnaires"
+
+
+class QuestionCard(models.Model):
+    """진료 질문지 카드 (프론트 #/questions). 사용자가 직접 담은 복용약·알러지·증상 목록과 저장 당시 생활 습관.
+    비로그인도 세션 사용자(users.is_demo)로 저장되므로 user는 항상 있음. 계정 삭제 시 함께 삭제."""
+
+    id = fields.BigIntField(primary_key=True)
+    user: fields.ForeignKeyRelation[User] = fields.ForeignKeyField(
+        "models.User", related_name="question_cards", on_delete=fields.CASCADE, db_index=True
+    )
+    medications: fields.JSONField[list[str]] = fields.JSONField(default=list)
+    allergies: fields.JSONField[list[str]] = fields.JSONField(default=list)
+    symptoms: fields.JSONField[list[str]] = fields.JSONField(default=list)
+    # 저장 당시 생활 습관(내 정보의 직업·운전·음주를 줄 글로). 지난 질문지를 열어도 그때 내용이 그대로 보이게 함
+    lifestyle: fields.JSONField[list[str]] = fields.JSONField(default=list)
+    created_at = fields.DatetimeField(auto_now_add=True)
+    updated_at = fields.DatetimeField(auto_now=True)
+
+    class Meta:
+        table = "question_cards"
+        indexes = (("user_id", "updated_at"),)

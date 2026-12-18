@@ -7,7 +7,7 @@ from app.services.chatbot import llm
 from app.services.chatbot.pipeline import answer_turn
 from app.services.chatbot.types import ChatState
 from app.services.chatbot.validate import ASK_DRUG_ANSWER, EMERGENCY_ANSWER, NO_DRIVING_TEXT_NOTICE, OUT_OF_SCOPE_ANSWER
-from app.tests.chatbot.seed import A, B, E, seed_drugs
+from app.tests.chatbot.seed import A, B, C, E, seed_drugs
 
 
 class TestPipeline(TestCase):
@@ -30,7 +30,14 @@ class TestPipeline(TestCase):
         assert "졸음" in r2.summary and "야간 운전" in r2.summary
         assert r2.safety_flag == SafetyFlag.ESCALATED and r2.evidence
         assert r2.selected_drugs[0].item_seq == A
-        assert r2.answer.startswith(r2.summary)
+        # 답변 맨 앞은 운전주의 원문 한 줄, 그 뒤에 요약
+        first, rest = r2.answer.split("\n", 1)
+        assert (
+            first
+            == "[운전주의] 테스트코감정(클로르페니라민말레산염): 이 약은 졸음을 유발할 수 있으므로 자동차 운전 등 위험한 기계조작을 하지 마십시오."
+        )
+        assert rest.startswith(r2.summary)
+        assert [c.item_seq for c in r2.driving_cautions] == [A]
 
     async def test_multiple_candidates_then_choice(self):
         r1 = await answer_turn(ChatState(), [], "테스트코감 먹으면 졸려요?")
@@ -74,6 +81,44 @@ class TestPipeline(TestCase):
         r = await answer_turn(ChatState(item_seqs=[A]), [], "이 약은 졸음을 유발하나요?", preset_id="Q3")
         assert r.evidence[0].section.startswith("DOSAGE")
 
+    async def test_preset_is_not_users_driving_plan_or_symptom(self):
+        # 추천 질문 버튼(Q2, Q4)의 '운전', '어지러움'을 사용자의 운전 예정이나 증상으로 저장하지 않는다
+        r = await answer_turn(ChatState(item_seqs=[A]), [], "운전할 때 주의할 사항이 있나요?", preset_id="Q2")
+        assert r.state.driving_planned is None and "운전을 하신다고" not in r.summary
+        r = await answer_turn(r.state, [], "어지러움이 생기면 어떻게 해야 하나요?", preset_id="Q4")
+        assert r.state.symptoms == [] and r.state.driving_planned is None
+
+    async def test_preset_keeps_earlier_driving_plan(self):
+        r1 = await answer_turn(ChatState(item_seqs=[A]), [], "오늘 밤에 운전해야 해요")
+        r2 = await answer_turn(r1.state, [], "이 약은 졸음을 유발하나요?", preset_id="Q1")
+        assert r2.state.driving_planned is True and r2.state.driving_time == "야간"
+
+    async def test_driving_question_puts_caution_sentence_first(self):
+        # 운전주의 근거(화면 강조 문장)를 LLM 참고 문서 맨 앞에 넣는다
+        r = await answer_turn(ChatState(item_seqs=[C]), [], "운전할 때 주의할 사항이 있나요?", preset_id="Q2")
+        assert r.evidence[0].text == "드물게 어지러움, 시야 흐림이 나타날 수 있습니다."
+        assert [c.item_seq for c in r.driving_cautions] == [C]
+        assert len({e.text for e in r.evidence}) == len(r.evidence)  # 같은 문장이 두 번 들어가지 않는다
+
+    async def test_non_driving_question_does_not_prepend_caution(self):
+        r = await answer_turn(ChatState(item_seqs=[C]), [], "처방전에는 언제 먹으라고 적혀 있나요?", preset_id="Q3")
+        assert all("어지러움" not in e.text for e in r.evidence[:1])
+
+    async def test_out_of_scope_refused_even_with_selected_drug(self):
+        # 약을 골라 둔 상태에서 날씨를 물으면 약 안내를 붙이지 않고 거절한다
+        r = await answer_turn(ChatState(item_seqs=[A]), [], "오늘 서울 날씨 어때?")
+        assert r.summary == OUT_OF_SCOPE_ANSWER and r.safety_flag == SafetyFlag.REFUSED
+        assert r.is_within_scope is False and r.driving_cautions == [] and r.evidence == []
+        assert r.state.item_seqs == [A]  # 골라 둔 약은 그대로
+
+    async def test_llm_out_of_scope_alone_does_not_refuse_drug_question(self):
+        # LLM만 범위 밖이라고 보고 규칙은 약 질문으로 보면 답한다 (약 질문을 잘못 막지 않게)
+        from app.services.chatbot.types import Extraction
+
+        llm.parse = AsyncMock(side_effect=[Extraction(is_in_scope=False, intent="general"), None])
+        r = await answer_turn(ChatState(item_seqs=[A]), [], "이 약 먹어도 돼요?")
+        assert r.safety_flag != SafetyFlag.REFUSED and r.is_within_scope is True
+
     async def test_emergency(self):
         r = await answer_turn(ChatState(), [], "약 먹고 숨이 막혀요")
         assert r.summary == EMERGENCY_ANSWER and r.safety_flag == SafetyFlag.ESCALATED
@@ -112,7 +157,9 @@ class TestPipeline(TestCase):
 
     async def test_dosage_without_dosage_section_says_not_found(self):
         r = await answer_turn(ChatState(), [], "검증용무용법정 하루 몇 번 먹어요?")
-        assert "확인되지 않습니다" in r.summary and r.evidence == []
+        assert "확인되지 않습니다" in r.summary
+        # 용법 근거는 없고, 운전주의(DW-01) 원문만 근거로 붙는다
+        assert [e.section for e in r.evidence] == ["WARNING"] and "운전" in r.evidence[0].text
 
     async def test_food_question_uses_structured_action_first(self):
         r = await answer_turn(ChatState(), [], "자몽 주스 마셔도 돼요?", selected_item_seqs=[A])

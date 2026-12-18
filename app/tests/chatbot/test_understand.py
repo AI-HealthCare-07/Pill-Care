@@ -85,3 +85,32 @@ def test_more_emergency_phrases():
 
 def test_lips_is_not_alcohol_intent():
     assert rule_extract("입술이 텄어요").intent != "alcohol"
+
+
+def test_rule_extract_generic_driving_question_is_not_a_plan():
+    for q in ["운전할 때 주의할 사항이 있나요?", "이 약 먹고 운전해도 되나요?", "혈압이 낮아서 운전이 걱정돼요"]:
+        ex = rule_extract(q)
+        assert ex.driving_planned is None and ex.driving_time is None, q
+        assert ex.intent == "driving", q
+
+
+def test_rule_extract_driving_plan_needs_time_or_plan():
+    assert rule_extract("내일 아침 8시에 운전해도 돼요?").driving_time == "주간"
+    assert rule_extract("내일 아침 8시에 운전해도 돼요?").driving_planned is True
+    assert rule_extract("지금 운전하는 중인데 졸려요").driving_planned is True
+    assert rule_extract("운전 일을 해서 걱정돼요").driving_planned is True
+
+
+def test_rule_extract_hypothetical_symptom_is_not_current():
+    assert rule_extract("어지러움이 생기면 어떻게 해야 하나요?").symptoms == []
+    assert rule_extract("어지러우면 어떻게 해요?").symptoms == []
+    assert rule_extract("두통이 있으면 먹어도 돼요?").symptoms == []
+    assert rule_extract("어지러워서 걱정이에요").symptoms == ["어지러움"]
+    assert rule_extract("두통이 있는데 어지러움이 생기면요?").symptoms == ["두통"]
+
+
+async def test_extract_drops_llm_driving_plan_without_driving_word(monkeypatch):
+    llm_ex = Extraction(driving_planned=True, driving_time="야간", intent="drowsy")
+    monkeypatch.setattr(llm, "parse", AsyncMock(return_value=llm_ex))
+    ex = await extract("이 약 졸려요?", ChatState())
+    assert ex.driving_planned is None and ex.driving_time is None

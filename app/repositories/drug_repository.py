@@ -21,6 +21,7 @@ from app.models.drugs import (
     DrugText,
     TextSection,
 )
+from app.services.drug_text import source_rank
 
 SECTION_ORDER = [s.value for s in TextSection]
 
@@ -127,7 +128,11 @@ async def get_drug_bundles(item_seqs: list[str]) -> list[dict[str, Any]]:
 
     # 뒤 공백만 지운다: 앞을 지우면 문장 위치(offset)가 DB 원문과 어긋난다
     texts: dict[int, dict[str, dict[str, Any]]] = defaultdict(dict)
-    for t in await DrugText.filter(drug_id__in=ids).values("id", "drug_id", "section", "raw_text"):
+    # 한 섹션에 출처가 여러 개면 drug_text.SOURCE_PRIORITY의 앞 출처 (뒤 출처부터 넣어 앞 출처가 덮어쓰게)
+    rows = (
+        await DrugText.filter(drug_id__in=ids).order_by("id").values("id", "drug_id", "section", "source", "raw_text")
+    )
+    for t in sorted(rows, key=lambda t: -source_rank(t["source"])):
         texts[t["drug_id"]][plain(t["section"])] = {"text_id": t["id"], "raw_text": t["raw_text"].rstrip()}
 
     warnings: dict[int, list[dict[str, Any]]] = defaultdict(list)
@@ -187,7 +192,7 @@ async def drug_summaries(item_seqs: list[str]) -> list[dict[str, Any]]:
         {
             "item_seq": s,
             "item_name": by_seq[s]["item_name"],
-            "driving_class": plain(by_seq[s]["dw_code_broad"]) or "DW-04",
+            "driving_class": plain(by_seq[s]["dw_code_broad"]) or "",  # 분석 전 (validate.NOT_ANALYZED)
         }
         for s in item_seqs
         if s in by_seq

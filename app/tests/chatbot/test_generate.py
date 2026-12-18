@@ -1,7 +1,13 @@
 from unittest.mock import AsyncMock
 
 from app.services.chatbot import llm
-from app.services.chatbot.generate import build_user_prompt, generate, rule_answer, to_answer_text
+from app.services.chatbot.generate import (
+    build_user_prompt,
+    generate,
+    rule_answer,
+    to_answer_text,
+    with_stop_original,
+)
 from app.services.chatbot.types import AnswerOut, ChatState, DrugInfo, Evidence
 
 ST = ChatState(symptoms=["콧물"], driving_planned=True, driving_time="야간")
@@ -82,11 +88,30 @@ async def test_generate_passes_history_and_prompt(monkeypatch):
     assert mock.call_args.kwargs["max_tokens"] == 2000
 
 
-async def test_generate_replaces_forbidden_in_points(monkeypatch):
-    monkeypatch.setattr(
-        llm, "parse", AsyncMock(return_value=AnswerOut(summary="주의가 있어요.", points=["운전해도 됩니다."]))
-    )
-    assert (await generate(ST, [DRUG_A], [EV_A_DROWSY], "운전 돼요?", [])).engine == "rule"
+async def test_generate_drops_only_forbidden_points(monkeypatch, caplog):
+    # 행동 안내 한 줄이 금지 표현에 걸려도 LLM 답 전체를 버리지 않고 그 줄만 뺀다
+    points = ["운전해도 됩니다.", "술과 함께 복용하지 마세요 [1].", "졸리면 운전을 미루세요."]
+    monkeypatch.setattr(llm, "parse", AsyncMock(return_value=AnswerOut(summary="주의가 있어요 [1].", points=points)))
+    monkeypatch.setattr(llm, "last_model", "claude-opus-5-5")
+    g = await generate(ST, [DRUG_A], [EV_A_DROWSY], "운전 돼요?", [])
+    assert g.engine == "claude-opus-5-5"
+    assert g.summary == "주의가 있어요 [1]." and g.points == ["졸리면 운전을 미루세요."]
+    assert "운전해도 됩니다" in caplog.text and "복용하지 마세요" in caplog.text
+
+
+async def test_generate_falls_back_when_summary_is_forbidden(monkeypatch, caplog):
+    out = AnswerOut(summary="증상이 나타나면 즉시 복용을 중지하라는 문구가 있습니다 [1].", points=["쉬세요."])
+    monkeypatch.setattr(llm, "parse", AsyncMock(return_value=out))
+    g = await generate(ST, [DRUG_A], [EV_A_DROWSY], "운전 돼요?", [])
+    assert g.engine == "rule" and "복용을 중지" not in g.summary
+    assert "규칙 기반으로 바꿈" in caplog.text and "복용을 중지" in caplog.text
+
+
+def test_system_prompt_names_forbidden_wording():
+    from app.services.chatbot.generate import CHAT_SYSTEM
+
+    assert "복용하지 마세요" in CHAT_SYSTEM and "의사, 약사와 상의하세요" in CHAT_SYSTEM
+    assert "'참고 문서'" in CHAT_SYSTEM  # 근거가 비었을 때 내부 용어를 사용자에게 말하지 않게
 
 
 async def test_generate_falls_back_on_none(monkeypatch):
@@ -145,3 +170,88 @@ def test_prompt_uses_korean_section_labels():
     p = build_user_prompt(ST, [DRUG_A], [EV_A_DROWSY, rule], "몇 번 먹어요?")
     assert "[1] A감기약 / 주의사항:" in p and "[2] A감기약 / 용법 규칙: 성인: 1회 1정" in p
     assert "CAUTION" not in p and "DOSAGE_RULE" not in p
+
+
+def test_rule_answer_no_caution_drug_with_drowsy_word_is_not_contradictory():
+    # DW-04(주의 없음)인데 원문에 졸음 단어만 있는 약: '(주의 없음): 주의사항이 있습니다' 같은 모순 문장을 만들지 않는다
+    drowsy_word_only = DRUG_B.model_copy(update={"has_drowsiness": True})
+    a = rule_answer(ChatState(), [drowsy_word_only], [], "drowsy")
+    assert "주의 없음" not in a.summary and not a.summary.startswith("⚠")
+    assert "B소화정: 운전 주의 문구는 없지만 공식 문서에 졸음 관련 내용이 있습니다." in a.summary
+
+
+def test_rule_answer_mixes_warned_and_drowsy_word_only_drugs():
+    drowsy_word_only = DRUG_B.model_copy(update={"has_drowsiness": True})
+    a = rule_answer(ChatState(), [DRUG_A, drowsy_word_only], [], "driving")
+    assert a.summary.startswith("⚠ A감기약(졸음 주의): 운전 관련 주의사항이 있습니다.")
+    assert "B소화정(" not in a.summary
+
+
+def test_prompt_marks_unanalyzed_drug():
+    unanalyzed = DRUG_B.model_copy(update={"driving_class": ""})
+    p = build_user_prompt(ChatState(), [unanalyzed], [], "운전해도 돼요?")
+    assert "운전주의 분류 없음 (분석 전)" in p and "주의 없음" not in p
+
+
+EV_STOP = Evidence(
+    item_seq="1",
+    item_name="A감기약",
+    text_id=12,
+    section="CAUTION",
+    text="다음과 같은 경우 이 약의 복용을 즉각 중지하고 의사, 치과의사, 약사와 상의할 것. 상담 시 가능한 한 이 첨부문서를 소지할 것.",
+    score=3,
+)
+
+
+def test_stop_original_goes_right_under_consult_point():
+    points = ["졸리면 운전을 미루세요 [1].", "이상 증상이 나타나면 의사, 약사와 상의하세요 [2].", "물과 함께 드세요."]
+    out = with_stop_original("주의가 있어요 [1].", points, [EV_A_DROWSY, EV_STOP])
+    assert out[:2] == points[:2] and out[3] == points[2]
+    assert (
+        out[2] == "주의사항 원문 [2]: 다음과 같은 경우 이 약의 복용을 즉각 중지하고 의사, 치과의사, 약사와 상의할 것."
+    )
+
+
+def test_stop_original_after_summary_goes_first():
+    out = with_stop_original("증상이 나타나면 의사, 약사와 상의하세요 [1].", ["쉬세요."], [EV_STOP])
+    assert out[0].startswith("주의사항 원문 [1]: ") and out[1] == "쉬세요."
+
+
+def test_stop_original_only_once_and_only_when_cited():
+    two = ["의사, 약사와 상의하세요 [1].", "약사와 상의하세요 [1]."]
+    assert len(with_stop_original("요약", two, [EV_STOP])) == 3
+    # 상의 문장이 복용 중지 원문이 없는 문서를 인용했거나, 번호가 없거나, 상의 문장이 아니면 붙이지 않는다
+    assert with_stop_original("요약", ["의사, 약사와 상의하세요 [1]."], [EV_A_DROWSY, EV_STOP]) == [
+        "의사, 약사와 상의하세요 [1]."
+    ]
+    assert with_stop_original("요약", ["의사, 약사와 상의하세요."], [EV_STOP]) == ["의사, 약사와 상의하세요."]
+    assert with_stop_original("요약", ["운전을 미루세요 [1]."], [EV_STOP]) == ["운전을 미루세요 [1]."]
+    assert with_stop_original("요약", ["의사와 상의하세요 [9]."], [EV_STOP]) == ["의사와 상의하세요 [9]."]
+
+
+async def test_generate_adds_stop_original_to_llm_answer(monkeypatch):
+    out = AnswerOut(summary="주의가 있어요 [1].", points=["이런 증상이 나타나면 의사, 약사와 상의하세요 [1]."])
+    monkeypatch.setattr(llm, "parse", AsyncMock(return_value=out))
+    monkeypatch.setattr(llm, "last_model", "claude-opus-5-5")
+    g = await generate(ST, [DRUG_A], [EV_STOP], "q", [])
+    assert g.engine == "claude-opus-5-5" and len(g.points) == 2 and "즉각 중지" in g.points[1]
+
+
+def test_stop_original_takes_only_the_stop_sentence():
+    ev = EV_STOP.model_copy(
+        update={
+            "text": "1) 정해진 용법을 지킬 것. 2) 발진이 나타나면 복용을 즉시 중지하고 의사와 상의할 것. 3) 보관에 주의할 것."
+        }
+    )
+    out = with_stop_original("요약", ["의사, 약사와 상의하세요 [1]."], [ev])
+    assert out[1] == "주의사항 원문 [1]: 2) 발진이 나타나면 복용을 즉시 중지하고 의사와 상의할 것."
+
+
+def test_stop_original_long_sentence_keeps_stop_words():
+    long_list = ", ".join(["위부불쾌감", "설사", "변비", "발진", "발적", "구역", "구토", "묽은 변"] * 4)
+    ev = EV_STOP.model_copy(
+        update={"text": f"{long_list} 등의 증상이 나타나는 경우 이 약의 복용을 즉각 중지하고 의사, 약사와 상의할 것."}
+    )
+    line = with_stop_original("요약", ["의사, 약사와 상의하세요 [1]."], [ev])[1]
+    assert line.startswith("주의사항 원문 [1]: …") and "복용을 즉각 중지" in line
+    assert len(line) <= len("주의사항 원문 [1]: ") + 121

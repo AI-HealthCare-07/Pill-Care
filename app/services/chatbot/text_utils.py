@@ -7,7 +7,8 @@ TAG_PATTERNS: dict[str, re.Pattern[str]] = {
     "driving": re.compile(r"운전|기계조작|기계류"),
     "drowsy": re.compile(r"졸음|졸리|진정"),
     "dizzy": re.compile(r"어지러|현기증|시야|흐려"),
-    "alcohol": re.compile(r"음주|알코올|과음|맥주|소주|와인|(?<![가-힣])술(?![폰파피])"),
+    # '정맥주사', '국소주사'의 맥주, 소주는 술이 아니다
+    "alcohol": re.compile(r"음주|알코올|과음|(?<!정)맥주|(?<!국)소주|와인|(?<![가-힣])술(?![폰파피])"),
     "food": re.compile(r"자몽|우유|커피|카페인|음식|식품|주스|쥬스|녹차"),
     "missed": re.compile(r"잊[은었]|놓[친쳤]|빠뜨|복용하지\s*못"),
     "interaction": re.compile(r"병용|함께\s*복용|다른\s*약"),
@@ -76,6 +77,15 @@ def split_chunks(text: str, max_len: int = 500) -> list[str]:
     if cur:
         chunks.append(cur)
     return chunks
+
+
+def josa(word: str, with_final: str, without_final: str) -> str:
+    """앞말 받침에 맞는 조사 ('스틸녹스' + 과/와 → '와'). 끝 글자가 한글이 아니면 '과(와)'처럼 둘 다 쓴다.
+    따옴표나 닫는 괄호는 건너뛰고 본다 ('스틸녹스'를 따옴표로 감싸도 끝 글자는 '스')."""
+    last = word.rstrip("'\"’” )]")[-1:]
+    if "가" <= last <= "힣":
+        return with_final if (ord(last) - ord("가")) % 28 else without_final
+    return f"{with_final}({without_final})"
 
 
 def chunk_tags(text: str) -> list[str]:
