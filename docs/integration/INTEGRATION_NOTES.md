@@ -1,5 +1,8 @@
 # 통합 브랜치(integration/all) 메모
 
+> 작업 순서대로 남긴 기록이다. 지금 상태는 맨 아래 "develop 반영 후 현재 상태"를 먼저 본다.
+> (프론트는 develop #37에서 frontend/ → frontend_v5/로 교체, 마이그레이션 번호는 develop 5번 뒤로 밀림)
+
 ## 구성
 - 기준: develop (백엔드 #14, 의약품 DB #11·#13, 챗봇 #10)
 - 병합: feature/ocr-v9.7 (OCR), feat/frontend (프론트)
@@ -75,7 +78,7 @@
   - 응답시간: 템플릿 가이드를 바로 돌려주고(ai_pending) LLM 문장은 응답 뒤 채움, 프론트가 다시 조회해 갱신
   - 같은 입력은 저장된 가이드 재사용 → 결과 편차 없음, LLM 재호출 없음 (평가 3-3)
   - 키 없거나 실패 시 템플릿 (generation.engine = template)
-- 생활정보: 불편한 증상·함께 먹는 약 저장 (user_life_profiles 칸 추가, 마이그레이션 5), 가이드·질문지에 반영, 활용 동의(LIFE_INFO_USE) 기록
+- 생활정보: 불편한 증상·함께 먹는 약 저장 (user_life_profiles 칸 추가, 마이그레이션 6), 가이드·질문지에 반영, 활용 동의(LIFE_INFO_USE) 기록
 - 비동기·성능
   - 사진 여러 장의 CLOVA 호출을 동시에 실행, DB 저장은 문서 순서대로 (3장 기준 순차 대비 대기 시간 1장 수준)
   - CLOVA 호출을 external_api_logs에 기록 → /admin/health에서 성공률·P95 확인
@@ -111,7 +114,7 @@
 - 매칭: 엔진 후보 우선, 함량 불일치(selection_blocked) 후보 제외
   - 자동 연결은 기존 정확 일치 규칙과 같은 약이거나 엔진이 함량까지 일치시킨 경우만, 그 외 사용자 확인
 - 제거: 포장 제품명 보완(package_name.py) → 엔진으로 대체
-- 데이터: scripts/load_mfds.py — 예진 님 SQLite(약 4만 건) 또는 허가정보 CSV에서 없는 품목만 drugs·drug_texts에 추가 (MFDS_PERMIT, 마이그레이션 8)
+- 데이터: (당시) scripts/load_mfds.py로 예진 님 SQLite 적재 (마이그레이션 9) → #38에서 제거, #23 load_preprocessed.py로 통일
 - 평가: scripts/ocr_eval.py — 저장한 CLOVA JSON 폴더 일괄 평가, 정답표(file,item_seq)로 Top1·Top5, DB에 없는 정답 따로 집계
 - 확인: 실제 CLOVA 응답 3장 + 원본 회귀 4건 모두 1순위 정답, 테스트 211개 통과
 
@@ -129,3 +132,15 @@
 - 데모 모드(frontend/js/demo.js)는 그대로 둠
 - 음성 인식은 브라우저 지원에 따라 다름 (Chrome·Edge 지원, 일부 브라우저 미지원 시 버튼 비활성). 실제 마이크로는 미검증
 - drug_actions 처치(action) 칸에 다른 대상이 섞인 행이 있어(챗봇 코드 주석) 병용 주의는 action_type을 우선 사용
+
+## develop 반영 후 현재 상태 (#38·#40 이후)
+- 프론트: frontend_v5/ (명세서 API 사용). nginx·docker-compose·deployment.sh도 frontend_v5 기준
+- 이전 프론트용 호환 API(compat_routers.py): 지금 부르는 화면 없음, 정리 예정. compat.py의 가이드 화면용 필드(guide_spec_fields)는 frontend_v5가 사용
+- 비로그인 헤더(X-Session-Token): 기본 꺼짐 (GUEST_SESSION_TOKEN_ENABLED, #40). 비회원은 POST /auth/demo 토큰 사용
+- 마이그레이션: develop 0~5 다음 6~9(생활 프로필·음성 질문·질문지 카드·허가정보 출처), 10(drug_barcodes·drug_labels)
+- OCR 포장 사진: 이름 엔진 → (못 찾으면) 바코드·이름 복원·성분표 매칭 (app/services/ocr_text_match.py)
+  - 바코드는 체크 숫자가 맞고 품목이 하나이며 이름 엔진 1순위와 다르지 않을 때만 자동 확정, 나머지는 사용자 확인
+- 데이터 적재 순서 (새 DB 기준)
+  1. uv run aerich upgrade
+  2. uv run python scripts/load_preprocessed.py --dir <전처리 폴더> (새봄 님 전처리, 통합 엑셀만 있으면 scripts/xlsx_to_chunks.py로 먼저 변환)
+  3. uv run python scripts/load_ocr_reference.py --dir <전처리 폴더> (바코드·표기 정보)

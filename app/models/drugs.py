@@ -19,7 +19,7 @@ class TextSection(StrEnum):
 
 class TextSource(StrEnum):
     E_YAK_EUN_YO = "E_YAK_EUN_YO"  # 식약처 e약은요
-    MFDS_PERMIT = "MFDS_PERMIT"  # 식약처 의약품 허가정보 (전문·일반, scripts/load_mfds.py)
+    MFDS_PERMIT = "MFDS_PERMIT"  # 식약처 의약품 허가정보 (예전 scripts/load_mfds.py 적재분, 지금은 MFDS_DETAIL 사용)
     MFDS_DETAIL = "MFDS_DETAIL"  # 식약처 의약품 제품 허가정보 (전처리 01_원문)
 
 
