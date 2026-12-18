@@ -139,7 +139,17 @@ export default async function chat({ args }) {
       // 다른 가이드의 대화 세션은 이어 쓰지 않습니다.
       const sessionId = state.chatGuideId === guideId ? state.chatSessionId : null;
       // 답변 글이 이어 붙는 동안 임시 말풍선에 보여 주고, 끝나면 카드·근거가 있는 최종 말풍선으로 바꿉니다.
-      let live = null;
+      // 서버가 글을 한 번에 줘도(스트리밍 API가 없을 때) 글자가 이어 붙는 모양으로 보여 줍니다.
+      let live = null, queue = "", timer = null, flushed = null;
+      const calm = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const paint = () => {
+        const n = calm ? queue.length : Math.max(2, Math.ceil(queue.length / 40)); // 밀린 글이 길수록 빨리 따라잡습니다
+        live.body.textContent += queue.slice(0, n);
+        queue = queue.slice(n);
+        pending.scrollIntoView({ block: "nearest" });
+        if (!queue) { clearInterval(timer); timer = null; if (flushed) flushed(); }
+      };
+      const drain = () => (queue ? new Promise((r) => { flushed = r; }) : Promise.resolve());
       const a = await sendMessageStream({ chat_session_id: sessionId || undefined, guide_id: guideId, item_seqs: itemSeqs.length ? itemSeqs : undefined, question: text, preset_id: presetId || undefined, input_mode: mode }, {
         onStatus: (t) => { if (!live) pending.textContent = t; },
         onDelta: (t) => {
@@ -149,10 +159,11 @@ export default async function chat({ args }) {
             pending.className = "bubble";
             pending.replaceChildren(h("div", { class: "by" }, srcLabel("ai")), body);
           }
-          live.body.textContent += t;
-          pending.scrollIntoView({ block: "nearest" });
+          queue += t;
+          if (!timer) timer = setInterval(paint, 30);
         },
       });
+      await drain(); // 화면에 다 보여 준 뒤에 카드·근거가 있는 최종 말풍선으로 바꿉니다
       state.chatSessionId = a.chat_session_id;
       state.chatGuideId = guideId;
       pending.replaceWith(answerBubble(a, text));
