@@ -42,7 +42,9 @@ def _clean(values: list[str]) -> list[str]:
 
 async def _owned(user: User, card_id: str) -> QuestionCard:
     raw = card_id.removeprefix("qc_")
-    card = await QuestionCard.get_or_none(id=int(raw), user_id=user.id) if raw.isdigit() else None
+    # '²' 같은 유니코드 숫자나 BIGINT를 넘는 숫자는 500 대신 404
+    valid = raw.isascii() and raw.isdigit() and len(raw) <= 18
+    card = await QuestionCard.get_or_none(id=int(raw), user_id=user.id) if valid else None
     if card is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=NOT_FOUND)
     return card

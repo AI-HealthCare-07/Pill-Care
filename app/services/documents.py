@@ -17,13 +17,15 @@ from app.services import ocr_text_match
 from app.services.medications import create_from_parsed
 from app.services.ocr_client import OcrClient, OcrOutput
 from app.services.ocr_v97 import V97PrescriptionParser
-from app.services.ocr_yejin import ENGINE_MODEL, drop_noise_items, link_items, name_candidates
+from app.services.ocr_yejin import ENGINE_MODEL, brief, drop_noise_items, link_items, name_candidates
 from app.services.prescription_parser import ParsedItem, PrescriptionParser, get_prescription_parser
 from app.services.privacy import mask_pii
 from app.services.recovery import fail_stale_documents
 
 # 임시 기준값: OCR 평균 신뢰도가 이보다 낮으면 재촬영 권장. OCR 테스트 후 조정 (논의 안건 보류 항목)
 LOW_QUALITY_CONFIDENCE = 0.7
+OCR_FAILED_MESSAGE = "사진 인식 서버에서 결과를 받지 못했어요. 잠시 후 다시 시도해 주세요."
+PARSE_FAILED_MESSAGE = "사진은 읽었지만 내용을 정리하지 못했어요. 다시 시도해 주세요."
 OCR_CONCURRENCY = 5  # 한 번에 올릴 수 있는 최대 장수(UPLOAD_MAX_FILES)와 같게
 _READ_CHUNK = 1024 * 1024
 
@@ -161,6 +163,22 @@ async def _start(document_id: int) -> Document | None:
     return document
 
 
+def _barcode_item(barcode_hits: list[dict[str, Any]], engine_hits: list[dict[str, Any]]) -> ParsedItem:
+    """바코드로 찾은 제품 항목. 이름 엔진이 다른 제품을 1순위로 찾았으면 두 쪽 후보를 함께 보여 주고 사용자 확인을 받는다
+    (바코드 숫자를 잘못 읽어 다른 실제 제품 코드가 된 경우 대비)."""
+    top = barcode_hits[0]
+    seqs = {h["item_seq"] for h in barcode_hits}
+    usable = [h for h in engine_hits if not h.get("selection_blocked")]
+    conflict = bool(usable) and str(usable[0]["item_seq"]) not in seqs
+    others = [brief(h) for h in usable if str(h["item_seq"]) not in seqs][:3] if conflict else []
+    return ParsedItem(
+        raw_text=f"바코드 {', '.join(top['barcodes'])}",
+        raw_name=top["name"],
+        engine_candidates=barcode_hits + others,
+        unconfirmed_fields=["drug_name"] if conflict else [],
+    )
+
+
 async def _package_without_name(items: list[ParsedItem], pages: list[dict[str, Any]]) -> tuple[list[ParsedItem], str]:
     """이름 엔진이 제품을 못 찾은 포장 사진: 이름 복원 → 성분표 매칭 순서로 후보를 찾아 사용자 확인 요청.
     둘 다 없으면 문장 조각·회사명이 약 항목으로 생기지 않게 정리만 한다."""
@@ -185,6 +203,7 @@ async def _finish(
     ocr_client: OcrClient,
     parser: PrescriptionParser,
 ) -> None:
+    ocr_failed = isinstance(output, BaseException)
     try:
         if isinstance(output, BaseException):
             raise output
@@ -215,14 +234,7 @@ async def _finish(
             # 포장 사진: 바코드(표준코드)가 DB와 일치하면 그 제품으로 정한다 (이름 엔진보다 우선)
             barcode_hits = await ocr_text_match.barcode_candidates(pages) if package else []
             if barcode_hits:
-                top = barcode_hits[0]
-                parsed.items = [
-                    ParsedItem(
-                        raw_text=f"바코드 {', '.join(top['barcodes'])}",
-                        raw_name=top["name"],
-                        engine_candidates=barcode_hits,
-                    )
-                ]
+                parsed.items = [_barcode_item(barcode_hits, hits)]
                 parse_model = f"{doc_parser.model}+{ocr_text_match.BARCODE_MODEL}"
             elif hits:
                 parsed.items = link_items(parsed.items, hits, pages, package=package)
@@ -248,11 +260,12 @@ async def _finish(
         document.status = JobStatus.DONE
         await document.save(update_fields=["institution_name", "issued_date", "quality_status", "status"])
     except Exception as exc:
-        default_logger.exception("OCR 처리 실패 (document_id=%s)", document.id)
+        # 자세한 원인(호출 주소 등)은 로그에만 남기고, 사용자 화면에는 고정 문구만 보낸다
+        default_logger.exception("OCR 처리 실패 (document_id=%s, %s)", document.id, type(exc).__name__)
         await OcrResult.create(
             document=document,
             engine=ocr_client.engine,
-            error_message=f"{type(exc).__name__}: {exc}",
+            error_message=OCR_FAILED_MESSAGE if ocr_failed else PARSE_FAILED_MESSAGE,
             ocr_ms=ocr_ms,
         )
         document.status = JobStatus.FAILED

@@ -16,3 +16,7 @@ wheels/
 media/
 chatbot-ui/node_modules
 chatbot-ui/dist
+
+# OCR 스크립트 입력 사진·결과 (처방전 원본·CLOVA 원문이 들어갈 수 있음)
+OCR/images/
+OCR/results/

@@ -241,7 +241,9 @@ async def name_candidates(payload: dict[str, Any]) -> tuple[list[dict[str, Any]]
     try:
         pages = pages_from_payload(payload)
         engine = await get_engine()
-        hits = [h for h in engine.candidates(pages) if not _ingredient_fuzzy(h, pages, _cache.ingredients)]
+        # 제품 사전 전체를 훑는 CPU 작업이라 이벤트 루프를 막지 않게 스레드에서
+        found = await asyncio.to_thread(engine.candidates, pages)
+        hits = [h for h in found if not _ingredient_fuzzy(h, pages, _cache.ingredients)]
         observed = {product_index.norm(t["text"]) for p in pages for t in p["tokens"]}
         for h in hits:
             row = engine.rows[str(h["item_seq"])]
