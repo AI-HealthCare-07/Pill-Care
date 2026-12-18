@@ -200,3 +200,12 @@ def test_barcode_conflicting_with_name_engine_needs_confirm() -> None:
     assert [c["item_seq"] for c in item.engine_candidates] == ["T0040", "T0043"]
     same = _barcode_item(barcode, [{**engine[0], "item_seq": "T0040"}])
     assert same.unconfirmed_fields == [] and len(same.engine_candidates) == 1
+
+
+def test_form_typos_fixed_before_engine() -> None:
+    """CLOVA가 '캡슐'을 '캡슬'·'캡술'로 읽어도 엔진에 넘기기 전에 바로잡는다 (실제 약봉투: 로프민캡슬, 경질캡술)."""
+    assert ocr_yejin.fix_form_typos("로프민캡슬 경질캡술 [2mg/1캡술]") == "로프민캡슐 경질캡슐 [2mg/1캡슐]"
+    payload = clova("cofu")
+    payload["images"][0]["fields"][0]["inferText"] = "로프민캡슬"
+    tokens = ocr_yejin.pages_from_payload(payload)[0]["tokens"]
+    assert any(t["text"] == "로프민캡슐" for t in tokens)
