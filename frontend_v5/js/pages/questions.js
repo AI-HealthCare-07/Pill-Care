@@ -228,22 +228,22 @@ export default async function questions() {
     const btn = e && e.currentTarget; if (btn) btn.disabled = true;
     try {
       let updating = !!card.savedId && !asNew;
-      let saved = null;
+      let saved = null, fellBack = false;
       if (updating) {
         try { saved = await updateQuestionCard(card.savedId, body); }
         catch (err) {
           // 이미 지웠거나 다른 계정에서 저장한 질문지면(404) 새 질문지로 저장합니다.
           if (!(err instanceof ApiError && err.status === 404)) throw err;
-          updating = false;
+          updating = false; fellBack = true;
         }
       }
       if (!updating) saved = await createQuestionCard(body);
       card.savedId = (saved && saved.card_id) || null;
       card.savedAt = (saved && (saved.updated_at || saved.created_at)) || new Date().toISOString();
       hist.justSaved = card.savedId;
-      toast(updating ? "저장한 질문지를 고쳐 저장했어요." : "질문지를 저장했어요. 지난 질문지에 추가됐어요.");
-      await reloadHist();
-      go("hist"); // 저장한 결과를 바로 보여 줍니다
+      toast(updating ? "저장한 질문지를 고쳐 저장했어요." : (fellBack ? "원래 질문지를 찾지 못해 새 질문지로 저장했어요." : "질문지를 저장했어요. 지난 질문지에 추가됐어요."));
+      go("hist"); // 저장한 결과를 바로 보여 주고, 목록은 뒤에서 불러옵니다
+      reloadHist();
     } catch (err) {
       toast(errText(err, "저장하지 못했어요."));
     } finally { saving = false; if (btn) btn.disabled = false; }
