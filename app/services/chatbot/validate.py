@@ -65,16 +65,19 @@ def forbidden_match(text: str) -> str | None:
 
 
 def required_notices(drugs: list[DrugInfo], intent: Intent) -> list[str]:
-    notices: list[str] = []
+    """운전 질문에 붙이는 필수 안내. 약이 여럿이면 어느 약 이야기인지 약 이름을 앞에 붙인다
+    (운전 삼가 약과 주의 없음 약을 같이 물었을 때 '주의 안내가 없어요'가 모든 약 이야기로 읽히지 않게)."""
     if intent not in _DRIVING_INTENTS:
-        return notices
+        return []
+    by_notice: dict[str, list[str]] = {}
     for d in drugs:
         if d.has_driving_warning:
             continue
         notice = NOT_ANALYZED_NOTICE if d.driving_class == NOT_ANALYZED else NO_DRIVING_TEXT_NOTICE
-        if notice not in notices:
-            notices.append(notice)
-    return notices
+        by_notice.setdefault(notice, []).append(d.item_name.split("(")[0])
+    if len(drugs) <= 1:
+        return list(by_notice)
+    return [f"{', '.join(dict.fromkeys(names))}: {notice}" for notice, names in by_notice.items()]
 
 
 def finalize(answer: str, notices: list[str]) -> str:
