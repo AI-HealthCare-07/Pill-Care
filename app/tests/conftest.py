@@ -21,8 +21,10 @@ TEST_DB_TZ = "Asia/Seoul"
 # DB_USER가 postgres가 아니면(예: ozcoding) 그런 DB가 없어 실패하므로, 항상 존재하는 postgres DB로 접속하도록 지정한다.
 os.environ.setdefault("PGDATABASE", "postgres")
 
-# 로컬 .env에 ANTHROPIC_API_KEY가 있어도 테스트는 실제 Claude를 부르지 않는다 (결과가 매번 달라지고 요금이 든다).
-# 키가 없을 때와 같은 템플릿·규칙 경로로 돌고, LLM 경로는 각 테스트가 키와 llm.parse를 직접 바꿔 확인한다.
+# .env에 CLOVA·Anthropic 키가 있어도 테스트는 외부 API를 호출하지 않는다 (호출 과금, 결과가 매번 달라 검증 불가).
+# OCR은 개발용 Stub, 가이드·챗봇은 규칙 기반 모드로 동작한다. LLM 경로 테스트는 각 테스트에서 직접 patch한다.
+config.CLOVA_OCR_URL = None
+config.CLOVA_OCR_SECRET = None
 config.ANTHROPIC_API_KEY = None
 
 

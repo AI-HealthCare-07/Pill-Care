@@ -19,6 +19,7 @@ class TextSection(StrEnum):
 
 class TextSource(StrEnum):
     E_YAK_EUN_YO = "E_YAK_EUN_YO"  # 식약처 e약은요
+    MFDS_PERMIT = "MFDS_PERMIT"  # 식약처 의약품 허가정보 (전문·일반, scripts/load_mfds.py)
     MFDS_DETAIL = "MFDS_DETAIL"  # 식약처 의약품 제품 허가정보 (전처리 01_원문)
 
 
@@ -335,3 +336,41 @@ class DrugSafetyFlag(models.Model):
 
     class Meta:
         table = "drug_safety_flags"
+
+
+class DrugBarcode(models.Model):
+    """[신규] 표준코드(바코드, 전처리 12_바코드 시트). 포장 사진에 찍힌 13자리 코드로 제품을 찾는다.
+
+    포장 단위마다 코드가 달라 한 품목에 여러 행. drug_safety_flags처럼 drugs에 아직 없는 약도 담도록 item_seq로 연결한다.
+    """
+
+    id = fields.BigIntField(primary_key=True)
+    item_seq = fields.CharField(max_length=20, db_index=True)
+    barcode = fields.CharField(max_length=14, db_index=True)
+    source_name = fields.CharField(max_length=50)  # 적재한 데이터 묶음 이름
+    loaded_at = fields.DatetimeField(auto_now=True)
+
+    class Meta:
+        table = "drug_barcodes"
+        unique_together = (("item_seq", "barcode"),)
+
+
+class DrugLabel(models.Model):
+    """[신규] 포장·첨부문서 표기 정보 (전처리 01_원문의 영문명·업체·성상·저장방법·총량).
+
+    OCR이 제품명 없는 포장 면(성분표·설명 면)을 매칭할 때 쓴다. 같은 성분 복제약을 성상·저장방법·제조자로 구분한다.
+    drug_safety_flags처럼 drugs에 아직 없는 약도 담도록 item_seq를 키로 둔다.
+    """
+
+    item_seq = fields.CharField(max_length=20, primary_key=True)
+    english_name = fields.CharField(max_length=300, null=True)
+    company_english = fields.CharField(max_length=200, null=True)
+    manufacturer = fields.CharField(max_length=500, null=True)  # 위탁 제조자 (쉼표로 여러 곳)
+    appearance = fields.TextField(null=True)  # 성상 원문
+    storage = fields.TextField(null=True)  # 저장방법 원문
+    total_content = fields.TextField(null=True)  # 총량 원문
+    source_name = fields.CharField(max_length=50)
+    loaded_at = fields.DatetimeField(auto_now=True)
+
+    class Meta:
+        table = "drug_labels"

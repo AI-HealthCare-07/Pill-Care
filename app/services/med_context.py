@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 
-from app.models.drugs import Drug, DrugDosage, DrugDrivingWarning
+from app.models.drugs import Drug, DrugDosage, DrugDrivingWarning, DrugSideEffect
 from app.models.medications import Medication
 from app.models.users import UserLifeProfile
 from app.services.driving_warning import DW_LABEL, drug_code, ensure_warnings, relevant_warnings, source_citation
@@ -43,6 +43,7 @@ class DrugContext:
     sections: dict[str, str] = field(default_factory=dict)
     dosages: list[DrugDosage] = field(default_factory=list)
     warnings: list[DrugDrivingWarning] = field(default_factory=list)
+    side_effects: list[DrugSideEffect] = field(default_factory=list)  # 의약품 DB 파트 정형 부작용
 
     @property
     def name(self) -> str:
@@ -103,6 +104,7 @@ async def build_contexts(meds: list[Medication]) -> list[DrugContext]:
             ctx.sections = await load_sections(drug.id)
             ctx.dosages = await DrugDosage.filter(drug=drug).order_by("seq", "id")
             ctx.warnings = await ensure_warnings(drug)
+            ctx.side_effects = await DrugSideEffect.filter(drug=drug, kind="부작용").order_by("seq", "id")
         contexts.append(ctx)
     return contexts
 
@@ -117,4 +119,7 @@ def profile_snapshot(profile: UserLifeProfile | None) -> dict[str, Any] | None:
         "driving_hours_per_day": float(profile.driving_hours_per_day) if profile.driving_hours_per_day else None,
         "driving_frequency": profile.driving_frequency,
         "alcohol_frequency": profile.alcohol_frequency,
+        "discomfort_symptoms": list(profile.discomfort_symptoms or []),
+        "supplements": list(profile.supplements or []),
+        "allergies": list(profile.allergies or []),
     }

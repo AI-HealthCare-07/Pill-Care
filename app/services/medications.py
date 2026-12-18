@@ -10,7 +10,7 @@ from app.models.documents import Document
 from app.models.drugs import AliasType, Drug, DrugAlias
 from app.models.medications import InputMethod, MatchStatus, Medication, MedicationCorrection
 from app.models.users import User
-from app.services.drug_matching import match_drug_name
+from app.services.drug_matching import MatchResult, _candidate, match_drug_name
 from app.services.drug_text import normalize_name
 from app.services.prescription_parser import ParsedItem
 
@@ -33,11 +33,32 @@ def today() -> date:
     return datetime.now(config.TIMEZONE).date()
 
 
+async def engine_match(item: ParsedItem, base: MatchResult) -> MatchResult | None:
+    """OCR 파트 엔진(Raw V2.2) 후보로 매칭 결과를 만든다. 후보가 없으면 None (기존 이름 매칭 사용).
+    자동 연결은 (1) 기존 규칙도 같은 약을 정확 일치로 찾았거나 (2) 엔진이 함량까지 일치시킨 경우만."""
+    usable = [c for c in item.engine_candidates if not c.get("selection_blocked")]
+    if not usable:
+        return None
+    drugs = {d.item_seq: d for d in await Drug.filter(item_seq__in=[c["item_seq"] for c in usable])}
+    ranked = [(c, drugs[c["item_seq"]]) for c in usable if c["item_seq"] in drugs]
+    if not ranked:
+        return None
+    top, drug = ranked[0]
+    agree = base.status == MatchStatus.AUTO_MATCHED and base.drug is not None and base.drug.id == drug.id
+    strength_ok = top.get("strength_status") == "matched" and float(top["score"]) >= 1.0
+    sole = len(ranked) == 1 or float(ranked[1][0]["score"]) < float(top["score"])
+    status_ = MatchStatus.AUTO_MATCHED if (agree or strength_ok) and sole else MatchStatus.NEEDS_CONFIRM
+    candidates = [_candidate(d, min(float(c["score"]), 1.0)) for c, d in ranked]
+    return MatchResult(status_, min(float(top["score"]), 1.0), drug, candidates, f"OCR 엔진 {top['match_type']}")
+
+
 async def create_from_parsed(user_id: int, document: Document, item: ParsedItem) -> Medication:
     match = await match_drug_name(item.raw_name)
+    if item.engine_candidates:
+        match = await engine_match(item, match) or match
     status_ = match.status
-    # OCR 오인식 의심(예: 5OOmg)이 있으면 자동 연결하지 않고 사용자 확인 요청
-    if status_ == MatchStatus.AUTO_MATCHED and "strength" in item.unconfirmed_fields:
+    # OCR 오인식 의심(예: 5OOmg)이나 약 이름 인식 신뢰도가 낮으면 자동 연결하지 않고 사용자 확인 요청
+    if status_ == MatchStatus.AUTO_MATCHED and {"strength", "drug_name"} & set(item.unconfirmed_fields):
         status_ = MatchStatus.NEEDS_CONFIRM
     return await Medication.create(
         user_id=user_id,

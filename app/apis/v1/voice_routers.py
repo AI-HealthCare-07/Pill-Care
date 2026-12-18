@@ -32,6 +32,7 @@ class VoiceCommandRequest(BaseModel):
     recognized_text: Annotated[str, Field(min_length=1, max_length=100, description="STT 결과 (예: '3번')")]
     chat_session_id: int | None = None
     item_seqs: list[Annotated[str, Field(max_length=20)]] | None = None
+    guide_id: int | None = Field(None, description='가이드 화면에서 연 상담이면 가이드 id ("12" 같은 문자열도 허용)')
 
 
 def parse_number(text: str) -> int | None:
@@ -39,7 +40,25 @@ def parse_number(text: str) -> int | None:
         return int(m.group(1))
     if m := re.search(r"(하나|다섯|여섯|첫|둘|두|셋|세|넷|네|일|이|삼|사|오|육)\s*(번|번째)", text):
         return _KOREAN_NUMBERS[m.group(1)]
+    # "하나", "둘"처럼 숫자 말만 한 경우 (문장 전체가 그 낱말일 때만)
+    word = re.sub(r"[\s.!?요]", "", text)
+    if word in ("하나", "둘", "셋", "넷", "다섯", "여섯"):
+        return _KOREAN_NUMBERS[word]
     return None
+
+
+# 번호 대신 질문 내용을 말한 경우: 추천 질문의 의도(intent)별 핵심어로 고른다 (하나만 걸릴 때만)
+_INTENT_WORDS = {
+    "drowsy": re.compile(r"졸음|졸려|졸리|졸린|잠이"),
+    "driving": re.compile(r"운전"),
+    "dosage": re.compile(r"언제|몇\s*시|복용\s*시간|먹어야|처방전"),
+    "dizzy": re.compile(r"어지러|어지럼|현기증"),
+}
+
+
+def preset_by_words(text: str) -> dict[str, Any] | None:
+    hits = [p for p in PRESETS if (pattern := _INTENT_WORDS.get(p.get("intent", ""))) and pattern.search(text)]
+    return hits[0] if len(hits) == 1 else None
 
 
 def find_preset(text: str) -> tuple[dict[str, Any] | None, int | None]:
@@ -48,10 +67,9 @@ def find_preset(text: str) -> tuple[dict[str, Any] | None, int | None]:
         if any(re.sub(r"\s", "", phrase) == compact for phrase in preset.get("voice_trigger_phrases", [])):
             return preset, int(preset["button_number"])
     number = parse_number(text)
-    matched: dict[str, Any] | None = None
     if number is not None:
-        matched = next((p for p in PRESETS if p["button_number"] == number), None)
-    return matched, number
+        return next((p for p in PRESETS if p["button_number"] == number), None), number
+    return preset_by_words(text), None
 
 
 @voice_router.post("/voice-commands")
@@ -61,6 +79,10 @@ async def voice_command(
     service: Annotated[ChatbotService, Depends(ChatbotService)],
 ) -> Response:
     preset, number = find_preset(body.recognized_text)
+    question = re.sub(r"\s+", " ", body.recognized_text).strip()
+    if preset is None and number is None and len(re.sub(r"[^가-힣A-Za-z]", "", question)) >= 4:
+        # 번호도 핵심어도 아닌 문장 → 질문으로 보고 챗봇에 그대로 물음 (음성 입력으로 기록)
+        return await _ask(service, user, body, question=question, preset_id=None, number=None, free=True)
     if preset is None:
         result = VoiceResult.NOT_RECOGNIZED if number is None else VoiceResult.INVALID_NUMBER
         session = (
@@ -78,32 +100,50 @@ async def voice_command(
                 "driving_safety_notice": DRIVING_SAFETY_NOTICE,
             }
         )
+    return await _ask(
+        service, user, body, question=preset["question_text"], preset_id=preset["preset_id"], number=number, free=False
+    )
+
+
+async def _ask(
+    service: ChatbotService,
+    user: User,
+    body: VoiceCommandRequest,
+    *,
+    question: str,
+    preset_id: str | None,
+    number: int | None,
+    free: bool,
+) -> Response:
     try:
         answer = await service.send(
             user,
             ChatMessageRequest(
                 chat_session_id=body.chat_session_id,
-                question=preset["question_text"],
-                preset_id=preset["preset_id"],
+                question=question[:500],
+                preset_id=preset_id,
                 input_mode=ChatInputType.VOICE,
                 item_seqs=body.item_seqs,
+                guide_id=body.guide_id,
             ),
         )
     except ChatbotError as e:
         return Response({"error_detail": e.message}, status_code=e.status_code)
+    result = VoiceResult.FREE_QUESTION if free else VoiceResult.MATCHED
     await VoiceCommandLog.create(
         user=user,
         session_id=answer.chat_session_id,
         message=await ChatMessage.get_or_none(id=answer.message_id),
         recognized_text=body.recognized_text[:100],
         parsed_number=number,
-        result=VoiceResult.MATCHED,
+        result=result,
     )
     return Response(
         {
-            "result": VoiceResult.MATCHED,
+            "result": result,
             "parsed_number": number,
-            "preset_id": preset["preset_id"],
+            "preset_id": preset_id,
+            "question_text": question,
             "answer": answer.model_dump(mode="json"),
             "guide_text": None,
             "driving_safety_notice": DRIVING_SAFETY_NOTICE,

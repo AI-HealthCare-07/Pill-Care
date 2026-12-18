@@ -24,6 +24,7 @@ from app.repositories.drug_repository import drug_summaries
 from app.services.chatbot.pipeline import answer_turn
 from app.services.chatbot.types import ChatState, Evidence
 from app.services.chatbot.validate import DRIVING_SAFETY_NOTICE, SOURCE_NAME
+from app.services.prescription_context import prescribed_dosages
 
 SESSION_NOT_FOUND = "해당 챗봇 대화 세션을 찾을 수 없습니다."
 GUIDE_NOT_FOUND = "해당 가이드를 찾을 수 없습니다."
@@ -86,6 +87,10 @@ class ChatbotService:
             req.question,
             preset_id=req.preset_id,
             selected_item_seqs=selected,
+            # [백엔드 머지] 가이드에 연결된 대화면 사용자가 확인한 처방 복용법을 함께 넘김 (Q3 답변에 우선 표시)
+            prescribed=await prescribed_dosages(
+                await self.repo.get_user_guide(user.id, guide_id) if guide_id else None
+            ),
         )
         latency_ms = int((time.perf_counter() - started) * 1000)
 
