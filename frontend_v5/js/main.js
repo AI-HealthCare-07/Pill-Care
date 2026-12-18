@@ -1,5 +1,5 @@
 import { auth, listGuides, listQuestionCards } from "./api.js";
-import { cardCount, state } from "./state.js";
+import { cardCount, resetCard, state } from "./state.js";
 import { h, icon } from "./ui.js";
 import { world } from "./world.js";
 import { reveal } from "./reveal.js";
@@ -224,7 +224,7 @@ async function syncLastGuide() {
     if (done) { sessionStorage.setItem(LAST_GUIDE, String(done.guide_id)); renderNav(); }
   } catch { /* 무시: 탭은 홈으로 갑니다 */ }
 }
-auth.onChange(() => { render(); syncLastGuide(); });
+auth.onChange(() => { resetCard(); render(); syncLastGuide(); }); // 사용자가 바뀌면 질문지부터 비우고 다시 그립니다
 syncLastGuide();
 render();
 // 3D 배경은 첫 화면을 그린 뒤에 불러옵니다 (초기 로딩 최적화). 실패해도 일반 화면으로 동작합니다.

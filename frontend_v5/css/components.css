@@ -274,6 +274,10 @@ mark { background: color-mix(in srgb, var(--dw2) 28%, transparent); color: inher
 .qhist-sum { font-size: .9375rem; color: var(--ink-2); }
 .qhist-peek { font-size: 1rem; font-weight: 500; }
 .qhist .row { margin-top: 6px; }
+.qhist.is-current { border-color: var(--brand); box-shadow: 0 0 0 2px var(--brand-soft), var(--shadow); }
+/* 저장한 질문지를 보고 있을 때 보기·만들기 화면 위 안내 */
+.qsaved { font-size: .9375rem; padding: 10px 12px; border-radius: 12px; background: var(--brand-soft); color: var(--ink); border: 1px solid var(--line); }
+.qsaved[hidden] { display: none; }
 
 .qmake { margin-top: 20px; }
 

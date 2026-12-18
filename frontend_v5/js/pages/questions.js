@@ -135,17 +135,42 @@ export default async function questions() {
   refresh();
 
   // 화면: 질문지 보기 / 질문지 만들기 / 지난 질문지 (한 번에 하나만 보여 줍니다)
-  const hist = { status: "loading", items: [], error: null }; // 지난 질문지(서버 목록). status: loading | ready | error
+  const hist = { status: "loading", items: [], error: null, justSaved: null }; // 지난 질문지(서버 목록). status: loading | ready | error
   let view = cardCount() > 0 ? "cards" : "edit";
   const grid = h("div", { class: "qgrid", "data-view": view });
   const viewSeg = h("div", { class: "seg qviews", role: "group", "aria-label": "화면 전환" });
+  const go = (to) => { view = to; paintView(); window.scrollTo(0, 0); };
   const paintView = () => {
     grid.dataset.view = view;
     const n = hist.status === "ready" && hist.items.length ? ` ${hist.items.length}` : "";
     viewSeg.replaceChildren(...[["cards", "질문지 보기"], ["edit", "질문지 만들기"], ["hist", `지난 질문지${n}`]].map(([k, l]) =>
-      h("button", { type: "button", "aria-pressed": String(view === k), onclick: () => { view = k; paintView(); window.scrollTo(0, 0); } }, l)));
+      h("button", { type: "button", "aria-pressed": String(view === k), onclick: () => go(k) }, l)));
+    paintSavedNote();
+    paintActions();
   };
   const failNotice = (e) => (e instanceof NotReadyError ? prepNotice(e) : errorNotice(e instanceof ApiError ? e.message : "처리하지 못했어요."));
+  const errText = (err, fallback) => (err instanceof NotReadyError ? `준비중입니다. (${err.reason})` : (err.message || fallback));
+
+  // 지금 보고 있는 질문지가 저장한 것인지 알려 줍니다. (보기·만들기 화면 위)
+  const savedNotes = [h("p", { class: "qsaved", role: "status" }), h("p", { class: "qsaved", role: "status" })];
+  function paintSavedNote() {
+    savedNotes.forEach((el) => {
+      el.hidden = !card.savedId;
+      el.textContent = card.savedId ? `저장한 질문지(${fmtWhen(card.savedAt) || "지난 질문지"})를 보고 있어요. 고친 뒤 저장하면 이 질문지에 덮어써요.` : "";
+    });
+  }
+
+  // 저장한 질문지를 화면에 불러옵니다. to = cards(보기) | edit(수정)
+  function openSaved(it, to) {
+    card.savedId = it.card_id;
+    card.savedAt = it.updated_at || it.created_at || null;
+    KINDS.forEach((k) => { card[k] = (it[API_FIELD[k]] || []).map((text) => ({ text, from: "user" })); });
+    cardChanged(); refresh(); go(to);
+  }
+  function startNew() {
+    card.savedId = null; card.savedAt = null; KINDS.forEach((k) => { card[k] = []; });
+    cardChanged(); refresh(); go("edit");
+  }
 
   /* ---------- 지난 질문지 (서버 DB) ---------- */
   const histBox = h("div", { class: "stack" });
@@ -158,35 +183,30 @@ export default async function questions() {
     const items = hist.items.map((it) => {
       const n = (k) => (it[API_FIELD[k]] || []).length;
       const peek = [(it.medications || []).slice(0, 3).join(", "), (it.symptoms || [])[0]].filter(Boolean).join(" · ");
-      return h("li", { class: "qhist" },
-        h("div", { class: "qhist-top" }, h("b", null, fmtWhen(it.updated_at || it.created_at) || "저장한 질문지")),
+      const badge = it.card_id === hist.justSaved ? "방금 저장" : (it.card_id === card.savedId ? "보고 있는 질문지" : null);
+      return h("li", { class: "qhist" + (badge ? " is-current" : "") },
+        h("div", { class: "qhist-top" }, h("b", null, fmtWhen(it.updated_at || it.created_at) || "저장한 질문지"), badge ? h("span", { class: "tag" }, badge) : null),
         h("p", { class: "qhist-sum" }, `약 ${n("meds")} · 알러지 ${n("allergies")} · 증상 ${n("symptoms")}`),
         peek ? h("p", { class: "qhist-peek" }, peek) : null,
-        h("div", { class: "row", style: "gap:8px" },
-          h("button", { class: "btn", type: "button", onclick: () => {
-            card.savedId = it.card_id;
-            KINDS.forEach((k) => { card[k] = (it[API_FIELD[k]] || []).map((text) => ({ text, from: "user" })); });
-            cardChanged(); refresh(); view = "cards"; paintView(); window.scrollTo(0, 0);
-          } }, "불러오기"),
+        h("div", { class: "row", style: "gap:8px;flex-wrap:wrap" },
+          h("button", { class: "btn", type: "button", onclick: () => openSaved(it, "cards") }, "보기"),
+          h("button", { class: "btn secondary", type: "button", onclick: () => openSaved(it, "edit") }, "수정"),
           h("button", { class: "btn ghost", type: "button", onclick: async (e) => {
             if (!confirm("이 질문지를 삭제할까요? 되돌릴 수 없어요.")) return;
             e.currentTarget.disabled = true;
-            try { await deleteQuestionCard(it.card_id); if (card.savedId === it.card_id) card.savedId = null; await reloadHist(); }
-            catch (err) { e.currentTarget.disabled = false; toast(err instanceof NotReadyError ? `준비중입니다. (${err.reason})` : (err.message || "삭제하지 못했어요.")); }
+            try { await deleteQuestionCard(it.card_id); if (card.savedId === it.card_id) { card.savedId = null; card.savedAt = null; } await reloadHist(); }
+            catch (err) { e.currentTarget.disabled = false; toast(errText(err, "삭제하지 못했어요.")); }
           } }, "삭제")));
     });
     histBox.replaceChildren(
       h("div", { class: "row", style: "justify-content:space-between" },
         h("h2", { class: "qpane-h2" }, "지난 질문지"),
-        h("button", { class: "btn secondary", type: "button", onclick: () => {
-          card.savedId = null; KINDS.forEach((k) => { card[k] = []; });
-          cardChanged(); refresh(); view = "edit"; paintView(); window.scrollTo(0, 0);
-        } }, "새로 작성")),
+        h("button", { class: "btn secondary", type: "button", onclick: startNew }, "새로 작성")),
       items.length ? h("ul", { class: "qhists" }, items) : h("p", { class: "muted", style: "font-size:1rem" }, "저장한 질문지가 없어요. 질문지 보기에서 \"저장하기\"를 누르면 여기에 남아요."),
       items.length ? h("button", { class: "btn ghost", type: "button", onclick: async () => {
         if (!confirm("저장한 질문지를 모두 삭제할까요? 되돌릴 수 없어요.")) return;
-        try { await deleteAllQuestionCards(); card.savedId = null; await reloadHist(); }
-        catch (err) { toast(err instanceof NotReadyError ? `준비중입니다. (${err.reason})` : (err.message || "삭제하지 못했어요.")); }
+        try { await deleteAllQuestionCards(); card.savedId = null; card.savedAt = null; await reloadHist(); }
+        catch (err) { toast(errText(err, "삭제하지 못했어요.")); }
       } }, "저장한 질문지 모두 삭제") : null,
       h("p", { class: "muted small" }, "서버(DB)에 저장돼요. 로그인한 상태로 저장하면 다시 로그인해도 볼 수 있어요."));
   }
@@ -197,23 +217,48 @@ export default async function questions() {
     paintHist(); paintView();
   }
 
+  // asNew = true면 불러온 질문지는 그대로 두고 새 질문지로 저장합니다.
   let saving = false;
-  async function saveCurrent(e) {
+  async function saveCurrent(e, asNew = false) {
     if (saving) return;
-    if (!cardCount()) { toast("저장할 내용이 없어요."); return; }
+    if (!cardCount()) { toast("저장할 내용이 없어요. 질문지 만들기에서 약·알러지·증상을 넣어 주세요."); return; }
     const body = {};
     KINDS.forEach((k) => { body[API_FIELD[k]] = card[k].map((x) => x.text); });
     saving = true;
     const btn = e && e.currentTarget; if (btn) btn.disabled = true;
     try {
-      const updating = !!card.savedId;
-      const saved = updating ? await updateQuestionCard(card.savedId, body) : await createQuestionCard(body);
-      card.savedId = (saved && saved.card_id) || card.savedId;
-      toast(updating ? "저장한 질문지를 업데이트했어요. '지난 질문지'에서 확인하세요." : "질문지를 저장했어요. '지난 질문지'에서 확인하세요.");
-      reloadHist();
+      let updating = !!card.savedId && !asNew;
+      let saved = null;
+      if (updating) {
+        try { saved = await updateQuestionCard(card.savedId, body); }
+        catch (err) {
+          // 이미 지웠거나 다른 계정에서 저장한 질문지면(404) 새 질문지로 저장합니다.
+          if (!(err instanceof ApiError && err.status === 404)) throw err;
+          updating = false;
+        }
+      }
+      if (!updating) saved = await createQuestionCard(body);
+      card.savedId = (saved && saved.card_id) || null;
+      card.savedAt = (saved && (saved.updated_at || saved.created_at)) || new Date().toISOString();
+      hist.justSaved = card.savedId;
+      toast(updating ? "저장한 질문지를 고쳐 저장했어요." : "질문지를 저장했어요. 지난 질문지에 추가됐어요.");
+      await reloadHist();
+      go("hist"); // 저장한 결과를 바로 보여 줍니다
     } catch (err) {
-      toast(err instanceof NotReadyError ? `준비중입니다. (${err.reason})` : (err.message || "저장하지 못했어요."));
+      toast(errText(err, "저장하지 못했어요."));
     } finally { saving = false; if (btn) btn.disabled = false; }
+  }
+
+  // 질문지 보기 아래 버튼. 저장한 질문지를 보고 있으면 "고친 내용 저장"과 "새 질문지로 저장"을 나눠 보여 줍니다.
+  const actions = h("div", { class: "row qactions" });
+  function paintActions() {
+    const loaded = !!card.savedId;
+    actions.replaceChildren(
+      h("button", { class: "btn", type: "button", onclick: (e) => saveCurrent(e) }, icon("doc"), loaded ? "고친 내용 저장" : "저장하기"),
+      loaded ? h("button", { class: "btn secondary", type: "button", onclick: (e) => saveCurrent(e, true) }, icon("doc"), "새 질문지로 저장") : null,
+      h("button", { class: "btn secondary", type: "button", onclick: () => go("edit") }, "수정하기"),
+      h("button", { class: "btn secondary", type: "button", onclick: () => window.print() }, icon("upload"), "인쇄·PDF로 저장"),
+      h("a", { class: "btn secondary", href: state.guide ? `#/chat/${encodeURIComponent(state.guide.guide_id)}` : "#/chat" }, icon("chat"), "AI 상담에서 더 담기"));
   }
 
   paintHist();
@@ -222,14 +267,13 @@ export default async function questions() {
 
   grid.append(
     h("section", { class: "qpane qpane-edit" }, h("h2", { class: "qpane-h" }, "질문지 만들기"),
+      savedNotes[0],
       h("p", { class: "qflow" }, "① 작성하면 \"질문지 보기\"에서 바로 확인할 수 있어요."), editor,
-      h("button", { class: "btn lg block qmake", type: "button", onclick: () => { view = "cards"; paintView(); window.scrollTo(0, 0); } }, icon("doc"), "질문지로 만들기")),
+      h("button", { class: "btn lg block qmake", type: "button", onclick: () => go("cards") }, icon("doc"), "질문지로 만들기")),
     h("div", { class: "qpane qpane-cards stack" },
+      savedNotes[1],
       h("p", { class: "qflow" }, "② 마음에 들면 \"저장하기\"를 눌러 두세요. \"지난 질문지\"에서 다시 볼 수 있어요."), preview,
-      h("div", { class: "row qactions" },
-        h("button", { class: "btn", type: "button", onclick: saveCurrent }, icon("doc"), "저장하기"),
-        h("button", { class: "btn secondary", type: "button", onclick: () => window.print() }, icon("upload"), "인쇄·PDF로 저장"),
-        h("a", { class: "btn secondary", href: state.guide ? `#/chat/${encodeURIComponent(state.guide.guide_id)}` : "#/chat" }, icon("chat"), "AI 상담에서 더 담기"))),
+      actions),
     h("section", { class: "qpane qpane-hist" }, histBox));
 
   return h("div", { class: "stack" },
