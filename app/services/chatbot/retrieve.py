@@ -25,7 +25,8 @@ RAW_TEXT_INTENTS: set[Intent] = {"interaction", "food", "alcohol"}
 
 _CAUTION = ["WARNING", "CAUTION", "SIDE_EFFECT"]
 INTENT_FILTER: dict[Intent, tuple[list[str], list[str]]] = {
-    "driving": (_CAUTION, ["driving"]),
+    # 운전 위험은 대개 졸음, 어지러움 때문이라 운전 질문도 그 문장을 근거로 찾는다 (원문에 '운전' 단어가 없는 약이 많음)
+    "driving": (_CAUTION, ["driving", "drowsy", "dizzy"]),
     "drowsy": (_CAUTION, ["drowsy", "driving"]),
     "dizzy": (_CAUTION, ["dizzy", "driving"]),
     "alcohol": (["WARNING", "CAUTION", "INTERACTION"], ["alcohol"]),
@@ -74,14 +75,22 @@ def _times(r: dict[str, Any]) -> str | None:
     return None
 
 
+# 정형 데이터의 '20 ~ 20 mg'처럼 앞뒤가 같은 범위 (다른 범위 '10 ~ 20 mg'은 그대로)
+_SAME_RANGE = re.compile(r"(?<![\d.])(\d+(?:\.\d+)?)\s*[~～]\s*\1(?![\d.])")
+
+
+def collapse_same_range(text: str | None) -> str | None:
+    return _SAME_RANGE.sub(r"\1", text) if text else text
+
+
 def _dosage_line(r: dict[str, Any]) -> str:
     interval = r.get("min_interval_hours")
     parts = [
-        r.get("dose_raw"),
+        collapse_same_range(r.get("dose_raw")),
         _times(r),
         r.get("timing"),
         f"{interval}시간 이상 간격" if interval else None,
-        r.get("daily_max_raw"),
+        collapse_same_range(r.get("daily_max_raw")),
         r.get("duration"),
     ]
     body = ", ".join(p for p in parts if p)
@@ -195,11 +204,13 @@ def text_sentences(bundle: dict[str, Any], intent: Intent, question: str) -> lis
         return out
 
     in_section = sentences(sections)
-    tagged = [e for e in in_section if tags and e.score >= 2]
-    pool = tagged or in_section
-    if not pool and intent == "general":
-        pool = sentences(list(texts))
-    return pool
+    if tags:
+        # 태그가 있는 의도는 태그 걸린 문장만 쓴다. 없으면 비워 둔다: 글자만 겹치는 관계없는 문장
+        # ('주의할 사항' ↔ '보관 및 취급상의 주의사항')으로 채우면 LLM이 엉뚱한 근거로 답한다
+        return [e for e in in_section if e.score >= 2]
+    if not in_section and intent == "general":
+        return sentences(list(texts))
+    return in_section
 
 
 def select_evidence(bundle: dict[str, Any], intent: Intent, question: str, k: int = 4) -> list[Evidence]:

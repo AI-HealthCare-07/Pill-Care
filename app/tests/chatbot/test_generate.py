@@ -111,6 +111,7 @@ def test_system_prompt_names_forbidden_wording():
     from app.services.chatbot.generate import CHAT_SYSTEM
 
     assert "복용하지 마세요" in CHAT_SYSTEM and "의사, 약사와 상의하세요" in CHAT_SYSTEM
+    assert "'참고 문서'" in CHAT_SYSTEM  # 근거가 비었을 때 내부 용어를 사용자에게 말하지 않게
 
 
 async def test_generate_falls_back_on_none(monkeypatch):

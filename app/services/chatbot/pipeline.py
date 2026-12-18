@@ -15,7 +15,15 @@ from app.services.chatbot.retrieve import (
 )
 from app.services.chatbot.state import merge
 from app.services.chatbot.text_utils import TAG_PATTERNS
-from app.services.chatbot.types import ChatState, DrugCandidate, Evidence, Extraction, Intent, TurnResult
+from app.services.chatbot.types import (
+    ChatState,
+    DrivingCaution,
+    DrugCandidate,
+    Evidence,
+    Extraction,
+    Intent,
+    TurnResult,
+)
 from app.services.chatbot.understand import OVERDOSE_RE, extract
 from app.services.chatbot.validate import (
     ASK_DRUG_ANSWER,
@@ -181,6 +189,16 @@ def _gather_evidence(bundles: list[dict[str, Any]], intent: Intent, question: st
     return evidence
 
 
+def _with_caution_evidence(
+    cautions: list[DrivingCaution], evidence: list[Evidence], targets: list[str]
+) -> list[Evidence]:
+    """운전 질문이면 운전주의 근거 문장(화면 강조와 같은 문장)을 참고 문서 맨 앞에 둔다.
+    분류 근거가 부작용 목록의 '졸음'뿐인 약도 LLM이 그 근거를 보고 답하게 한다 (화면과 답이 어긋나지 않게)."""
+    first = [e for c in cautions if c.item_seq in targets for e in c.evidence]
+    rest = [e for e in evidence if not any(e.text in f.text or f.text in e.text for f in first)]
+    return (first + rest)[:MAX_EVIDENCE]
+
+
 def _with_prescribed(
     summary: str, intent: Intent, targets: list[str], prescribed: dict[str, tuple[str, str]] | None
 ) -> str:
@@ -236,6 +254,8 @@ async def answer_turn(
     all_bundles = bundles if set(targets) == set(state.item_seqs) else await get_drug_bundles(state.item_seqs)
     cautions = [c for b in all_bundles if (c := driving_cautions(b)) is not None]
     evidence = _gather_evidence(bundles, intent, question)
+    if intent in DRIVING_INTENTS:
+        evidence = _with_caution_evidence(cautions, evidence, targets)
 
     # 8. 생성 → 안전 고지
     infos = [drug_info(b) for b in bundles]

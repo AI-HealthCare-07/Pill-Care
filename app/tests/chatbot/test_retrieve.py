@@ -39,9 +39,9 @@ class TestSelectEvidence(TestCase):
         ev = select_evidence(self.b[F], "driving", "운전해도 돼요?")
         assert ev[0].section == "WARNING" and "운전" in ev[0].text
 
-    async def test_no_driving_text_falls_back_without_error(self):
-        ev = select_evidence(self.b[B], "driving", "운전해도 돼요?")
-        assert len(ev) >= 1 and all("운전" not in e.text for e in ev)
+    async def test_no_driving_text_returns_nothing_instead_of_filler(self):
+        # 운전, 졸음, 어지러움 문장이 없는 약은 관계없는 문장으로 채우지 않고 비워 둔다 (LLM이 '확인되지 않습니다'로 답함)
+        assert select_evidence(self.b[B], "driving", "운전해도 돼요?") == []
 
     async def test_missing_dosage_returns_nothing(self):
         assert select_evidence(self.b[F], "dosage", "하루 몇 번 먹어요?") == []
@@ -52,3 +52,36 @@ class TestSelectEvidence(TestCase):
     async def test_action_prefers_clean_action_type(self):
         ev = select_evidence(self.b[B], "interaction", "다른 약이랑 같이 먹어도 돼요?")
         assert ev[0].section == "ACTION" and ev[0].text == "다른 약: 의사·약사 상의"
+
+    async def test_driving_question_uses_dizziness_sentence(self):
+        # 원문에 '운전' 단어 없이 부작용 '어지러움'으로 운전주의(DW-03)가 된 약도 그 문장을 운전 근거로 찾는다
+        ev = select_evidence(self.b[C], "driving", "운전할 때 주의할 사항이 있나요?")
+        assert [e.text for e in ev] == ["드물게 어지러움, 시야 흐림이 나타날 수 있습니다."]
+
+    async def test_tagged_intent_does_not_fill_with_unrelated_sentences(self):
+        # 음주 문장이 없는 약: '마셔도 돼요' 같은 글자 겹침으로 관계없는 주의사항을 채우지 않는다
+        assert select_evidence(self.b[C], "alcohol", "술 마셔도 되나요?") == []
+        assert select_evidence(self.b[C], "missed_dose", "복용 시간을 놓쳤어요") == []
+
+
+def test_collapse_same_range_only_when_both_ends_match():
+    from app.services.chatbot.retrieve import collapse_same_range
+
+    assert collapse_same_range("20 ~ 20 mg") == "20 mg"
+    assert collapse_same_range("2.5 ~ 2.5 mg, 1일 1회") == "2.5 mg, 1일 1회"
+    assert collapse_same_range("10 ~ 100 mg") == "10 ~ 100 mg"
+    assert collapse_same_range("12 ~ 2 mg") == "12 ~ 2 mg"
+    assert collapse_same_range(None) is None
+
+
+def test_dosage_line_collapses_same_range():
+    from app.services.chatbot.retrieve import _dosage_line
+
+    row = {
+        "target_text": "성인",
+        "dose_raw": "40 ~ 40 mg",
+        "times_min": 1,
+        "times_max": 1,
+        "daily_max_raw": "80 ~ 80 mg",
+    }
+    assert _dosage_line(row) == "성인: 40 mg, 1일 1회, 80 mg"
