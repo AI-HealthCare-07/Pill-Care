@@ -2,6 +2,8 @@ import { ApiError, NotReadyError, auth, createQuestionCard, deleteAllQuestionCar
 import { CARD_KINDS, addCandidate, addToCard, autoAddInfo, autoAddMed, cardChanged, cardCount, dismissInfo, removeMed, state } from "../state.js";
 import { DISCLAIMER, append, errorNotice, h, icon, prepNotice, toast } from "../ui.js";
 import { ALCOHOL_FREQ, DRIVING_FREQ, STALE_DAYS, daysSince, fmtDate, keepLifeChecked, lifeCheckedAt } from "./me.js";
+// 비어 있는 자리(null·false)를 "null" 글자로 찍지 않도록, 지우고 append로 다시 채웁니다
+const fill = (el, ...kids) => { el.replaceChildren(); return append(el, kids); };
 
 const FROM_LABEL = { chat: "AI 상담", guide: "처방", me: "내 정보", search: "검색", record: "복약 기록" };
 const KIND_ICON = { meds: "pill", allergies: "alert", symptoms: "info" };
@@ -97,13 +99,13 @@ export default async function questions() {
     const cands = kind === "meds" ? h("div", { class: "qcands" }) : null;
     const input = h("input", { class: "input", id: `add-${kind}`, placeholder, maxlength: 60, autocomplete: "off" });
     const paint = () => {
-      chips.replaceChildren(...card[kind].map((it, i) =>
+      fill(chips, ...card[kind].map((it, i) =>
         h("span", { class: "qchip" + (kind === "allergies" ? " warn" : "") },
           it.from !== "user" ? h("em", null, FROM_LABEL[it.from]) : null, it.text,
           h("button", { type: "button", "aria-label": kind === "meds" ? `${it.text} 질문지에서 빼기` : `${it.text} 지우기`, title: kind === "meds" ? "질문지에서 빼기" : "지우기",
             onclick: () => { if (kind === "meds") removeMed(i); else { if (it.from === "me") dismissInfo(kind, it.text); card[kind].splice(i, 1); cardChanged(); } paint(); renderPreview(); } }, icon("x")))));
       if (cands) {
-        cands.replaceChildren(...(card.candidates.length ? [
+        fill(cands, ...(card.candidates.length ? [
           h("div", { class: "qcands-h" }, "후보 약 (눌러서 추가 · 뺀 약도 여기서 다시 넣을 수 있어요)"),
           h("div", { class: "qchips" }, card.candidates.map((c, i) =>
             h("button", { class: "qcand", type: "button", onclick: () => {
@@ -141,7 +143,7 @@ export default async function questions() {
   }
 
   function refresh() {
-    editor.replaceChildren(
+    fill(editor, 
       listEditor("meds", "약 이름을 직접 입력", suppNote()),
       listEditor("allergies", "예: 페니실린, 갑각류", "내 정보에 적은 알러지는 자동으로 담겨요. 더 있으면 직접 적어 주세요."),
       listEditor("symptoms", "예: 낮에 졸려요"));
@@ -155,7 +157,7 @@ export default async function questions() {
       : h("p", { class: "cnone" }, "없음");
     const recs = recommend(card, profile);
     const name = auth.displayName || (auth.loggedIn ? "" : "내 질문지");
-    preview.replaceChildren(h("div", { class: "qtrack", role: "list", "aria-label": "진료 질문지" },
+    fill(preview, h("div", { class: "qtrack", role: "list", "aria-label": "진료 질문지" },
       h("section", { class: "qcard cover", role: "listitem" },
         h("div", { class: "who" }, h("div", { class: "avatar" }, (name || "?")[0]),
           h("div", null, h("b", null, name || "사용자"), h("span", null, today()))),
@@ -186,7 +188,7 @@ export default async function questions() {
   const paintView = () => {
     grid.dataset.view = view;
     const n = hist.status === "ready" && hist.items.length ? ` ${hist.items.length}` : "";
-    viewSeg.replaceChildren(...[["cards", "질문지 보기"], ["edit", "질문지 만들기"], ["hist", `지난 질문지${n}`]].map(([k, l]) =>
+    fill(viewSeg, ...[["cards", "질문지 보기"], ["edit", "질문지 만들기"], ["hist", `지난 질문지${n}`]].map(([k, l]) =>
       h("button", { type: "button", "aria-pressed": String(view === k), onclick: () => go(k) }, l)));
     paintSavedNote();
     paintActions();
@@ -219,9 +221,9 @@ export default async function questions() {
   /* ---------- 지난 질문지 (서버 DB) ---------- */
   const histBox = h("div", { class: "stack" });
   function paintHist() {
-    if (hist.status === "loading") { histBox.replaceChildren(h("p", { class: "muted", role: "status", style: "font-size:1rem" }, "지난 질문지를 불러오는 중이에요…")); return; }
+    if (hist.status === "loading") { fill(histBox, h("p", { class: "muted", role: "status", style: "font-size:1rem" }, "지난 질문지를 불러오는 중이에요…")); return; }
     if (hist.status === "error") {
-      histBox.replaceChildren(failNotice(hist.error), h("button", { class: "btn secondary", type: "button", onclick: reloadHist }, "다시 불러오기"));
+      fill(histBox, failNotice(hist.error), h("button", { class: "btn secondary", type: "button", onclick: reloadHist }, "다시 불러오기"));
       return;
     }
     const items = hist.items.map((it) => {
@@ -242,7 +244,7 @@ export default async function questions() {
             catch (err) { e.currentTarget.disabled = false; toast(errText(err, "삭제하지 못했어요.")); }
           } }, "삭제")));
     });
-    histBox.replaceChildren(
+    fill(histBox, 
       h("div", { class: "row", style: "justify-content:space-between" },
         h("h2", { class: "qpane-h2" }, "지난 질문지"),
         h("button", { class: "btn secondary", type: "button", onclick: startNew }, "새로 작성")),
