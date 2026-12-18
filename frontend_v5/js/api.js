@@ -34,7 +34,8 @@ let accessExp = 0;
 })();
 
 const listeners = new Set();
-const notify = () => listeners.forEach((fn) => fn());
+// reason = "expired"면 토큰만 만료된 것이라 사용자는 그대로입니다. (로그인·로그아웃·비회원 시작은 reason 없음)
+const notify = (reason) => listeners.forEach((fn) => fn(reason));
 
 // 만료됐거나 서버가 거절한 토큰은 버려서, 이후 요청이 만료된 토큰으로 계속 실패하지 않게 합니다.
 function dropToken() {
@@ -42,7 +43,7 @@ function dropToken() {
   accessToken = null;
   accessExp = 0;
   store.del("sessionStorage", "pc-token");
-  notify();
+  notify("expired");
 }
 
 // 서버가 expires_in을 주지 않아서 JWT의 exp를 읽습니다. 읽지 못하면 10분으로 봅니다.

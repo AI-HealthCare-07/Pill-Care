@@ -271,6 +271,8 @@ mark { background: color-mix(in srgb, var(--dw2) 28%, transparent); color: inher
 .qhist { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; display: flex; flex-direction: column; gap: 6px; box-shadow: var(--shadow); }
 .qhist-top { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 1.0625rem; }
 .qhist-top .muted { font-size: .875rem; }
+.qhist-top { align-items: center; }
+.qhist .tag { display: inline-block; font-size: .875rem; font-weight: 700; padding: 4px 12px; border-radius: 999px; background: var(--brand-soft); color: var(--brand); width: max-content; }
 .qhist-sum { font-size: .9375rem; color: var(--ink-2); }
 .qhist-peek { font-size: 1rem; font-weight: 500; }
 .qhist .row { margin-top: 6px; }

@@ -228,7 +228,8 @@ async function syncLastGuide() {
     if (done) { sessionStorage.setItem(LAST_GUIDE, String(done.guide_id)); renderNav(); }
   } catch { /* 무시: 탭은 홈으로 갑니다 */ }
 }
-auth.onChange(() => { resetCard(); render(); syncLastGuide(); }); // 사용자가 바뀌면 질문지부터 비우고 다시 그립니다
+// 사용자가 바뀌면(로그인·로그아웃·비회원 시작) 질문지부터 비우고 다시 그립니다. 토큰 만료만이면 작성 중인 질문지를 지키지 않습니다.
+auth.onChange((reason) => { if (reason !== "expired") resetCard(); render(); syncLastGuide(); });
 syncLastGuide();
 render();
 // 3D 배경은 첫 화면을 그린 뒤에 불러옵니다 (초기 로딩 최적화). 실패해도 일반 화면으로 동작합니다.

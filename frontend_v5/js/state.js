@@ -79,7 +79,6 @@ export function addCandidate(text, from) {
   return true;
 }
 
-// 질문지 항목 수가 바뀌면 알립니다. (모바일 플로팅 버튼의 개수 표시를 갱신)
 // 로그인·로그아웃·비회원 시작으로 사용자가 바뀌면 질문지를 비웁니다.
 // (앞 사용자의 약·증상이 남아 보이거나, 앞 사용자가 저장한 질문지 번호로 "수정"을 보내 404가 나는 것을 막습니다)
 export function resetCard() {
@@ -89,6 +88,7 @@ export function resetCard() {
 }
 
 export const cardCount = () => Object.keys(CARD_KINDS).reduce((n, k) => n + state.card[k].length, 0);
+// 질문지 항목 수가 바뀌면 알립니다. (모바일 플로팅 버튼의 개수 표시를 갱신)
 export const cardChanged = () => window.dispatchEvent(new Event("card-change"));
 
 export const DOC_TYPES = [
