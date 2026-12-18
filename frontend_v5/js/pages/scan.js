@@ -291,15 +291,6 @@ export default function scan() {
     io.observe(submitBtn); io.observe(bottomSubmit);
   }
   new MutationObserver(() => { floatSubmit.disabled = bottomSubmit.disabled = submitBtn.disabled; }).observe(submitBtn, { attributes: true, attributeFilter: ["disabled"] });
-  // 화면 아래에 "약 검색" 떠 있는 버튼이 있으면 그 바로 위에, 두 버튼의 가운데가 세로로 맞도록 놓습니다. 없으면(데스크톱) 아래 가운데.
-  const placeFloat = () => {
-    const fab = document.getElementById("fab-search");
-    const r = fab && getComputedStyle(fab).display !== "none" ? fab.getBoundingClientRect() : null;
-    if (r && r.width) { floatSubmit.style.right = "auto"; floatSubmit.style.transform = "translateX(-50%)"; floatSubmit.style.left = `${r.left + r.width / 2}px`; floatSubmit.style.bottom = `${innerHeight - r.top + 8}px`; }
-    else { for (const k of ["left", "right", "bottom", "transform"]) floatSubmit.style[k] = ""; }
-  };
-  addEventListener("resize", placeFloat);
-  new MutationObserver(() => { if (!floatSubmit.hidden) placeFloat(); }).observe(floatSubmit, { attributes: true, attributeFilter: ["hidden"] });
   return h("div", { class: "stack" },
     floatSubmit,
     h("header", { class: "page-head" },

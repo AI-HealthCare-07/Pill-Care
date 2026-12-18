@@ -287,8 +287,8 @@ html body .gauge-desc { color: var(--ink); }
 /* 1차 확인: 제출하기를 올린 사진과 같은 줄(오른쪽)에 */
 .shotbar { display: flex; align-items: center; justify-content: space-between; gap: 16px 20px; flex-wrap: wrap; }
 .shotbar .thumbs { flex: 1 1 auto; min-width: 0; }
-.shot-submit { flex: 0 0 auto; min-width: 160px; }
-@media (max-width: 520px) { .shot-submit { flex: 1 1 100%; } }
+.shot-submit { flex: 0 0 auto; width: auto; min-width: 0; padding: 0 18px; white-space: nowrap; }
+.shotbar { flex-wrap: nowrap; }
 .shotbar .thumbs { display: flex; flex-wrap: wrap; gap: 10px; }
 .shotbar .thumb { width: 96px; flex: 0 0 auto; }
 
@@ -329,7 +329,7 @@ button.lamp[aria-pressed="true"] { border: 2px solid var(--c); box-shadow: 0 0 0
 /* 1차 확인: 제출하기 버튼이 화면 밖일 때 아래쪽에 떠 있는 제출 버튼 */
 .float-submit { white-space: nowrap; width: max-content; position: fixed; z-index: 40; left: 50%; transform: translateX(-50%); bottom: calc(20px + env(safe-area-inset-bottom)); min-height: 38px; padding: 0 16px; font-size: .875rem; box-shadow: 0 6px 18px rgba(15, 27, 51, .35); }
 .float-submit[hidden] { display: none; }
-@media (max-width: 899px) { .float-submit { bottom: calc(84px + env(safe-area-inset-bottom)); } } /* 메뉴 위치를 못 찾을 때의 기본값 */
+@media (max-width: 899px) { .float-submit { left: auto; right: 16px; transform: none; bottom: calc(var(--tab-h, 64px) + 16px + env(safe-area-inset-bottom)); min-height: 52px; height: 52px; padding: 0 22px; border-radius: 999px; font-size: .9375rem; font-weight: 700; } } /* 모바일: 약 검색 버튼이 있던 자리, 크기도 같게 */
 
 /* 로딩 화면: 스크롤 없이 사용자 화면 높이에 맞춰 크기를 줄입니다 */
 html.pg-lock, html.pg-lock body { overflow: hidden; }
@@ -339,3 +339,6 @@ html.pg-lock, html.pg-lock body { overflow: hidden; }
 .pg-step { padding: clamp(7px, 1.6vh, 14px) 0; }
 @media (max-height: 700px) { .pg-doc { width: 64px; height: 84px; } @keyframes pg-scan { 0% { transform: translateY(-30px); } 100% { transform: translateY(88px); } } .pg-head { gap: 14px; } .pg-detail { margin-top: 2px; font-size: .8125rem; line-height: 1.4; } }
 @media (max-height: 540px) { .pg-doc { display: none; } }
+
+/* 알림(토스트) 글씨는 가운데 정렬 */
+#toast .t { text-align: center; max-width: min(92vw, 420px); line-height: 1.45; }
