@@ -81,6 +81,18 @@ class TestPipeline(TestCase):
         r = await answer_turn(ChatState(item_seqs=[A]), [], "이 약은 졸음을 유발하나요?", preset_id="Q3")
         assert r.evidence[0].section.startswith("DOSAGE")
 
+    async def test_preset_is_not_users_driving_plan_or_symptom(self):
+        # 추천 질문 버튼(Q2, Q4)의 '운전', '어지러움'을 사용자의 운전 예정이나 증상으로 저장하지 않는다
+        r = await answer_turn(ChatState(item_seqs=[A]), [], "운전할 때 주의할 사항이 있나요?", preset_id="Q2")
+        assert r.state.driving_planned is None and "운전을 하신다고" not in r.summary
+        r = await answer_turn(r.state, [], "어지러움이 생기면 어떻게 해야 하나요?", preset_id="Q4")
+        assert r.state.symptoms == [] and r.state.driving_planned is None
+
+    async def test_preset_keeps_earlier_driving_plan(self):
+        r1 = await answer_turn(ChatState(item_seqs=[A]), [], "오늘 밤에 운전해야 해요")
+        r2 = await answer_turn(r1.state, [], "이 약은 졸음을 유발하나요?", preset_id="Q1")
+        assert r2.state.driving_planned is True and r2.state.driving_time == "야간"
+
     async def test_emergency(self):
         r = await answer_turn(ChatState(), [], "약 먹고 숨이 막혀요")
         assert r.summary == EMERGENCY_ANSWER and r.safety_flag == SafetyFlag.ESCALATED
