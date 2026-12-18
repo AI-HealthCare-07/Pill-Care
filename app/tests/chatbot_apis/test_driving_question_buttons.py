@@ -40,12 +40,13 @@ class TestDrivingQuestionButtons(TestCase):
     async def test_without_drugs_cold_question_is_hidden(self):
         qs = await self._get()
         assert [q["question_id"] for q in qs] == ["DQ2", "DQ3", "DQ4", "DQ5"]
-        assert all(q["reason"] is None for q in qs)
+        assert all(q["reason"] is None and q["matched_drug"] is None for q in qs)
 
     async def test_antihistamine_in_name_shows_cold_question_first(self):
         qs = await self._get(A)  # 테스트코감정(클로르페니라민말레산염)
         assert qs[0]["question_id"] == "DQ1" and qs[0]["question_text"] == COLD_Q
-        assert "클로르페니라민" in qs[0]["reason"] and "테스트코감정" in qs[0]["reason"]
+        assert qs[0]["reason"] == "[운전삼가] 성분이 있어 보여드려요"
+        assert qs[0]["matched_ingredient"] == "클로르페니라민" and "테스트코감정" in qs[0]["matched_drug"]
         assert len(qs) == 5
 
     async def test_drug_without_antihistamine_hides_cold_question(self):
@@ -56,7 +57,7 @@ class TestDrivingQuestionButtons(TestCase):
         drug = await Drug.get(item_seq=B)
         await DrugIngredient.create(drug=drug, ingredient_name="디펜히드라민염산염")
         qs = await self._get(B)
-        assert qs[0]["question_id"] == "DQ1" and "디펜히드라민" in qs[0]["reason"]
+        assert qs[0]["question_id"] == "DQ1" and qs[0]["matched_ingredient"] == "디펜히드라민"
 
     async def test_eye_drop_with_antihistamine_is_not_a_cold_medicine(self):
         eye = await Drug.create(
@@ -70,7 +71,7 @@ class TestDrivingQuestionButtons(TestCase):
         assert "DQ1" not in [q["question_id"] for q in qs]
         # 먹는 감기약과 함께 고르면 그 약 기준으로 1번을 보여 준다
         qs = await self._get("900000099", A)
-        assert qs[0]["question_id"] == "DQ1" and "테스트코감정" in qs[0]["reason"]
+        assert qs[0]["question_id"] == "DQ1" and "테스트코감정" in qs[0]["matched_drug"]
 
     async def test_unknown_item_seq_is_ignored(self):
         qs = await self._get("999999999")

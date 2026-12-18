@@ -111,7 +111,11 @@ class PresetsResponse(BaseModel):
 class DrivingQuestion(BaseModel):
     question_id: str
     question_text: str
-    reason: str | None = Field(None, description="조건이 맞아 보여 주는 문항이면 그 이유 (예: 항히스타민 성분)")
+    reason: str | None = Field(
+        None, description="조건이 맞아 보여 주는 문항이면 화면에 보일 안내 (예: [운전삼가] 성분이 있어 보여드려요)"
+    )
+    matched_drug: str | None = Field(None, description="조건에 맞은 약 이름 (감기약 문항만)")
+    matched_ingredient: str | None = Field(None, description="조건에 맞은 성분 (예: 클로르페니라민)")
 
 
 class DrivingQuestionsResponse(BaseModel):
