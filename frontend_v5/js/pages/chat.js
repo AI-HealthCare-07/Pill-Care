@@ -10,15 +10,25 @@ const DEFAULT_NOTICE = "운전 중에는 사용하지 마세요. 안전한 곳�
 const Recognition = typeof window !== "undefined" && (window.SpeechRecognition || window.webkitSpeechRecognition);
 const canSpeak = typeof window !== "undefined" && "speechSynthesis" in window;
 
+// 음성 버튼 상태: idle(대기) / listening(듣는 중) / speaking(답변 읽는 중)
+let voiceMode = "idle";
+let speakToken = 0;
+function setMode(m) { voiceMode = m; window.dispatchEvent(new Event("voice-mode")); }
+function stopSpeaking() { speakToken++; window.speechSynthesis.cancel(); if (voiceMode === "speaking") setMode("idle"); }
 async function speak(messageId, fallbackText) {
   window.speechSynthesis.cancel();
+  const token = ++speakToken;
+  setMode("speaking");
   let segments = [fallbackText];
   try { segments = (await getSpeechSegments(messageId)).segments || segments; } catch { /* 서버 실패 시 원문 그대로 읽기 */ }
-  for (const text of segments) {
+  if (token !== speakToken) return; // 불러오는 사이 정지됐으면 읽지 않음
+  segments.forEach((text, i) => {
     const u = new SpeechSynthesisUtterance(text);
     u.lang = "ko-KR";
+    const done = () => { if (token === speakToken && i === segments.length - 1) setMode("idle"); };
+    u.onend = done; u.onerror = done;
     window.speechSynthesis.speak(u);
-  }
+  });
 }
 export default async function chat({ args }) {
   const guideId = args[0] || (state.guide && state.guide.guide_id);
@@ -155,7 +165,7 @@ export default async function chat({ args }) {
   }
 
   const qbtns = h("div", { class: "qbtns", role: "group", "aria-label": "자주 묻는 질문" },
-    presets.map((p) => h("button", { class: "qbtn", type: "button", onclick: () => ask(p.preset_id, p.question_text, "BUTTON") },
+    presets.map((p) => h("button", { class: "qbtn", type: "button", "data-preset": p.preset_id, onclick: () => ask(p.preset_id, p.question_text, "BUTTON") },
       h("span", { class: "no" }, p.button_number), p.question_text)));
 
   // 답변을 본 뒤 다른 질문을 고르고 싶을 때 버튼 목록을 다시 엽니다.
@@ -175,17 +185,73 @@ export default async function chat({ args }) {
   /* ---- 음성 번호 선택 ---- */
   const voiceBtn = h("button", { class: "btn ghost", type: "button", disabled: !Recognition, "aria-disabled": String(!Recognition) },
     icon("mic"), Recognition ? "음성으로 선택 (예: \"1번\")" : "이 브라우저는 음성 인식을 지원하지 않아요");
-  voiceBtn.addEventListener("click", () => {
-    if (busy || !Recognition) return;
-    const rec = new Recognition();
+  let rec = null, cancelled = false;
+  const MIC_LABEL = "음성으로 선택 (예: \"1번\")";
+  function startVoice() {
+    if (!Recognition) { toast("이 브라우저는 음성 인식을 지원하지 않아요."); return; }
+    if (voiceMode === "speaking") { stopSpeaking(); return; } // 읽는 중에 누르면 정지
+    if (voiceMode === "listening") { cancelled = true; rec?.abort(); return; } // 듣는 중에 다시 누르면 취소
+    if (busy) return;
+    cancelled = false;
+    rec = new Recognition();
     rec.lang = "ko-KR";
     rec.interimResults = false;
-    voiceBtn.textContent = "듣는 중이에요…";
-    rec.onresult = (ev) => voiceAsk(ev.results[0][0].transcript);
-    rec.onerror = () => toast("음성을 알아듣지 못했어요. 다시 눌러 주세요.");
-    rec.onend = () => { voiceBtn.replaceChildren(icon("mic"), "음성으로 선택 (예: \"1번\")"); };
-    rec.start();
-  });
+    rec.onresult = (ev) => { if (!cancelled) voiceAsk(ev.results[0][0].transcript); };
+    rec.onerror = () => { if (!cancelled) toast("음성을 알아듣지 못했어요. 다시 눌러 주세요."); };
+    rec.onend = () => { if (voiceMode === "listening") setMode("idle"); };
+    try { rec.start(); setMode("listening"); } catch { setMode("idle"); }
+  }
+  // 모드가 바뀔 때마다 화면 속 버튼, 하단 탭 가운데 버튼, "듣고 있어요" 표시를 맞춰 칠합니다.
+  let ind = null;
+  function paintVoice() {
+    const tab = document.querySelector("#tabs button.tab.center");
+    const listening = voiceMode === "listening", speaking = voiceMode === "speaking";
+    if (tab) {
+      tab.classList.toggle("listening", listening);
+      tab.classList.toggle("speaking", speaking);
+      tab.setAttribute("aria-label", listening ? "듣기 취소" : speaking ? "음성 답변 정지" : "음성으로 물어보기");
+      tab.replaceChildren(icon(speaking ? "stop" : "mic"), listening ? "듣기 취소" : speaking ? "정지" : "음성 질문");
+    }
+    voiceBtn.replaceChildren(icon(speaking ? "stop" : "mic"), listening ? "듣는 중이에요… (누르면 취소)" : speaking ? "음성 답변 정지" : MIC_LABEL);
+    if (listening && !ind) {
+      ind = h("div", { class: "listening-ind", role: "status", "aria-live": "assertive" }, h("span", { class: "pulse" }, icon("mic")), h("b", null, "듣고 있어요…"));
+      document.body.append(ind);
+    } else if (!listening && ind) { ind.remove(); ind = null; }
+  }
+  // 답변을 읽는 동안에는 마이크를 켜 두고, "정지·멈춰·그만·스톱"이라고 말하면 읽기를 멈춥니다.
+  let stopRec = null, stopWatch = false;
+  const STOP_WORDS = /정지|멈춰|멈춤|그만|스톱|중지|stop/i;
+  function watchStopWord() {
+    const want = voiceMode === "speaking" && Recognition;
+    if (want && !stopWatch) {
+      stopWatch = true;
+      const run = () => {
+        if (!stopWatch) return;
+        const r = new Recognition();
+        stopRec = r;
+        r.lang = "ko-KR"; r.continuous = true; r.interimResults = true;
+        r.onresult = (ev) => { for (let i = ev.resultIndex; i < ev.results.length; i++) if (STOP_WORDS.test(ev.results[i][0].transcript)) { stopSpeaking(); return; } };
+        r.onerror = (ev) => { if (ev.error === "not-allowed" || ev.error === "service-not-allowed") stopWatch = false; };
+        r.onend = () => { if (stopWatch) setTimeout(run, 200); }; // 인식이 끊기면 읽는 동안 다시 켬
+        try { r.start(); } catch { stopWatch = false; }
+      };
+      run();
+    } else if (!want && stopWatch) {
+      stopWatch = false;
+      try { stopRec?.abort(); } catch { /* 무시 */ }
+      stopRec = null;
+    }
+  }
+  const onMode = () => { paintVoice(); watchStopWord(); };
+  if (window.__voiceModeHandler) { window.removeEventListener("voice-mode", window.__voiceModeHandler); window.removeEventListener("nav-rendered", window.__voiceModeHandler); }
+  window.__voiceModeHandler = onMode;
+  window.addEventListener("voice-mode", onMode);
+  window.addEventListener("nav-rendered", onMode);
+  voiceBtn.addEventListener("click", startVoice);
+  // 하단 탭 가운데의 "음성 질문" 버튼(main.js)이 보내는 신호. 화면을 다시 그릴 때마다 이전 핸들러는 지웁니다.
+  if (window.__voiceAskHandler) window.removeEventListener("voice-ask", window.__voiceAskHandler);
+  window.__voiceAskHandler = startVoice;
+  window.addEventListener("voice-ask", startVoice);
   async function voiceAsk(text) {
     if (busy) return;
     setBusy(true);
@@ -199,7 +265,18 @@ export default async function chat({ args }) {
         if (r.question_text && r.preset_id) mine.append(h("div", { class: "small", style: "opacity:.85;margin-top:4px" }, `→ ${r.parsed_number ? `${r.parsed_number}번 ` : ""}${r.question_text}`));
         state.chatSessionId = r.answer.chat_session_id;
         state.chatGuideId = guideId;
-        log.append(answerBubble(r.answer, r.question_text || text));
+        // 번호를 알아들으면 "2번"이 말풍선에 뜨고, 질문 목록은 부드럽게 접힌 뒤 답변으로 넘어갑니다.
+        const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+        if (r.preset_id && !qbtns.hidden) {
+          qbtns.classList.add("leaving");
+          if (!calm) await new Promise((res) => setTimeout(res, 350));
+          qbtns.hidden = true; qbtns.classList.remove("leaving");
+        }
+        moreQ.hidden = presets.length === 0;
+        const bubble = answerBubble(r.answer, r.question_text || text);
+        bubble.classList.add("enter");
+        log.append(bubble);
+        bubble.scrollIntoView({ block: "start", behavior: calm ? "auto" : "smooth" });
         if (canSpeak) speak(r.answer.message_id, r.answer.answer); // 음성으로 물었으면 답도 읽어 줌
       } else {
         log.append(h("div", { class: "bubble muted" }, r.guide_text || "다시 말씀해 주세요."));
@@ -212,11 +289,11 @@ export default async function chat({ args }) {
   }
 
   return h("div", { class: "stack" }, head,
-    h("div", { class: "notice drive" }, icon("car"), h("div", null, h("b", null, "운전 중에는 사용하지 마세요"), notice)),
     presetErr ? (presetErr instanceof NotReadyError ? prepNotice(presetErr) : errorNotice(presetErr.message)) : null,
     noItemsNote,
     log, qbtns, moreQ, form,
     voiceBtn,
+    h("div", { class: "notice drive" }, icon("car"), h("div", null, h("b", null, "운전 중에는 사용하지 마세요"), notice)),
     h("p", { class: "disclaimer" }, DISCLAIMER),
   );
 }
