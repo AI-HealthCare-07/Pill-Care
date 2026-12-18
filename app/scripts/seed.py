@@ -3,6 +3,8 @@
 실제 의약품 데이터는 의약품 DB 파트 스크립트로 적재한다:
     uv run --with openpyxl python scripts/load_e_yak.py --file <e약은요 엑셀 경로>
 이 스크립트는 엑셀이 없을 때 백엔드 흐름을 확인하기 위한 샘플(item_seq SAMPLE000x) 5종과 건강정보만 넣는다.
+실제 의약품이 이미 적재된 DB에서는 샘플 의약품을 넣지 않고 건강정보만 넣는다.
+샘플이 실제 약과 섞이면 검색과 OCR 후보에 업체 "샘플제약"인 가짜 약이 함께 나오기 때문이다.
 """
 
 import asyncio
@@ -94,18 +96,34 @@ async def upsert_sample(sample: SampleDrug) -> Drug:
     return drug
 
 
-async def seed() -> None:
-    for sample in SAMPLE_DRUGS:
-        await upsert_sample(sample)
+SAMPLE_PREFIX = "SAMPLE"
+
+
+async def has_real_drugs() -> bool:
+    return await Drug.exclude(item_seq__startswith=SAMPLE_PREFIX).exists()
+
+
+async def seed() -> bool:
+    """샘플 의약품을 넣었으면 True. 실제 의약품이 있어 건너뛰었으면 False."""
+    add_drugs = not await has_real_drugs()
+    if add_drugs:
+        for sample in SAMPLE_DRUGS:
+            await upsert_sample(sample)
     for item in SAMPLE_HEALTH_CONTENTS:
         await HealthContent.get_or_create(title=item["title"], defaults=item)
+    return add_drugs
 
 
 async def main() -> None:
     await Tortoise.init(config=TORTOISE_ORM)
     try:
-        await seed()
-        print(f"샘플 의약품 {len(SAMPLE_DRUGS)}건, 건강정보 {len(SAMPLE_HEALTH_CONTENTS)}건 적재 완료")
+        if await seed():
+            print(f"샘플 의약품 {len(SAMPLE_DRUGS)}건, 건강정보 {len(SAMPLE_HEALTH_CONTENTS)}건 적재 완료")
+        else:
+            print(f"실제 의약품이 있어 샘플 의약품은 건너뜀. 건강정보 {len(SAMPLE_HEALTH_CONTENTS)}건 적재 완료")
+        left = await Drug.filter(item_seq__startswith=SAMPLE_PREFIX).count()
+        if left and await has_real_drugs():
+            print(f"주의: 예전에 넣은 샘플 의약품 {left}건이 실제 의약품과 섞여 있음. BACKEND_GUIDE의 정리 방법 참고")
     finally:
         await Tortoise.close_connections()
 
