@@ -1,4 +1,4 @@
-import { ApiError, NotReadyError, auth, createQuestionCard, deleteAllQuestionCards, deleteQuestionCard, getProfile, listMyMedications, listQuestionCards, updateQuestionCard } from "../api.js";
+import { ApiError, NotReadyError, auth, createQuestionCard, deleteAllQuestionCards, deleteQuestionCard, getProfile, listMyMedications, listQuestionCards, putProfile, updateQuestionCard } from "../api.js";
 import { CARD_KINDS, addCandidate, addToCard, autoAddInfo, autoAddMed, cardChanged, cardCount, dismissInfo, removeMed, state } from "../state.js";
 import { DISCLAIMER, errorNotice, h, icon, prepNotice, toast } from "../ui.js";
 import { ALCOHOL_FREQ, DRIVING_FREQ } from "./me.js";
@@ -37,12 +37,35 @@ function recommend(card, p) {
 }
 const today = () => new Date().toISOString().slice(0, 10).replaceAll("-", ".");
 
+// 질문지에서 새로 적은 알러지·증상을 내 정보(생활정보)에도 더합니다. 내 정보에서 지우지는 않습니다.
+// 서버 제한(알러지 20개, 증상 10개)을 넘으면 기존 내용을 먼저 두고 나머지는 담지 않습니다. 더한 개수를 돌려줍니다.
+const PROFILE_LIMIT = { allergies: 20, discomfort_symptoms: 10 };
+async function addToProfile(profile, allergies, symptoms) {
+  const p = profile || {};
+  const merge = (key, extra) => {
+    const base = p[key] || [];
+    const added = extra.filter((t) => t.length <= (key === "allergies" ? 60 : 100) && !base.includes(t));
+    return { list: [...base, ...added].slice(0, PROFILE_LIMIT[key]), n: Math.max(0, Math.min(added.length, PROFILE_LIMIT[key] - base.length)) };
+  };
+  const a = merge("allergies", allergies), s = merge("discomfort_symptoms", symptoms);
+  if (!a.n && !s.n) return { profile, added: 0 };
+  const saved = await putProfile({
+    occupation: p.occupation ?? null, work_start_time: p.work_start_time ?? null, work_end_time: p.work_end_time ?? null,
+    driving_hours_per_day: p.driving_hours_per_day ?? null, driving_frequency: p.driving_frequency ?? null, alcohol_frequency: p.alcohol_frequency ?? null,
+    supplements: p.supplements || [], allergies: a.list, discomfort_symptoms: s.list,
+    consent_to_use: true, // 생활정보 활용 동의는 가입·비회원 시작 때 이미 받았습니다 (내 정보 화면과 같음)
+  });
+  return { profile: saved || profile, added: a.n + s.n };
+}
+
 export default async function questions() {
   const card = state.card;
   // 내 정보는 열 때마다 새로 읽어서, 고친 내용이 바로 반영되게 합니다 (없거나 서버가 준비되지 않아도 질문지는 만들 수 있습니다).
   let profile = null;
   try { profile = await getProfile(); } catch { /* 무시 */ }
-  const life = lifeLines(profile);
+  let life = lifeLines(profile);
+  // 저장한 질문지를 보고 있으면 그때 저장한 생활 습관을, 아니면 지금 내 정보를 보여 줍니다.
+  const shownLife = () => (card.savedId && card.savedLife && card.savedLife.length ? card.savedLife : life);
 
   // 처방 결과의 약은 열 때마다 "복용 중인 약"에 자동으로 담습니다. (이미 있거나 사용자가 뺀 약은 건너뜀)
   ((state.guide && state.guide.medication_guides) || []).forEach((m) => autoAddMed(m.item_name, "guide", state.guide.guide_id));
@@ -124,7 +147,11 @@ export default async function questions() {
         h("div", { class: "blk" }, h("div", { class: "lb" }, icon("alert"), "알러지"), chipsOf(card.allergies, "warn")),
         h("div", { class: "blk" }, h("div", { class: "lb" }, icon("info"), "증상"),
           card.symptoms.length ? h("p", null, card.symptoms.map((x) => x.text).join(", ")) : h("p", { class: "cnone" }, "없음")),
-        life.length ? h("div", { class: "blk" }, h("div", { class: "lb" }, icon("user"), "생활 습관 (내 정보)"), h("p", null, life.map((t, i) => [i ? h("br") : null, t]))) : null,
+        (() => {
+          const lines = shownLife();
+          const label = lines === life ? "생활 습관 (내 정보)" : "생활 습관 (저장 당시)";
+          return lines.length ? h("div", { class: "blk" }, h("div", { class: "lb" }, icon("user"), label), h("p", null, lines.map((t, i) => [i ? h("br") : null, t]))) : null;
+        })(),
         h("div", { class: "foot" }, FOOTER)),
       recs.length ? h("section", { class: "qcard", role: "listitem" },
         h("span", { class: "tag" }, "추천 질문"),
@@ -164,11 +191,12 @@ export default async function questions() {
   function openSaved(it, to) {
     card.savedId = it.card_id;
     card.savedAt = it.updated_at || it.created_at || null;
+    card.savedLife = Array.isArray(it.lifestyle) ? it.lifestyle : null;
     KINDS.forEach((k) => { card[k] = (it[API_FIELD[k]] || []).map((text) => ({ text, from: "user" })); });
     cardChanged(); refresh(); go(to);
   }
   function startNew() {
-    card.savedId = null; card.savedAt = null; KINDS.forEach((k) => { card[k] = []; });
+    card.savedId = null; card.savedAt = null; card.savedLife = null; KINDS.forEach((k) => { card[k] = []; });
     cardChanged(); refresh(); go("edit");
   }
 
@@ -194,7 +222,7 @@ export default async function questions() {
           h("button", { class: "btn ghost", type: "button", onclick: async (e) => {
             if (!confirm("이 질문지를 삭제할까요? 되돌릴 수 없어요.")) return;
             e.currentTarget.disabled = true;
-            try { await deleteQuestionCard(it.card_id); if (card.savedId === it.card_id) { card.savedId = null; card.savedAt = null; } await reloadHist(); }
+            try { await deleteQuestionCard(it.card_id); if (card.savedId === it.card_id) { card.savedId = null; card.savedAt = null; card.savedLife = null; } await reloadHist(); }
             catch (err) { e.currentTarget.disabled = false; toast(errText(err, "삭제하지 못했어요.")); }
           } }, "삭제")));
     });
@@ -205,7 +233,7 @@ export default async function questions() {
       items.length ? h("ul", { class: "qhists" }, items) : h("p", { class: "muted", style: "font-size:1rem" }, "저장한 질문지가 없어요. 질문지 보기에서 \"저장하기\"를 누르면 여기에 남아요."),
       items.length ? h("button", { class: "btn ghost", type: "button", onclick: async () => {
         if (!confirm("저장한 질문지를 모두 삭제할까요? 되돌릴 수 없어요.")) return;
-        try { await deleteAllQuestionCards(); card.savedId = null; card.savedAt = null; await reloadHist(); }
+        try { await deleteAllQuestionCards(); card.savedId = null; card.savedAt = null; card.savedLife = null; await reloadHist(); }
         catch (err) { toast(errText(err, "삭제하지 못했어요.")); }
       } }, "저장한 질문지 모두 삭제") : null,
       h("p", { class: "muted small" }, "서버(DB)에 저장돼요. 로그인한 상태로 저장하면 다시 로그인해도 볼 수 있어요."));
@@ -224,6 +252,7 @@ export default async function questions() {
     if (!cardCount()) { toast("저장할 내용이 없어요. 질문지 만들기에서 약·알러지·증상을 넣어 주세요."); return; }
     const body = {};
     KINDS.forEach((k) => { body[API_FIELD[k]] = card[k].map((x) => x.text); });
+    body.lifestyle = life; // 저장할 때의 내 정보(직업·운전·음주)를 함께 남깁니다
     saving = true;
     const btn = e && e.currentTarget; if (btn) btn.disabled = true;
     try {
@@ -240,8 +269,16 @@ export default async function questions() {
       if (!updating) saved = await createQuestionCard(body);
       card.savedId = (saved && saved.card_id) || null;
       card.savedAt = (saved && (saved.updated_at || saved.created_at)) || new Date().toISOString();
+      card.savedLife = (saved && saved.lifestyle) || body.lifestyle;
       hist.justSaved = card.savedId;
-      toast(updating ? "저장한 질문지를 고쳐 저장했어요." : (fellBack ? "원래 질문지를 찾지 못해 새 질문지로 저장했어요." : "질문지를 저장했어요. 지난 질문지에 추가됐어요."));
+      // 질문지에서 새로 적은 알러지·증상은 내 정보에도 담습니다. (실패해도 질문지 저장은 이미 끝났어요)
+      let profileNote = "";
+      try {
+        const r = await addToProfile(profile, body.allergies, body.symptoms);
+        if (r.added) { profile = r.profile; life = lifeLines(profile); profileNote = " 새로 적은 알러지·증상은 내 정보에도 담았어요."; }
+      } catch { profileNote = " (내 정보에는 담지 못했어요. 내 정보 화면에서 직접 적어 주세요.)"; }
+      toast((updating ? "저장한 질문지를 고쳐 저장했어요." : (fellBack ? "원래 질문지를 찾지 못해 새 질문지로 저장했어요." : "질문지를 저장했어요. 지난 질문지에 추가됐어요.")) + profileNote);
+      renderPreview();
       go("hist"); // 저장한 결과를 바로 보여 주고, 목록은 뒤에서 불러옵니다
       reloadHist();
     } catch (err) {

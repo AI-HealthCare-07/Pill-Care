@@ -23,17 +23,21 @@
 {
   "medications": ["아모잘탄정", "메트포르민"],
   "allergies": ["페니실린"],
-  "symptoms": ["낮에 졸리고 어지러워요"]
+  "symptoms": ["낮에 졸리고 어지러워요"],
+  "lifestyle": ["직업·운전 형태: 야간 택시 운전기사", "운전: 매일, 하루 평균 8시간", "음주: 월 1~2회"]
 }
 ```
 - 모든 목록은 문자열 배열이며 비어 있을 수 있습니다. 이름은 받지 않습니다(질문지에 보이는 이름은 로그인 사용자 아이디).
-- 검증 권장: 각 항목 ≤ 60자, 각 목록 ≤ 50개.
+- 검증: 약·알러지·증상은 각 항목 ≤ 60자, 각 목록 ≤ 50개.
+- `lifestyle`(선택): 저장할 때의 생활 습관(내 정보의 직업·운전·음주를 줄 글로). 각 줄 ≤ 120자, ≤ 10줄. 보내지 않으면 빈 목록.
+  지난 질문지를 열면 이 값을 "생활 습관 (저장 당시)"로 보여 줍니다.
+- 프론트는 질문지를 저장한 뒤, 질문지에서 새로 적은 알러지·증상을 `PUT /users/me/profile`로 내 정보에도 더합니다(지우지는 않음).
 
 ### 응답 `Card`
 ```json
 {
   "card_id": "qc_...",
-  "medications": [], "allergies": [], "symptoms": [],
+  "medications": [], "allergies": [], "symptoms": [], "lifestyle": [],
   "created_at": "2026-12-08T10:00:00Z",
   "updated_at": "2026-12-08T10:00:00Z"
 }
@@ -48,6 +52,7 @@
 | `medications` | JSON(배열) | |
 | `allergies` | JSON(배열) | |
 | `symptoms` | JSON(배열) | |
+| `lifestyle` | JSON(배열), 기본 `[]` | 저장 당시 생활 습관 (마이그레이션 11) |
 | `created_at` / `updated_at` | TIMESTAMPTZ | |
 
 - 인덱스: `(user_id, updated_at DESC)`, `(session_token, updated_at DESC)`

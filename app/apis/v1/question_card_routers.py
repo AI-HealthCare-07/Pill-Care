@@ -16,6 +16,8 @@ from app.models.users import User
 question_card_router = APIRouter(prefix="/question-cards", tags=["question-cards"])
 
 Item = Annotated[str, Field(min_length=1, max_length=60)]
+# 생활 습관 한 줄 (예: "직업·운전 형태: 야간 택시 운전기사", "운전: 매일, 하루 평균 3.5시간")
+LifeLine = Annotated[str, Field(min_length=1, max_length=120)]
 NOT_FOUND = "질문지를 찾을 수 없습니다."
 
 
@@ -23,6 +25,7 @@ class QuestionCardRequest(BaseModel):
     medications: list[Item] = Field(default_factory=list, max_length=50)
     allergies: list[Item] = Field(default_factory=list, max_length=50)
     symptoms: list[Item] = Field(default_factory=list, max_length=50)
+    lifestyle: list[LifeLine] = Field(default_factory=list, max_length=10)
 
 
 def card_dict(card: QuestionCard) -> dict[str, Any]:
@@ -31,6 +34,7 @@ def card_dict(card: QuestionCard) -> dict[str, Any]:
         "medications": card.medications,
         "allergies": card.allergies,
         "symptoms": card.symptoms,
+        "lifestyle": card.lifestyle,
         "created_at": card.created_at,
         "updated_at": card.updated_at,
     }
@@ -66,6 +70,7 @@ async def create_card(body: QuestionCardRequest, user: Annotated[User, Depends(g
         medications=_clean(body.medications),
         allergies=_clean(body.allergies),
         symptoms=_clean(body.symptoms),
+        lifestyle=_clean(body.lifestyle),
     )
     return card_dict(card)
 
@@ -78,6 +83,7 @@ async def update_card(
     card.medications = _clean(body.medications)
     card.allergies = _clean(body.allergies)
     card.symptoms = _clean(body.symptoms)
+    card.lifestyle = _clean(body.lifestyle)
     await card.save()
     return card_dict(card)
 

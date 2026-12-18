@@ -10,7 +10,7 @@ export const state = {
   chatSessionId: null,
   chatGuideId: null, // chatSessionId가 속한 가이드. 가이드가 바뀌면 새 대화로 시작합니다.
   chatSelected: null, // AI 상담에서 고른 "상담할 약" (같은 가이드 상담 안에서만 유지)
-  card: { meds: [], allergies: [], symptoms: [], candidates: [], removed: [], dismissed: [], savedId: null, savedAt: null, prefilled: false, rxId: null }, // 진료 질문지. savedId·savedAt = 지금 보고 있는 저장한 질문지. candidates = 복용약 후보(내 정보·검색), removed = 사용자가 질문지에서 뺀 약(다시 자동으로 담지 않음)
+  card: { meds: [], allergies: [], symptoms: [], candidates: [], removed: [], dismissed: [], savedId: null, savedAt: null, savedLife: null, prefilled: false, rxId: null }, // 진료 질문지. savedId·savedAt = 지금 보고 있는 저장한 질문지, savedLife = 그 질문지에 저장된 생활 습관. candidates = 복용약 후보(내 정보·검색), removed = 사용자가 질문지에서 뺀 약(다시 자동으로 담지 않음)
 };
 
 // 진료 질문지(#/questions)에 항목 추가. 챗봇·가이드·내 정보·직접 입력 어디서든 같은 함수를 씁니다.
@@ -83,7 +83,7 @@ export function addCandidate(text, from) {
 // 로그인·로그아웃·비회원 시작으로 사용자가 바뀌면 질문지를 비웁니다.
 // (앞 사용자의 약·증상이 남아 보이거나, 앞 사용자가 저장한 질문지 번호로 "수정"을 보내 404가 나는 것을 막습니다)
 export function resetCard() {
-  Object.assign(state.card, { meds: [], allergies: [], symptoms: [], candidates: [], removed: [], dismissed: [], savedId: null, savedAt: null, prefilled: false, rxId: null });
+  Object.assign(state.card, { meds: [], allergies: [], symptoms: [], candidates: [], removed: [], dismissed: [], savedId: null, savedAt: null, savedLife: null, prefilled: false, rxId: null });
   state.savedSheets = 0;
   // 계정이 바뀌면 앞 사람의 상담 대화·고른 약도 이어 쓰지 않습니다.
   state.chatSessionId = null; state.chatGuideId = null; state.chatSelected = null;
