@@ -18,6 +18,22 @@ from app.services.drug_text import (
 )
 
 MAX_INTERACTIONS = 5
+INGREDIENT_SEP = " | "  # drugs.ingredient_name에서 성분을 잇는 구분자 (전처리 적재 기준)
+
+
+def unique_ingredients(names: list[str]) -> list[str]:
+    """같은 성분 이름을 처음 나온 순서대로 하나만 남긴다.
+
+    허가정보에는 같은 성분이 여러 줄로 들어 있는 약이 있다. 원문이 같은 줄을 반복했거나(수출용, 복합 포장),
+    서방정의 속방층과 서방층처럼 함량이 다른 경우다. 데이터는 그대로 두고 화면에 보여 줄 이름만 줄인다.
+    """
+    return list(dict.fromkeys(n.strip() for n in names if n and n.strip()))
+
+
+def ingredient_label(ingredient_name: str | None) -> str | None:
+    if not ingredient_name:
+        return ingredient_name
+    return INGREDIENT_SEP.join(unique_ingredients(ingredient_name.split("|")))
 
 
 def drug_brief(drug: Drug) -> dict[str, Any]:
@@ -26,7 +42,7 @@ def drug_brief(drug: Drug) -> dict[str, Any]:
         "item_seq": drug.item_seq,
         "item_name": drug.item_name,
         "entp_name": drug.entp_name,
-        "main_ingredient": drug.ingredient_name,
+        "main_ingredient": ingredient_label(drug.ingredient_name),
         "strength": strength_of(drug.item_name),
         "class_name": drug.class_name,
         "dosage_form": drug.dosage_form,
@@ -72,13 +88,16 @@ class DrugService:
         ingredients = await DrugIngredient.filter(drug=drug).order_by("id")
         interactions = await DrugAction.filter(drug=drug, section=TextSection.INTERACTION).order_by("seq")
         brief = drug_brief(drug)
-        if len(ingredients) == 1 and ingredients[0].amount is not None:
-            brief["strength"] = f"{format(ingredients[0].amount.normalize(), 'f')}{ingredients[0].unit or ''}"
+        # 같은 성분, 같은 함량이 반복된 줄은 하나로 본다 (함량이 하나뿐인 약만 함량을 따로 보여 줌)
+        amounts = list(dict.fromkeys((i.ingredient_name, i.amount, i.unit) for i in ingredients))
+        if len(amounts) == 1 and amounts[0][1] is not None:
+            _, amount, unit = amounts[0]
+            brief["strength"] = f"{format(amount.normalize(), 'f')}{unit or ''}"
         return {
             **brief,
             # 의약품 DB 파트 drug_ingredients / drug_actions (프론트 약 상세의 성분·함량, 병용 주의)
-            "main_ingredients": [i.ingredient_name for i in ingredients]
-            or ([drug.ingredient_name] if drug.ingredient_name else []),
+            "main_ingredients": unique_ingredients([i.ingredient_name for i in ingredients])
+            or unique_ingredients((drug.ingredient_name or "").split("|")),
             "dur_info": list(
                 dict.fromkeys(
                     f"{a.target or '이 약을 쓰는 모든 사람'}: {a.action_type or a.action}"
