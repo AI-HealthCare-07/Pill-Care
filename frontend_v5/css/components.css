@@ -296,3 +296,45 @@ mark { background: color-mix(in srgb, var(--dw2) 28%, transparent); color: inher
 .qcard.cover { min-height: 0; }
 
 .qcard .qh { font-size: 1.25rem; font-weight: 800; line-height: 1.4; }
+
+/* ---- AI 상담 (chatbot-ui 5176 화면과 같은 구성): 상담할 약·운전주의 예시 약·운전주의 원문·출처 ----
+   운전주의 색은 v5 토큰(--dw1~4)을 써서 결과 화면 계기판과 같은 색이 나오게 합니다. */
+.ac .ac-label { margin: 0 4px 0 0; font-size: .75rem; font-weight: 700; letter-spacing: .16em; color: var(--bronze, var(--brand)); }
+.ac .chip.ac-dw { border-radius: 4px; font-weight: 700; }
+.ac .chip.ac-dw.danger { color: var(--dw1); background: var(--dw1-bg); }
+.ac .chip.ac-dw.warn { color: var(--dw2); background: var(--dw2-bg); }
+.ac .chip.ac-dw.ok { color: var(--dw4); background: var(--dw4-bg); }
+.ac .chip.ac-dw.mute { color: var(--ink-2); background: var(--surface-2); }
+.ac-picker { border-top: 1px solid var(--line); padding-top: 14px; }
+.ac-picker-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.ac-chip-x { border: 0; background: none; padding: 0 0 0 2px; min-width: 24px; min-height: 24px; font-weight: 800; color: inherit; cursor: pointer; }
+.ac .chip.ac-add { min-height: 36px; cursor: pointer; background: none; border: 1px dashed var(--ink-2); color: var(--ink); border-radius: 4px; }
+.ac-search { margin-top: 12px; display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+.ac-msg { grid-column: 1 / -1; margin: 0; font-size: .875rem; color: var(--ink-2); }
+.ac-msg:empty { display: none; }
+.ac-results { grid-column: 1 / -1; list-style: none; margin: 0; padding: 0; }
+.ac-results:empty { display: none; }
+.ac-results li button { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 52px; padding: 8px 4px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--ink); text-align: left; cursor: pointer; }
+.ac-results li button:hover { background: var(--surface-2); }
+.ac-examples .ac-label { margin-bottom: 10px; }
+.ac-examples-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.ac-examples-list button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 60px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--ink); text-align: left; cursor: pointer; }
+.ac-examples-list button:hover:not(:disabled) { border-color: var(--ink); }
+.ac-examples-list button:disabled { opacity: .5; cursor: default; }
+.ac-ex-name { font-weight: 800; letter-spacing: -.02em; }
+.ac-ex-use { font-size: .8125rem; color: var(--dw1); }
+.bubble.ac-answer { align-self: stretch; max-width: 100%; }
+.bubble.ac-answer.danger, .bubble.ac-answer.escalated { border-left: 3px solid var(--dw1); }
+.ac-dc { margin: 0 0 12px; padding: 12px 14px; border-left: 3px solid var(--dw2); background: var(--dw2-bg); color: var(--ink); border-radius: 4px; }
+.ac-dc-title { margin-bottom: 6px; font-size: .75rem; font-weight: 700; letter-spacing: .12em; color: var(--dw2); }
+.ac-dc p { margin: 0; line-height: 1.65; }
+.ac-dc p + p { margin-top: 8px; }
+.ac-dc .chip { margin: 0 6px; vertical-align: 1px; }
+.ac-summary { margin: 0; font-weight: 500; white-space: pre-line; }
+.ac-points { margin: 10px 0 0; padding-left: 18px; }
+.ac-points li + li { margin-top: 4px; }
+.ac-cands { display: grid; gap: 8px; margin-top: 12px; }
+.ac-cands button { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 52px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--ink); text-align: left; font-weight: 600; cursor: pointer; }
+.ac-src { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); font-size: .8125rem; color: var(--ink-2); }
+.ac-src summary { cursor: pointer; margin-top: 4px; font-weight: 600; color: var(--ink); }
+.ac-src ol { margin: 6px 0 0; padding-left: 18px; }

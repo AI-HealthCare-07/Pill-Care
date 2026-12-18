@@ -350,8 +350,11 @@ export const getSpeechSegments = (messageId) => run("getSpeechSegments", [messag
   request("/tts/synthesize", { method: "POST", body: { message_id: messageId }, what: "읽어주기" }));
 
 /* ================= 챗봇 ================= */
+// AI 상담에서 "상담할 약"을 고를 때 쓰는 검색. 결과에 운전주의 분류(driving_class·driving_label)가 같이 옵니다.
+export const searchChatDrugs = (q) => run("searchChatDrugs", [q], () =>
+  request("/chatbot/drugs", { query: { q }, what: "상담할 약 검색" }));
 export const getPresets = (guideId) => run("getPresets", [guideId], () =>
-  request("/chatbot/presets", { query: { guide_id: String(guideId) }, what: "질문 버튼 목록" }));
+  request("/chatbot/presets", { query: guideId == null ? {} : { guide_id: String(guideId) }, what: "질문 버튼 목록" }));
 // 서버는 guide_id·preset_id·item_seqs를 문자열로만 받습니다. 가이드 번호가 숫자로 와도 문자열로 바꿔 보냅니다.
 const chatBody = (b) => ({ ...b,
   guide_id: b.guide_id == null ? undefined : String(b.guide_id),
