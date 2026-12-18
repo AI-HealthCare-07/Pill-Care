@@ -32,6 +32,10 @@ class Config(BaseSettings):
 
     COOKIE_DOMAIN: str = "localhost"
 
+    # 비로그인 헤더(X-Session-Token)로 임시 사용자를 쓰는 경로. 만료·동의 기록이 없어 기본은 끈다.
+    # frontend_v5는 로그인·데모 토큰(Authorization: Bearer)만 쓴다. 테스트와 scripts/load_test.py용으로만 켠다.
+    GUEST_SESSION_TOKEN_ENABLED: bool = False
+
     # 업로드 제한 (원본 이미지는 저장하지 않고 메모리에서 OCR 후 파기)
     UPLOAD_MAX_FILES: int = 5
     UPLOAD_MAX_FILE_SIZE_MB: int = 10

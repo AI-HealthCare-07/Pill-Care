@@ -4,13 +4,15 @@ from typing import Annotated
 from fastapi import Depends, Header, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from app.core import config
 from app.models.users import User, UserRole
 from app.repositories.user_repository import UserRepository
 from app.services.jwt import JwtService
 
 security = HTTPBearer(auto_error=False)
 
-# 프론트(frontend_v5/js/api.js) 비로그인 모드: 브라우저마다 만든 X-Session-Token으로 임시(데모) 사용자를 이어 쓴다
+# 비로그인 헤더 모드: X-Session-Token으로 임시(데모) 사용자를 이어 쓴다.
+# config.GUEST_SESSION_TOKEN_ENABLED가 켜졌을 때만 쓴다 (기본 꺼짐, 테스트·부하 테스트용). frontend_v5는 Bearer 토큰만 쓴다.
 _SESSION_TOKEN = re.compile(r"^sess_[A-Za-z0-9]{8,64}$")
 GUEST_EMAIL_DOMAIN = "guest.pillcare.local"
 
@@ -30,7 +32,7 @@ async def get_request_user(
     x_session_token: Annotated[str | None, Header(include_in_schema=False)] = None,
 ) -> User:
     if credential is None:
-        if x_session_token:
+        if x_session_token and config.GUEST_SESSION_TOKEN_ENABLED:
             return await get_guest_user(x_session_token)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="로그인이 필요합니다.")
     verified = JwtService().verify_jwt(token=credential.credentials, token_type="access")

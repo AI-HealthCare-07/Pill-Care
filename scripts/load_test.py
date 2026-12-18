@@ -3,7 +3,8 @@
 사용법:
     uv run python -m scripts.load_test --base http://localhost:8000 --requests 50 --concurrency 10
     uv run python -m scripts.load_test --base https://배포주소 --image Claude\\ outputs/test_prescription.png --out p95.md
-- 비로그인 세션 토큰으로 실행 (임시 사용자 1명 생성)
+- 비로그인 세션 토큰으로 실행 (임시 사용자 1명 생성).
+  서버를 GUEST_SESSION_TOKEN_ENABLED=true로 띄워야 한다 (기본은 꺼짐, 배포 서버에서는 켜지 말 것)
 - 측정 API: 약 검색·상세, 운전 주의 분석, 가이드 생성(같은 입력 재사용)·조회, 챗봇 추천 질문·답변, (선택) OCR 업로드
 - 약은 DB에서 검색되는 품목을 자동으로 골라 쓴다 (--keyword로 검색어 변경)
 """

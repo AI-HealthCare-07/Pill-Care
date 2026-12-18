@@ -14,12 +14,13 @@ from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import AfterValidator, BaseModel, EmailStr, Field
 from tortoise.transactions import in_transaction
 
 from app.apis.v1.auth_routers import _token_response
 from app.core import config
 from app.core.utils.security import hash_password
+from app.core.validators.user_validators import validate_password
 from app.dependencies.security import get_request_user
 from app.dtos.auth import ConsentItem, LoginRequest
 from app.dtos.users import LifeProfileRequest
@@ -56,7 +57,8 @@ UserDep = Annotated[User, Depends(get_request_user)]
 # ================= 회원 =================
 class CompatSignupRequest(BaseModel):
     email: Annotated[EmailStr, Field(max_length=255)]
-    password: Annotated[str, Field(min_length=8, max_length=64)]
+    # 정식 가입(/auth/signup)과 같은 비밀번호 규칙: 대문자·소문자·숫자·특수문자 각 1개 이상
+    password: Annotated[str, Field(min_length=8, max_length=64), AfterValidator(validate_password)]
     nickname: Annotated[str, Field(min_length=1, max_length=50)]
     driver_type: str | None = None
     consents: list[ConsentItem] = Field(default_factory=list)
@@ -71,6 +73,9 @@ class CompatLoginRequest(BaseModel):
 @compat_router.post("/accounts/signup", status_code=status.HTTP_201_CREATED)
 async def compat_signup(body: CompatSignupRequest) -> dict[str, Any]:
     """필수 동의(이용약관·개인정보·민감정보·AI 안내·만 14세 이상)를 받아 user_consents에 기록한다."""
+    types = [c.consent_type for c in body.consents]
+    if len(types) != len(set(types)):  # 같은 항목을 동의·비동의로 두 번 보내 기록이 엇갈리는 것을 막는다
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="같은 동의 항목이 중복되었습니다.")
     agreed = {c.consent_type for c in body.consents if c.agreed}
     if missing := sorted(REQUIRED_CONSENTS - agreed):
         raise HTTPException(
