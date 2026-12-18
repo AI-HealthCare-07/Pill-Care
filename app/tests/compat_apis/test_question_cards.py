@@ -71,3 +71,25 @@ class TestQuestionCards(TestCase):
                 "/api/v1/accounts/login", json={"email": "nick@example.com", "password": "Password123!"}
             )
             assert login.json()["nickname"] == "닉네임"
+
+    async def test_lifestyle_saved_with_card(self):
+        """질문지를 저장할 때 그때의 생활 습관도 함께 저장한다 (지난 질문지를 열어도 그대로 보이게)."""
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+            life = ["직업·운전 형태: 야간 택시 운전기사", "운전: 매일, 하루 평균 8시간", "음주: 월 1~2회"]
+            created = await c.post(URL, headers=ME, json={"symptoms": ["낮에 졸려요"], "lifestyle": life})
+            assert created.status_code == 201, created.text
+            card = created.json()
+            assert card["lifestyle"] == life
+            assert (await c.get(URL, headers=ME)).json()["items"][0]["lifestyle"] == life
+
+            # 예전 화면처럼 lifestyle 없이 보내면 빈 목록
+            old_style = await c.post(URL, headers=ME, json={"symptoms": ["두통"]})
+            assert old_style.json()["lifestyle"] == []
+
+            updated = await c.put(f"{URL}/{card['card_id']}", headers=ME, json={"lifestyle": ["음주: 마시지 않아요"]})
+            assert updated.json()["lifestyle"] == ["음주: 마시지 않아요"]
+
+            too_many = await c.post(URL, headers=ME, json={"lifestyle": [f"줄 {i}" for i in range(11)]})
+            assert too_many.status_code == 422
+            too_long = await c.post(URL, headers=ME, json={"lifestyle": ["가" * 121]})
+            assert too_long.status_code == 422
