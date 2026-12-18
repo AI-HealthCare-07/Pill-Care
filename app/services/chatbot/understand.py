@@ -58,7 +58,7 @@ INTENTS: list[tuple[Intent, re.Pattern[str]]] = [
     ("driving", re.compile(r"운전|운행|기계\s*조작|차\s*몰|핸들")),
     ("drowsy", re.compile(r"졸[음려리릴린]|나른|잠")),
     ("dizzy", re.compile(r"어지러|현기증")),
-    ("alcohol", re.compile(r"(?<![가-힣])술(?![폰파피])|음주|알코올|과음|맥주|소주|와인")),
+    ("alcohol", re.compile(r"(?<![가-힣])술(?![폰파피])|음주|알코올|과음|(?<!정)맥주|(?<!국)소주|와인")),
     ("dosage", re.compile(r"언제|얼마|몇\s*(번|알|정|회)|복용\s*(법|방법|시간)|용법|용량|먹어야|식후|식전")),
     ("interaction", re.compile(r"같이|함께|병용|다른\s*약|영양제|건강기능")),
     ("side_effect", re.compile(r"부작용|두드러기")),

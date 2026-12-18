@@ -7,7 +7,7 @@ from app.services.chatbot import llm
 from app.services.chatbot.pipeline import answer_turn
 from app.services.chatbot.types import ChatState
 from app.services.chatbot.validate import ASK_DRUG_ANSWER, EMERGENCY_ANSWER, NO_DRIVING_TEXT_NOTICE, OUT_OF_SCOPE_ANSWER
-from app.tests.chatbot.seed import A, B, E, seed_drugs
+from app.tests.chatbot.seed import A, B, C, E, seed_drugs
 
 
 class TestPipeline(TestCase):
@@ -92,6 +92,17 @@ class TestPipeline(TestCase):
         r1 = await answer_turn(ChatState(item_seqs=[A]), [], "오늘 밤에 운전해야 해요")
         r2 = await answer_turn(r1.state, [], "이 약은 졸음을 유발하나요?", preset_id="Q1")
         assert r2.state.driving_planned is True and r2.state.driving_time == "야간"
+
+    async def test_driving_question_puts_caution_sentence_first(self):
+        # 운전주의 근거(화면 강조 문장)를 LLM 참고 문서 맨 앞에 넣는다
+        r = await answer_turn(ChatState(item_seqs=[C]), [], "운전할 때 주의할 사항이 있나요?", preset_id="Q2")
+        assert r.evidence[0].text == "드물게 어지러움, 시야 흐림이 나타날 수 있습니다."
+        assert [c.item_seq for c in r.driving_cautions] == [C]
+        assert len({e.text for e in r.evidence}) == len(r.evidence)  # 같은 문장이 두 번 들어가지 않는다
+
+    async def test_non_driving_question_does_not_prepend_caution(self):
+        r = await answer_turn(ChatState(item_seqs=[C]), [], "처방전에는 언제 먹으라고 적혀 있나요?", preset_id="Q3")
+        assert all("어지러움" not in e.text for e in r.evidence[:1])
 
     async def test_emergency(self):
         r = await answer_turn(ChatState(), [], "약 먹고 숨이 막혀요")
