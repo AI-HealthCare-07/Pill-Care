@@ -280,10 +280,17 @@ export default function scan() {
   paintItems();
   // 제출하기 버튼이 스크롤로 화면 밖에 나가면, 화면 아래에 떠 있는 제출 버튼을 보여 줍니다.
   const floatSubmit = h("button", { class: "btn float-submit", type: "button", hidden: true, onclick: () => submitBtn.click() }, "제출하기");
+  // 맨 아래(약 추가하기 밑)에도 같은 제출 버튼을 둡니다. 위·아래 제출 버튼 중 하나라도 보이면 떠 있는 버튼은 숨깁니다.
+  const bottomSubmit = h("button", { class: "btn lg shot-submit", type: "button", onclick: () => submitBtn.click() }, "제출하기");
+  const seen = new Map();
   if ("IntersectionObserver" in window) {
-    new IntersectionObserver(([e]) => { floatSubmit.hidden = e.isIntersecting || !submitBtn.isConnected; }).observe(submitBtn);
-    new MutationObserver(() => { floatSubmit.disabled = submitBtn.disabled; }).observe(submitBtn, { attributes: true, attributeFilter: ["disabled"] });
+    const io = new IntersectionObserver((entries) => {
+      for (const e of entries) seen.set(e.target, e.isIntersecting);
+      floatSubmit.hidden = !submitBtn.isConnected || [...seen.values()].some(Boolean);
+    });
+    io.observe(submitBtn); io.observe(bottomSubmit);
   }
+  new MutationObserver(() => { floatSubmit.disabled = bottomSubmit.disabled = submitBtn.disabled; }).observe(submitBtn, { attributes: true, attributeFilter: ["disabled"] });
   // 화면 아래에 "약 검색" 떠 있는 버튼이 있으면 그 바로 위에, 두 버튼의 가운데가 세로로 맞도록 놓습니다. 없으면(데스크톱) 아래 가운데.
   const placeFloat = () => {
     const fab = document.getElementById("fab-search");
@@ -337,6 +344,7 @@ export default function scan() {
     itemsBox,
     h("p", { class: "muted small" }, "약 인식이 안 되었다면 아래 버튼으로 약을 직접 추가해 주세요."),
     h("button", { class: "btn secondary", type: "button", onclick: () => { o.items.push(blankItem()); paintItems(); } }, "+ 약 추가하기"),
+    bottomSubmit,
     h("button", { class: "btn ghost to-top", type: "button", onclick: () => glideTo(0) }, "↑ 맨 위로 올라가기"),
     h("a", { class: "btn ghost", href: "#/" }, "처음으로 돌아가기"),
   );
