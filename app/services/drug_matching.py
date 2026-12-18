@@ -18,7 +18,7 @@ from tortoise.expressions import Q
 
 from app.models.drugs import Drug, DrugAlias
 from app.models.medications import MatchStatus
-from app.services.drug_text import normalize_name, strip_strength
+from app.services.drug_text import _UNIT_MAP, normalize_name, strip_strength
 
 CANDIDATE_SCORE = 0.7  # 이 이상이면 '확인 필요' 후보, 미만이면 '못 찾음'
 REFERENCE_SCORE = 0.4  # '못 찾음'일 때도 참고로 보여줄 최소 유사도
@@ -38,8 +38,43 @@ class MatchResult:
 
 
 def strength_of(name: str) -> str | None:
+    """매칭 비교용 함량. 정규화하면서 '/'와 괄호가 빠져 10/20mg은 '1020mg'이 되므로 화면에는 display_strength를 쓴다."""
     found = _STRENGTH.findall(normalize_name(name))
     return "".join(n + u for n, u in found) if found else None
+
+
+_NUM = r"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?"
+# 10/20mg 같은 복합제 표기, 뒤에 붙는 /mL·/g·/h(용액 농도, 패치)까지 한 덩어리로 읽는다
+_DISPLAY_STRENGTH = re.compile(
+    rf"((?:{_NUM})(?:\s*/\s*(?:{_NUM}))*)\s*(mcg|μg|mg|g|ml|iu|%)(\s*/\s*(?:\d+(?:\.\d+)?\s*)?(?:ml|g|h)(?![a-z]))?",
+    re.IGNORECASE,
+)
+_PAREN = re.compile(r"\([^()]*\)|\[[^\[\]]*\]")
+_UNIT_LABEL = {"ml": "mL", "iu": "IU", "μg": "mcg"}
+
+
+def display_strength(name: str) -> str | None:
+    """화면에 보여 줄 함량: 아모디핀정5mg → 5mg, 메트마릴정2/500밀리그램 → 2/500mg.
+
+    괄호 밖(제품명 본문)을 먼저 보고, 없을 때만 괄호 안(수출명 등)을 본다. 같은 표기가 반복되면 하나만 남긴다.
+    """
+    s = name.lower()
+    for pattern, repl in _UNIT_MAP:
+        s = pattern.sub(repl, s)
+    outside = s
+    while _PAREN.search(outside):
+        outside = _PAREN.sub(" ", outside)
+    for text in (outside, s):
+        found = []
+        for num, unit, per in _DISPLAY_STRENGTH.findall(text):
+            value = re.sub(r"\s+", "", num) + _UNIT_LABEL.get(unit, unit)
+            if per:
+                per = re.sub(r"\s+", "", per)
+                value += per[:-2] + "mL" if per.endswith("ml") else per
+            found.append(value)
+        if found:
+            return "/".join(dict.fromkeys(found))
+    return None
 
 
 def similarity(a: str, b: str) -> float:

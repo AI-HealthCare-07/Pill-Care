@@ -13,7 +13,7 @@ from app.models.guides import ConsultQuestionnaire, Guide
 from app.models.medications import MatchStatus, Medication
 from app.models.users import UserLifeProfile
 from app.services.driving_warning import summary_plain
-from app.services.drug_matching import strength_of
+from app.services.drug_matching import display_strength, strength_of
 from app.services.guides import BASE_SYMPTOM_CHECKLIST
 
 IMAGE_RETENTION_POLICY = "원본 이미지는 인식 직후 메모리에서 파기되며 서버에 저장하지 않습니다."
@@ -63,14 +63,14 @@ def ocr_item(index: int, med: Medication, parsed: dict[str, Any] | None = None) 
             },
         )
     for c in candidates:
-        c.setdefault("strength", strength_of(str(c.get("item_name", ""))))
+        c.setdefault("strength", display_strength(str(c.get("item_name", ""))))
     parsed = parsed or {}
     return {
         "item_index": index,
         "medication_id": med.id,
         "raw_ocr_text": med.prescription_text,
         "drug_name": med.raw_name,
-        "strength": strength_of(med.raw_name),
+        "strength": display_strength(med.raw_name),
         "prescribed_dosage": {k: _num(getattr(med, k)) for k in _DOSAGE_KEYS},
         "unconfirmed_fields": unconfirmed_fields(med, parsed),
         "ocr_confidence": parsed.get("ocr_confidence"),
