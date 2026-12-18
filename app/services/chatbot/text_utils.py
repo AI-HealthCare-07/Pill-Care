@@ -79,6 +79,15 @@ def split_chunks(text: str, max_len: int = 500) -> list[str]:
     return chunks
 
 
+def josa(word: str, with_final: str, without_final: str) -> str:
+    """앞말 받침에 맞는 조사 ('스틸녹스' + 과/와 → '와'). 끝 글자가 한글이 아니면 '과(와)'처럼 둘 다 쓴다.
+    따옴표나 닫는 괄호는 건너뛰고 본다 ('스틸녹스'를 따옴표로 감싸도 끝 글자는 '스')."""
+    last = word.rstrip("'\"’” )]")[-1:]
+    if "가" <= last <= "힣":
+        return with_final if (ord(last) - ord("가")) % 28 else without_final
+    return f"{with_final}({without_final})"
+
+
 def chunk_tags(text: str) -> list[str]:
     if not text:
         return []

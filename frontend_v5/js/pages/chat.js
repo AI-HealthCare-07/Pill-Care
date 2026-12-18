@@ -187,7 +187,8 @@ export default async function chat({ args }) {
         h("div", { class: "ac-dc-title" }, "운전주의 (공식 원문)"),
         dc.map((c) => h("p", null, h("b", null, shortName(c.item_name)),
           h("span", { class: `chip ac-dw ${tone(c.driving_class)}` }, c.driving_label), " ",
-          (c.sentences || []).length ? c.sentences.join(" ") : "운전 관련 주의 분류가 있어요. 의사·약사와 확인하세요."))) : null,
+          // 원문 문장이 여럿이면 한 문단으로 이어 붙이지 않고 문장마다 줄을 나눕니다.
+          (c.sentences || []).length ? c.sentences.map((s) => h("span", { class: "ac-dc-s" }, s)) : "운전 관련 주의 분류가 있어요. 의사·약사와 확인하세요."))) : null,
       h("p", { class: "ac-summary" }, summary),
       points.length ? h("ul", { class: "ac-points" }, points.map((p) => h("li", null, p))) : null,
       cands.length ? h("div", { class: "ac-cands" }, cands.map((c) => h("button", { type: "button", onclick: () => ask(null, `${c.number}번`, "TEXT") },

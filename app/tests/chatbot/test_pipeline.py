@@ -104,6 +104,21 @@ class TestPipeline(TestCase):
         r = await answer_turn(ChatState(item_seqs=[C]), [], "처방전에는 언제 먹으라고 적혀 있나요?", preset_id="Q3")
         assert all("어지러움" not in e.text for e in r.evidence[:1])
 
+    async def test_out_of_scope_refused_even_with_selected_drug(self):
+        # 약을 골라 둔 상태에서 날씨를 물으면 약 안내를 붙이지 않고 거절한다
+        r = await answer_turn(ChatState(item_seqs=[A]), [], "오늘 서울 날씨 어때?")
+        assert r.summary == OUT_OF_SCOPE_ANSWER and r.safety_flag == SafetyFlag.REFUSED
+        assert r.is_within_scope is False and r.driving_cautions == [] and r.evidence == []
+        assert r.state.item_seqs == [A]  # 골라 둔 약은 그대로
+
+    async def test_llm_out_of_scope_alone_does_not_refuse_drug_question(self):
+        # LLM만 범위 밖이라고 보고 규칙은 약 질문으로 보면 답한다 (약 질문을 잘못 막지 않게)
+        from app.services.chatbot.types import Extraction
+
+        llm.parse = AsyncMock(side_effect=[Extraction(is_in_scope=False, intent="general"), None])
+        r = await answer_turn(ChatState(item_seqs=[A]), [], "이 약 먹어도 돼요?")
+        assert r.safety_flag != SafetyFlag.REFUSED and r.is_within_scope is True
+
     async def test_emergency(self):
         r = await answer_turn(ChatState(), [], "약 먹고 숨이 막혀요")
         assert r.summary == EMERGENCY_ANSWER and r.safety_flag == SafetyFlag.ESCALATED

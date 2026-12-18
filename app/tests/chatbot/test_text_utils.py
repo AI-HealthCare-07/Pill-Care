@@ -74,3 +74,13 @@ def test_alcohol_tag_ignores_injection_words():
     assert "alcohol" not in chunk_tags("정맥주사로 투여한다. 정맥주입 후 관찰한다.")
     assert "alcohol" not in chunk_tags("국소주사 부위에 통증이 나타날 수 있다.")
     assert "alcohol" in chunk_tags("맥주나 소주 등 술과 함께 복용하지 않는다.")
+
+
+def test_josa_follows_final_consonant():
+    from app.services.chatbot.text_utils import josa
+
+    assert josa("'스틸녹스'", "과", "와") == "와"
+    assert josa("'타이레놀'", "과", "와") == "과"
+    assert josa("'게보린'", "을", "를") == "을"
+    assert josa("'코푸정', '스틸녹스'", "을", "를") == "를"
+    assert josa("'Tylenol'", "과", "와") == "과(와)"  # 끝 글자가 한글이 아니면 둘 다

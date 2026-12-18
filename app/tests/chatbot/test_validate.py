@@ -109,5 +109,24 @@ def test_unanalyzed_drug_gets_its_own_notice_not_no_caution():
 
 
 def test_unanalyzed_and_no_caution_drugs_get_both_notices_once():
-    drugs = [_drug(driving_class=NOT_ANALYZED), _drug(), _drug(item_seq="2")]
-    assert required_notices(drugs, "drowsy") == [NOT_ANALYZED_NOTICE, NO_DRIVING_TEXT_NOTICE]
+    # 약이 여럿이면 안내마다 어느 약 이야기인지 이름을 붙인다 (같은 안내는 한 번, 같은 이름도 한 번)
+    drugs = [
+        _drug(item_name="A정(가나성분)", driving_class=NOT_ANALYZED),
+        _drug(),
+        _drug(item_seq="2", item_name="C캡슐"),
+        _drug(item_seq="3"),
+    ]
+    assert required_notices(drugs, "drowsy") == [
+        f"A정: {NOT_ANALYZED_NOTICE}",
+        f"B정, C캡슐: {NO_DRIVING_TEXT_NOTICE}",
+    ]
+
+
+def test_notice_names_only_no_caution_drug_when_mixed_with_warned_drug():
+    # 운전 삼가 약 + 주의 없음 약: '주의 안내가 없어요'가 운전 삼가 약 이야기로 읽히지 않게
+    drugs = [_drug(item_name="스틸녹스정10밀리그램(졸피뎀)", driving_class="DW-01", has_driving_warning=True), _drug()]
+    assert required_notices(drugs, "driving") == [f"B정: {NO_DRIVING_TEXT_NOTICE}"]
+
+
+def test_single_drug_notice_has_no_name_prefix():
+    assert required_notices([_drug()], "driving") == [NO_DRIVING_TEXT_NOTICE]

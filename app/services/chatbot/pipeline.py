@@ -14,7 +14,7 @@ from app.services.chatbot.retrieve import (
     select_evidence,
 )
 from app.services.chatbot.state import merge
-from app.services.chatbot.text_utils import TAG_PATTERNS
+from app.services.chatbot.text_utils import TAG_PATTERNS, josa
 from app.services.chatbot.types import (
     ChatState,
     DrivingCaution,
@@ -24,7 +24,7 @@ from app.services.chatbot.types import (
     Intent,
     TurnResult,
 )
-from app.services.chatbot.understand import OVERDOSE_RE, extract
+from app.services.chatbot.understand import OVERDOSE_RE, extract, rule_extract
 from app.services.chatbot.validate import (
     ASK_DRUG_ANSWER,
     EMERGENCY_ANSWER,
@@ -166,14 +166,15 @@ async def _resolve_drugs(
                 }
             )
             lines = "\n".join(f"{n}. {c.item_name}" for n, c in enumerate(found, 1))
-            msg = f"'{mention}'과(와) 비슷한 이름의 약이 여러 개 있어요. 번호로 골라 주세요.\n{lines}"
+            quoted = f"'{mention}'"
+            msg = f"{quoted}{josa(quoted, '과', '와')} 비슷한 이름의 약이 여러 개 있어요. 번호로 골라 주세요.\n{lines}"
             return state, turn_drugs, not_found, await _fixed(msg, state, ex, intent, candidates=found)
         state = state.model_copy(update={"item_seqs": _add(state.item_seqs, found[0].item_seq)})
         turn_drugs = _add(turn_drugs, found[0].item_seq)
 
     if not_found and not state.item_seqs:
         names = ", ".join(f"'{n}'" for n in not_found)
-        msg = f"{names}을(를) 식약처 자료에서 찾지 못했어요. 약 봉투나 포장에 적힌 정확한 이름을 알려주세요."
+        msg = f"{names}{josa(names, '을', '를')} 식약처 자료에서 찾지 못했어요. 약 봉투나 포장에 적힌 정확한 이름을 알려주세요."
         return state, turn_drugs, not_found, await _fixed(msg, state, ex, intent)
     return state, turn_drugs, not_found, None
 
@@ -243,7 +244,10 @@ async def answer_turn(
         return early
 
     # 5. 범위 밖 / 6. 약 없음
-    if not ex.is_in_scope and not state.item_seqs:
+    # 상담할 약을 골라 둔 상태면 '날씨 어때?' 같은 질문도 답을 만들고 약 안내를 붙였다.
+    # 약이 있어도 LLM과 규칙 둘 다 범위 밖이라고 보면 거절한다 (한쪽만이면 답한다: 약 질문을 잘못 막지 않게)
+    out_of_scope = not ex.is_in_scope and (not state.item_seqs or not rule_extract(question).is_in_scope)
+    if out_of_scope:
         return await _fixed(OUT_OF_SCOPE_ANSWER, state, ex, intent, safety_flag=SafetyFlag.REFUSED, in_scope=False)
     if not state.item_seqs:
         return await _fixed(ASK_DRUG_ANSWER, state, ex, intent)
@@ -263,7 +267,7 @@ async def answer_turn(
     notices = required_notices(infos, intent)
     if not_found:
         names = ", ".join(f"'{n}'" for n in not_found)
-        notices.append(f"{names}은(는) 식약처 자료에서 찾지 못해 이번 답변에서 제외했어요.")
+        notices.append(f"{names}{josa(names, '은', '는')} 식약처 자료에서 찾지 못해 이번 답변에서 제외했어요.")
     summary = finalize(gen.summary, notices)
     summary = _with_prescribed(summary, intent, targets, prescribed)
 
