@@ -108,6 +108,16 @@ class PresetsResponse(BaseModel):
     presets: list[Preset]
 
 
+class DrivingQuestion(BaseModel):
+    question_id: str
+    question_text: str
+    reason: str | None = Field(None, description="조건이 맞아 보여 주는 문항이면 그 이유 (예: 항히스타민 성분)")
+
+
+class DrivingQuestionsResponse(BaseModel):
+    questions: list[DrivingQuestion]
+
+
 class DrugSearchResponse(BaseModel):
     items: list[DrugItem]
 
