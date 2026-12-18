@@ -42,7 +42,7 @@ export default async function chat({ args }) {
   const g = guideRes.status === "fulfilled" ? guideRes.value : null;
   const itemSeqs = [...new Set(((g && g.medication_guides) || []).map((m) => m.item_seq).filter(Boolean))];
   // 상담 중 나온 약(처방받은 약, 답변 근거의 약)은 진료 질문지의 "복용 중인 약"에 자동으로 담습니다. (질문지에서 뺄 수 있어요)
-  ((g && g.medication_guides) || []).forEach((m) => autoAddMed(m.item_name, "chat"));
+  ((g && g.medication_guides) || []).forEach((m) => autoAddMed(m.item_name, "chat", g.guide_id));
   const noItemsNote = itemSeqs.length ? null
     : h("p", { class: "muted small", role: "status" }, "처방받은 약 목록을 불러오지 못했어요. 질문할 때 약 이름을 함께 적어 주세요.");
 
@@ -69,7 +69,7 @@ export default async function chat({ args }) {
 
   /* ---- 답변 말풍선 ---- */
   function answerBubble(a, asked) {
-    (a.citations || []).forEach((c) => autoAddMed(c.item_name, "chat"));
+    (a.citations || []).forEach((c) => autoAddMed(c.item_name, "chat", state.chatGuideId));
     const fb = h("div", { class: "row small", style: "margin-top:8px" });
     const mk = (label, aria, fn) => h("button", { class: "btn ghost", type: "button", style: "min-height:36px;padding:0 12px", "aria-label": aria, onclick: fn }, label);
     const paintFb = (done) => {

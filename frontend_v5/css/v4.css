@@ -130,12 +130,12 @@ dialog.consent-dlg::backdrop { background: rgba(14, 22, 38, .55); }
 
 /* ---------- 3D 켜기/끄기, 날씨 표시 ---------- */
 #fx-toggle {
-  position: fixed; z-index: 30; top: calc(14px + env(safe-area-inset-top)); right: 18px; width: 42px; height: 42px; border-radius: 50%;
+  position: absolute; z-index: 30; top: calc(var(--nav-h) + 18px); right: calc(4vw + 28px); width: 34px; height: 34px; border-radius: 50%;
   border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; font-weight: 800; font-size: .75rem; display: grid; place-items: center;
 }
 #fx-toggle:hover { background: var(--surface-2); }
 #fx-toggle.off { color: var(--ink-2); text-decoration: line-through; }
-#wx-chip { position: fixed; z-index: 30; top: calc(20px + env(safe-area-inset-top)); right: 68px; padding: 4px 12px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); color: var(--ink); font-size: .8125rem; font-weight: 700; }
+#wx-chip { position: absolute; z-index: 30; top: calc(var(--nav-h) + 20px); right: calc(4vw + 28px + 42px); padding: 4px 12px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); color: var(--ink); font-size: .8125rem; font-weight: 700; }
 #wx-chip[hidden], body.no-3d #wx-chip { display: none; }
 
 @media (prefers-reduced-motion: reduce) { #world { transition: none; } }
@@ -219,6 +219,5 @@ html body #view, html body.bare #view { margin: calc(var(--stage-h) - 6px) 0 0; 
   .side { height: var(--nav-h); background: var(--surface); border-bottom: 1px solid var(--line); }
   html body .side .foot { top: auto; bottom: 14px; }
 }
-/* 날씨 칩: 도시 선택(select)을 칩 위에 투명하게 덮어, 눌렀을 때 기본 선택창이 열리게 */
-#wx-chip { overflow: hidden; }
-#wx-chip .wx-city { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px; }
+/* 3D가 꺼져 3D 화면이 없을 때는 켜는 버튼만 메뉴 아래 오른쪽에 둡니다 */
+body.no-3d #fx-toggle { top: calc(var(--nav-h) + 8px); right: 20px; }

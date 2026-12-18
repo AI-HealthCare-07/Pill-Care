@@ -299,3 +299,43 @@ html body .gauge-desc { color: var(--ink); }
   @keyframes pg-scan { 0% { transform: translateY(-30px); } 100% { transform: translateY(124px); } }
   .pg-status { text-align: center; }
 }
+
+/* 처방 정보: 의료기관·처방일 칸은 글자 길이만큼만, 처방일은 칸을 누르면 달력이 열립니다 */
+#rx-count { font-size: 1.25rem; font-weight: 800; color: var(--ink); }
+.field > .input.fit { width: fit-content; max-width: 100%; box-sizing: border-box; }
+.field > .input.date { width: 9.5em; box-sizing: border-box; cursor: pointer; }
+.input.date::-webkit-calendar-picker-indicator { display: none; }
+
+/* 한눈에 보기 4칸: 조금 작게, 배경은 살짝 투명하게 */
+.lamps { gap: 8px; }
+.lamp { padding: 10px 6px 8px; border-radius: 14px; gap: 0; backdrop-filter: blur(3px);
+  background: radial-gradient(120% 90% at 50% 0%, rgba(29, 34, 51, .72) 0%, rgba(15, 18, 28, .72) 100%); }
+.lamp .lamp-art { width: 42px; height: 42px; }
+.lamp .lamp-art svg { width: 34px; height: 34px; }
+.lamp .lamp-name { font-size: .9rem; margin-top: 2px; }
+.lamp .lamp-sub { font-size: .6875rem; }
+.lamp .lamp-n { font-size: 1.1rem; margin-top: 2px; }
+/* 한눈에 보기 글씨는 투명도 없이 또렷하게 */
+.lamp .lamp-name, .lamp .lamp-n { color: #fff; opacity: 1; }
+.lamp .lamp-sub, .lamp .lamp-more { color: #e3e7f1; opacity: 1; }
+/* 한눈에 보기 아이콘: 깜박임 없이 선명하게 */
+.lamp .lamp-art, .lamp.on .lamp-art { opacity: 1; animation: none !important; }
+/* 해당 약이 0개인 칸은 아이콘·글씨를 반투명하게 해서 있는 칸과 구분 */
+.lamp:not(.on) .lamp-art { opacity: .35; }
+.lamp:not(.on) .lamp-name, .lamp:not(.on) .lamp-sub, .lamp:not(.on) .lamp-n, .lamp:not(.on) .lamp-more { opacity: .45; }
+/* 눌러서 골라 둔 칸은 테두리를 더 진하게 */
+button.lamp[aria-pressed="true"] { border: 2px solid var(--c); box-shadow: 0 0 0 3px var(--c), 0 0 28px color-mix(in srgb, var(--c) 65%, transparent); }
+
+/* 1차 확인: 제출하기 버튼이 화면 밖일 때 아래쪽에 떠 있는 제출 버튼 */
+.float-submit { white-space: nowrap; width: max-content; position: fixed; z-index: 40; left: 50%; transform: translateX(-50%); bottom: calc(20px + env(safe-area-inset-bottom)); min-height: 38px; padding: 0 16px; font-size: .875rem; box-shadow: 0 6px 18px rgba(15, 27, 51, .35); }
+.float-submit[hidden] { display: none; }
+@media (max-width: 899px) { .float-submit { bottom: calc(84px + env(safe-area-inset-bottom)); } } /* 메뉴 위치를 못 찾을 때의 기본값 */
+
+/* 로딩 화면: 스크롤 없이 사용자 화면 높이에 맞춰 크기를 줄입니다 */
+html.pg-lock, html.pg-lock body { overflow: hidden; }
+.pg { height: 100vh; height: 100dvh; overscroll-behavior: contain; padding: clamp(12px, 3vh, 20px); }
+.pg-head { margin-bottom: clamp(12px, 3.2vh, 28px); }
+.pg-steps { margin-bottom: clamp(8px, 2vh, 20px); }
+.pg-step { padding: clamp(7px, 1.6vh, 14px) 0; }
+@media (max-height: 700px) { .pg-doc { width: 64px; height: 84px; } @keyframes pg-scan { 0% { transform: translateY(-30px); } 100% { transform: translateY(88px); } } .pg-head { gap: 14px; } .pg-detail { margin-top: 2px; font-size: .8125rem; line-height: 1.4; } }
+@media (max-height: 540px) { .pg-doc { display: none; } }

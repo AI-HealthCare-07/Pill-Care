@@ -3,7 +3,7 @@ import { CARD_KINDS, addCandidate, addToCard, autoAddInfo, autoAddMed, cardChang
 import { DISCLAIMER, errorNotice, h, icon, prepNotice, toast } from "../ui.js";
 import { ALCOHOL_FREQ, DRIVING_FREQ } from "./me.js";
 
-const FROM_LABEL = { chat: "AI 상담", guide: "처방", me: "내 정보", search: "검색" };
+const FROM_LABEL = { chat: "AI 상담", guide: "처방", me: "내 정보", search: "검색", record: "복약 기록" };
 const KIND_ICON = { meds: "pill", allergies: "alert", symptoms: "info" };
 const KINDS = Object.keys(CARD_KINDS); // meds, allergies, symptoms
 // 화면 ↔ API 필드 대응 (자세한 형식은 API_QUESTION_CARDS.md)
@@ -45,7 +45,7 @@ export default async function questions() {
   const life = lifeLines(profile);
 
   // 처방 결과의 약은 열 때마다 "복용 중인 약"에 자동으로 담습니다. (이미 있거나 사용자가 뺀 약은 건너뜀)
-  ((state.guide && state.guide.medication_guides) || []).forEach((m) => autoAddMed(m.item_name, "guide"));
+  ((state.guide && state.guide.medication_guides) || []).forEach((m) => autoAddMed(m.item_name, "guide", state.guide.guide_id));
 
   // 열 때마다 내 정보·복약 기록을 질문지에 자동으로 담습니다. (이미 있거나 사용자가 뺀 항목은 건너뜀)
   //  - 내 정보: 알러지·불편한 증상·함께 먹는 약
@@ -55,9 +55,12 @@ export default async function questions() {
   (p.allergies || []).forEach((t) => autoAddInfo("allergies", t, "me"));
   (p.discomfort_symptoms || []).forEach((t) => autoAddInfo("symptoms", t, "me"));
   (p.supplements || []).forEach((t) => autoAddMed(t, "me"));
+  // 방금 본 처방 결과가 있으면 그 처방의 약만 담습니다. (복약 기록 전체를 매번 합치면 지난 처방 약이 계속 쌓여서, 처방 결과가 없을 때만 기록을 씁니다)
   try {
-    ((await listMyMedications()) || []).filter((m) => m.is_active !== false)
-      .forEach((m) => autoAddMed((m.drug && m.drug.item_name) || m.raw_name, "guide"));
+    if (!(state.guide && state.guide.guide_id)) {
+      ((await listMyMedications()) || []).filter((m) => m.is_active !== false)
+        .forEach((m) => autoAddMed((m.drug && m.drug.item_name) || m.raw_name, "record"));
+    }
   } catch { /* 복약 기록을 못 불러와도 직접 입력할 수 있습니다 */ }
 
   const preview = h("div", { class: "qpreview" });
