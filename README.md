@@ -74,6 +74,7 @@ uv run aerich upgrade
 uv run python scripts/load_e_yak.py --file "<저장소 밖 경로>/e약은요_항목별정리.xlsx"   # 쉬운 요약 보조 자료
 uv run python scripts/load_preprocessed.py --dir "<전처리 폴더>"                       # 허가정보 상세 (약 4만 2천 건)
 uv run python scripts/load_ocr_reference.py --dir "<전처리 폴더>"                      # OCR용 바코드·포장 표기 정보
+uv run python -m app.scripts.seed                                                      # 건강정보(생활 가이드 근거)·추천 질문
 ```
 
 - 전처리 폴더(`out/chunk_*/*.csv`) 없이 통합 엑셀만 있으면 먼저 변환합니다: `uv run python scripts/xlsx_to_chunks.py "<엑셀 경로>" "<전처리 폴더>"`

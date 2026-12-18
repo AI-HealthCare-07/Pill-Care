@@ -144,3 +144,4 @@
   1. uv run aerich upgrade
   2. uv run python scripts/load_preprocessed.py --dir <전처리 폴더> (새봄 님 전처리, 통합 엑셀만 있으면 scripts/xlsx_to_chunks.py로 먼저 변환)
   3. uv run python scripts/load_ocr_reference.py --dir <전처리 폴더> (바코드·표기 정보)
+  4. uv run python -m app.scripts.seed (건강정보 health_contents는 seed로만 들어감. 약 적재 뒤에 실행)
