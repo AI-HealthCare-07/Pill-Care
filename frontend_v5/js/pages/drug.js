@@ -27,10 +27,13 @@ export default async function drug({ args }) {
   }
 
   const name = (mg && mg.item_name) || (info && info.item_name) || (an && an.item_name) || seq;
-  const code = (mg && mg.driving_caution_code) || (an && an.caution_code) || "DW-04";
-  const analyzed = !!(mg || an);
-  const plain = (mg && mg.driving_guide_plain) || (an && an.summary_plain_korean) || "";
-  const spans = (an && an.matched_spans) || [];
+  // 처방 가이드가 없으면(검색에서 바로 온 경우) 약 상세 API의 운전 분류를 쓴다.
+  // 원문 분석이 안 된 약(NOT_ANALYZED)은 백엔드가 DW-04를 주므로 쓰지 않고 '분석 전'으로 둔다.
+  const drv = info && info.driving && info.driving_check_status !== "NOT_ANALYZED" ? info.driving : null;
+  const code = (mg && mg.driving_caution_code) || (an && an.caution_code) || (drv && drv.caution_code) || "DW-04";
+  const analyzed = !!(mg || an || drv);
+  const plain = (mg && mg.driving_guide_plain) || (an && an.summary_plain_korean) || (drv && drv.summary_plain_korean) || "";
+  const spans = (an && an.matched_spans) || (drv && drv.matched_spans) || [];
   const keywords = spans.flatMap((s) => s.keywords || []);
   const cautionRaw = (mg && mg.official_caution_raw) || (info && info.official_caution_raw) || "";
   const src = (info && info.source_metadata) || (an && an.source_citation) || null;
