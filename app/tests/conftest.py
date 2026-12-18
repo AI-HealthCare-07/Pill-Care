@@ -26,6 +26,8 @@ os.environ.setdefault("PGDATABASE", "postgres")
 config.CLOVA_OCR_URL = None
 config.CLOVA_OCR_SECRET = None
 config.ANTHROPIC_API_KEY = None
+# 서비스에서는 꺼 둔 비로그인 헤더(X-Session-Token)를 테스트에서만 켠다 (기존 compat 테스트가 이 헤더로 사용자를 만든다).
+config.GUEST_SESSION_TOKEN_ENABLED = True
 
 
 def get_test_db_config() -> dict[str, Any]:
