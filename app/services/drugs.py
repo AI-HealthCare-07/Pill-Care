@@ -5,7 +5,7 @@ from tortoise.expressions import Q
 
 from app.models.drugs import Drug, DrugAction, DrugAlias, DrugDosage, DrugIngredient, TextSection
 from app.services.driving_warning import drug_driving_summary, source_citation
-from app.services.drug_matching import strength_of
+from app.services.drug_matching import display_strength
 from app.services.drug_text import (
     SECTION_CAUTION,
     SECTION_DOSAGE,
@@ -43,7 +43,7 @@ def drug_brief(drug: Drug) -> dict[str, Any]:
         "item_name": drug.item_name,
         "entp_name": drug.entp_name,
         "main_ingredient": ingredient_label(drug.ingredient_name),
-        "strength": strength_of(drug.item_name),
+        "strength": display_strength(drug.item_name),
         "class_name": drug.class_name,
         "dosage_form": drug.dosage_form,
         "is_prescription": drug.is_prescription,
