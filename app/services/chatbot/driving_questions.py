@@ -108,10 +108,20 @@ async def driving_question_buttons(item_seqs: list[str]) -> list[dict[str, Any]]
     hit = await find_antihistamine(item_seqs)
     out = []
     for q in DRIVING_QUESTIONS:
-        reason = None
+        reason = matched_drug = matched_ingredient = None
         if q.get("needs_antihistamine"):
             if hit is None:
                 continue
-            reason = f"{hit[0]}에 {hit[1]} 성분이 있어 보여 드려요"
-        out.append({"question_id": q["question_id"], "question_text": q["question_text"], "reason": reason})
+            # 고른 약에 졸음 오는 항히스타민제가 있을 때만 나오는 예시라는 안내 (약·성분 이름은 넣지 않음)
+            reason = "[운전삼가] 성분이 있어 보여드려요"
+            matched_drug, matched_ingredient = hit
+        out.append(
+            {
+                "question_id": q["question_id"],
+                "question_text": q["question_text"],
+                "reason": reason,
+                "matched_drug": matched_drug,
+                "matched_ingredient": matched_ingredient,
+            }
+        )
     return out
