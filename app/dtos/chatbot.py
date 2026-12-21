@@ -94,6 +94,8 @@ class ChatMessageResponse(BaseModel):
     drug_candidates: list[NumberedDrug]
     driving_cautions: list[DrivingCautionItem] = []
     caution_card: CautionCard | None = None
+    # LLM이 쓴 답이면 True. 규칙 기반 답(LLM 실패, 금지 표현, 응급, 범위 밖 질문)은 False → 화면이 "AI 설명" 이름표를 정함
+    ai_generated: bool = False
 
 
 class Preset(BaseModel):
@@ -136,6 +138,7 @@ class HistoryMessage(BaseModel):
     safety_flag: SafetyFlag | None
     citations: list[Citation]
     created_at: datetime
+    ai_generated: bool = False
 
 
 class HistoryResponse(BaseModel):

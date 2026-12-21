@@ -182,7 +182,8 @@ export default async function chat({ args }) {
     if (a.safety_flag === "ESCALATED") cls.push("escalated");
     if (summary.startsWith("⚠")) cls.push("danger");
     return h("div", { class: cls.join(" ") },
-      h("div", { class: "by row", style: "justify-content:space-between" }, srcLabel("ai"), readBtn),
+      // "AI 설명"은 LLM이 쓴 답에만 붙입니다. 규칙 기반 답(LLM 실패, 응급, 범위 밖 질문)은 서버가 ai_generated=false로 줍니다.
+      h("div", { class: "by row", style: "justify-content:space-between" }, a.ai_generated ? srcLabel("ai") : h("span"), readBtn),
       dc.length ? h("section", { class: "ac-dc", "aria-label": "운전주의" },
         h("div", { class: "ac-dc-title" }, "운전주의 (공식 원문)"),
         dc.map((c) => h("p", null, h("b", null, shortName(c.item_name)),
@@ -251,7 +252,8 @@ export default async function chat({ args }) {
             const body = h("p", { style: "white-space:pre-wrap;margin:0" });
             live = { body };
             pending.className = "bubble";
-            pending.replaceChildren(h("div", { class: "by" }, srcLabel("ai")), body);
+            // 글이 써지는 동안에는 LLM 답인지 아직 모르므로 이름표 없이 보여 주고, 최종 말풍선(answerBubble)에서 정합니다.
+            pending.replaceChildren(body);
           }
           queue += t;
           if (!timer) timer = setInterval(paint, 30);
