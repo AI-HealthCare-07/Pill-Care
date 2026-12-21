@@ -8,6 +8,7 @@
 3단계 성분명 단독: '아세트아미노펜'처럼 성분명만 있으면 특정 제품으로 자동 연결하지 않음 → 후보만
 4단계 앞글자 일치: 제품명이 OCR 이름으로 시작 → 후보만
 5단계 유사도: 0.7 이상이면 후보로 확인 요청, 0.7 미만이면 '못 찾음'으로 두고 참고 후보 3개를 함께 반환
+   (OCR이 첫 글자를 잘못 읽어도 후보에 들도록 이름 가운데 글자로도 찾는다)
 """
 
 import re
@@ -26,6 +27,8 @@ MAX_CANDIDATES = 3
 
 _STRENGTH = re.compile(r"(\d+(?:\.\d+)?)(mg|mcg|g|ml|%)")
 _FORM_WORD = re.compile(r"(정|캡슐|시럽|액|산|과립|연고|크림|주|패치|겔|환)")
+_TAIL_PAREN = re.compile(r"\s*\([^()]*\)\s*$")
+MIDDLE_LIMIT = 50  # 첫 글자 오인식 대비 후보 (가운데 글자로 찾기)
 
 
 @dataclass
@@ -81,6 +84,16 @@ def similarity(a: str, b: str) -> float:
     return SequenceMatcher(None, normalize_name(a), normalize_name(b)).ratio()
 
 
+def _name_similarity(raw_name: str, item_name: str) -> float:
+    """제품명 끝 괄호(성분명 등)를 뺀 이름과도 비교해 높은 쪽을 쓴다.
+
+    예: '씨프로바이정250밀리그램(시프로플록사신염산염수화물)'은 괄호까지 넣으면 OCR 이름보다 훨씬 길어 유사도가 낮게 나온다.
+    """
+    full = similarity(raw_name, item_name)
+    short = _TAIL_PAREN.sub("", item_name)
+    return max(full, similarity(raw_name, short)) if short != item_name else full
+
+
 def _candidate(drug: Drug, score: float) -> dict[str, object]:
     return {
         "drug_id": drug.id,
@@ -92,7 +105,7 @@ def _candidate(drug: Drug, score: float) -> dict[str, object]:
 
 
 def _ranked(raw_name: str, drugs: list[Drug], min_score: float) -> list[dict[str, object]]:
-    scored = sorted(((similarity(raw_name, d.item_name), d) for d in drugs), key=lambda x: (-x[0], x[1].id))
+    scored = sorted(((_name_similarity(raw_name, d.item_name), d) for d in drugs), key=lambda x: (-x[0], x[1].id))
     return [_candidate(d, s) for s, d in scored if s >= min_score][:MAX_CANDIDATES]
 
 
@@ -104,7 +117,14 @@ async def find_candidates(raw_name: str, limit: int = 200) -> list[Drug]:
     query = Drug.filter(
         Q(item_name__contains=key[:2]) | Q(ingredient_name__contains=key[:3]) | Q(id__in=list(alias_ids))
     )
-    return await query.limit(limit)
+    drugs = await query.limit(limit)
+    # OCR이 첫 글자를 잘못 읽은 경우(예: 씨프로바이정 → 세프로바이정) 앞 두 글자로는 정답이 빠지므로
+    # 2~4번째 글자로 따로 찾아 합친다. 앞글자 후보가 많아 limit에 걸려도 빠지지 않게 별도 조회
+    if len(key) >= 4:
+        seen = {d.id for d in drugs}
+        middle = await Drug.filter(item_name__contains=key[1:4]).limit(MIDDLE_LIMIT)
+        drugs += [d for d in middle if d.id not in seen]
+    return drugs
 
 
 async def match_drug_name(raw_name: str) -> MatchResult:

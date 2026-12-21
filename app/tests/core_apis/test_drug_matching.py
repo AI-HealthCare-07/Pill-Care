@@ -49,3 +49,17 @@ class TestDrugMatching(TestCase):
     async def test_unknown_unmatched(self):
         r = await match_drug_name("없는이름정")
         assert r.status == MatchStatus.UNMATCHED and r.drug is None
+
+    async def test_first_char_misread_keeps_right_candidate(self):
+        # 약봉투 실사진: CLOVA가 '씨프로바이정'을 '세프로바이정'으로 읽음. 앞 두 글자('세프')로만 찾으면
+        # 정답이 후보에서 빠지고 '세프'로 시작하는 다른 약이 1순위가 됐다
+        from app.models.drugs import Drug
+
+        for seq, name in [
+            ("TEST_CIPRO", "씨프로바이정250밀리그램(시프로플록사신염산염수화물)"),
+            ("TEST_CEFRO", "세프로심정250밀리그램(세푸록심악세틸)"),
+        ]:
+            await Drug.create(item_seq=seq, item_name=name, item_name_normalized=name)
+        r = await match_drug_name("세프로바이정250밀리그램")
+        assert r.status == MatchStatus.NEEDS_CONFIRM and r.drug is None
+        assert r.candidates[0]["item_seq"] == "TEST_CIPRO"
