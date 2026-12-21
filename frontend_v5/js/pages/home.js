@@ -117,7 +117,7 @@ export default function home() {
       onClose: () => { busy = false; next.disabled = false; },
     });
     pg.set(1);
-    const images = files.map((f) => ({ name: f.name, isPdf: f.type === "application/pdf", url: f.type === "application/pdf" ? null : URL.createObjectURL(f) }));
+    const images = files.map((f) => ({ name: f.name, isPdf: f.type === "application/pdf", file: f, url: f.type === "application/pdf" ? null : URL.createObjectURL(f) })); // file: 1차 확인에서 다시 인식할 때 씁니다
     try {
       const r = await uploadOcr(files, docType);
       state.ocr = ocrFromResponse(r, images, docType);

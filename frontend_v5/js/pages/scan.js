@@ -1,7 +1,7 @@
-import { ApiError, NotReadyError, analyzeDriving, confirmOcrItems, generateGuide, getDrug, searchDrugs } from "../api.js";
-import { blankItem, persistResult, state, toConfirmedItem } from "../state.js";
+import { ApiError, NotReadyError, analyzeDriving, confirmOcrItems, generateGuide, getDrug, searchDrugs, uploadOcr } from "../api.js";
+import { blankItem, ocrFromResponse, persistResult, state, toConfirmedItem } from "../state.js";
 import { cautionGroupNodes, groupCautions } from "./raw-drawer.js";
-import { errorNotice, h, icon, openImageViewer, prepNotice, srcLabel } from "../ui.js";
+import { errorNotice, h, icon, openImageViewer, prepNotice, srcLabel, toast } from "../ui.js";
 import { openProgress, settleRoute } from "../progress.js";
 import { glideTo } from "../scroll.js";
 
@@ -291,10 +291,45 @@ export default function scan() {
   /* ---- 화면 ---- */
   /* ---- 올린 사진: 오른쪽 위 ✕로 빼고, 옆의 + 버튼으로 참고용 사진을 더 붙입니다 ---- */
   const thumbsBox = h("div", { class: "thumbs" });
+  // 사진을 더하거나 뺐으면 '사진 다시 인식하기'가 나타납니다 (지금 사진 전체를 다시 읽어 약 목록을 새로 만듭니다)
+  let imagesChanged = false, rereading = false;
+  const reBtn = h("button", { class: "btn secondary reocr-btn", type: "button", hidden: true }, icon("search"), "사진 다시 인식하기");
+  const reMsg = h("div", { "aria-live": "polite" });
+  async function reocr() {
+    if (rereading) return;
+    const files = o.images.filter((im) => im.file).map((im) => im.file);
+    if (!files.length) { toast("다시 인식할 사진이 없어요."); return; }
+    if (!confirm("지금 사진으로 다시 인식할까요? 지금 고친 약 정보와 고른 제품은 새 인식 결과로 바뀌어요.")) return;
+    rereading = true; reBtn.disabled = true; reMsg.replaceChildren();
+    const pg = openProgress({
+      title: "사진을 다시 읽고 있어요",
+      steps: [
+        { label: "업로드 문서 확인", detail: "올린 사진을 확인했어요." },
+        { label: "OCR 및 의약품 정보 매칭", detail: "사진 속 글자를 읽고 약 정보를 찾는 중이에요.", slow: [[12, "사진이 많거나 글자가 작으면 조금 더 걸려요. 계속 읽고 있어요."]] },
+        { label: "확인 화면 표시", detail: "인식 결과 확인 화면을 준비하는 중이에요." },
+      ],
+      onRetry: () => { rereading = false; reocr(); },
+      onClose: () => { rereading = false; reBtn.disabled = false; },
+    });
+    pg.set(1);
+    try {
+      const r = await uploadOcr(files, o.documentType || "PRESCRIPTION");
+      state.ocr = ocrFromResponse(r, o.images, o.documentType || "PRESCRIPTION");
+      await pg.finish();
+      window.dispatchEvent(new HashChangeEvent("hashchange")); // 같은 화면을 새 결과로 다시 그립니다
+      await settleRoute("scan");
+      pg.close(); rereading = false;
+    } catch (e) {
+      const msg = e instanceof NotReadyError ? e.message : (e instanceof ApiError ? e.message : "다시 인식하지 못했어요.");
+      reMsg.replaceChildren(e instanceof NotReadyError ? prepNotice(e) : errorNotice(msg));
+      pg.fail(e instanceof NotReadyError ? { reason: e.reason || msg } : { message: msg });
+    }
+  }
+  reBtn.addEventListener("click", reocr);
   const addInput = h("input", { type: "file", accept: "image/jpeg,image/png,image/webp", multiple: true, class: "sr", tabindex: "-1", "aria-label": "사진 추가" });
   addInput.addEventListener("change", () => {
-    for (const f of addInput.files) { if (o.images.length < 10) o.images.push({ name: f.name, isPdf: false, url: URL.createObjectURL(f) }); }
-    addInput.value = ""; paintThumbs();
+    for (const f of addInput.files) { if (o.images.length < 10) o.images.push({ name: f.name, isPdf: false, file: f, url: URL.createObjectURL(f) }); }
+    addInput.value = ""; imagesChanged = true; paintThumbs();
   });
   function paintThumbs() {
     thumbsBox.replaceChildren(...o.images.map((im, i) => h("div", { class: "thumb" },
@@ -302,9 +337,10 @@ export default function scan() {
         : h("button", { class: "thumb-open", type: "button", "aria-label": `올린 사진 ${i + 1} 크게 보기`, onclick: () => openImageViewer(o.images, i) },
           h("img", { decoding: "async", src: im.url, alt: `올린 사진 ${i + 1}` }), h("span", { class: "thumb-zoom", "aria-hidden": "true" }, icon("search"))),
       h("button", { class: "thumb-x", type: "button", "aria-label": `사진 ${i + 1} 삭제`, title: "사진 삭제",
-        onclick: () => { if (im.url) URL.revokeObjectURL(im.url); o.images.splice(i, 1); paintThumbs(); } }, icon("x")))),
+        onclick: () => { if (im.url) URL.revokeObjectURL(im.url); o.images.splice(i, 1); imagesChanged = true; paintThumbs(); } }, icon("x")))),
       h("button", { class: "thumb thumb-add", type: "button", "aria-label": "사진 추가하기", onclick: () => addInput.click() }, h("span", { "aria-hidden": "true" }, "+"), h("span", { class: "small" }, "사진 추가")),
       addInput);
+    reBtn.hidden = !imagesChanged;
   }
   paintThumbs();
   const q = o.quality;
@@ -332,6 +368,7 @@ export default function scan() {
     h("div", { class: "shotbar" },
     thumbsBox,
     submitBtn),
+    h("div", { class: "stack", style: "gap:8px" }, reBtn, reMsg),
     result,
     o.images.some((im) => im.url) ? h("p", { class: "muted small" }, "사진을 누르면 크게 볼 수 있어요.") : null,
     o.notReady ? prepNotice(o.notReady, []) : null,
