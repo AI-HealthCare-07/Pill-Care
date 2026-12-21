@@ -88,6 +88,8 @@ jobs:
           ssh -i ~/.ssh/ec2.pem "ubuntu@$EC2_HOST" bash -s <<'REMOTE'
           set -e
           cd ~/project
+          # 없으면 docker가 같은 이름의 폴더를 만들어 버리므로 먼저 확인
+          if [ ! -f nginx/.htpasswd ]; then echo "nginx/.htpasswd가 없습니다 (README 배포 절차 참고)"; exit 1; fi
           docker compose pull fastapi
           docker compose up -d postgres redis
           # DB 구조 변경(migration) 먼저 반영
@@ -103,7 +105,7 @@ jobs:
       - name: Health check
         run: |
           for i in 1 2 3 4 5 6; do
-            code=$(curl -s -o /dev/null -w '%{http_code}' "https://${{ vars.DOMAIN }}/api/docs" || true)
+            code=$(curl -s -o /dev/null -w '%{http_code}' "https://${{ vars.DOMAIN }}/api/health" || true)
             echo "try $i: $code"
             [ "$code" = "200" ] && exit 0
             sleep 10
