@@ -106,6 +106,7 @@ def merge(content: dict[str, Any], out: GuideTextOut) -> dict[str, Any]:
         target = by_title.get(life.title.strip())
         if target is not None and is_safe(life.body):
             target["body"] = life.body.strip()
+            target["ai_generated"] = True  # 화면이 이 표시로 "AI 설명" 이름표를 붙인다 (guide.js 생활 습관 안내)
     merged["generated_by"] = "llm"
     return merged
 
