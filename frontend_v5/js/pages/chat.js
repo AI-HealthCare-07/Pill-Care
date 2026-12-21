@@ -139,7 +139,8 @@ export default async function chat({ args }) {
     } }, h("span", { class: "ac-ex-name" }, ex.name), h("span", { class: "ac-ex-use" }, ex.use)))));
 
   const log = h("div", { class: "chat", "aria-live": "polite", "aria-label": "대화" });
-  log.append(h("div", { class: "bubble" }, h("div", { class: "by" }, srcLabel("ai")),
+  // 첫 안내는 고정 문구라 AI가 쓴 글이 아니므로 "AI 설명" 이름표를 붙이지 않습니다.
+  log.append(h("div", { class: "bubble" },
     "상담할 약을 고르고 궁금한 점을 물어보세요. 예: “자몽 주스 마셔도 돼요?” 진단이나 처방 변경, 운전 가능 여부 판단은 도와드릴 수 없어요."));
 
   /* ---- 답변 말풍선 (chatbot-ui AnswerCard와 같은 구성) ----
