@@ -50,6 +50,13 @@ export default async function guide({ args }) {
   const id = args[0];
   let g = state.guide && String(state.guide.guide_id) === id ? state.guide : null;
   const back = h("a", { href: "#/", class: "small" }, "← 처음으로");
+  // 주소에 가이드 번호가 없거나 숫자가 아니면 서버에 묻지 않고(422 "올바른 숫자" 문구 대신) 빈 화면 안내를 보여 줍니다.
+  if (!g && !/^\d+$/.test(id || "")) {
+    return h("div", { class: "card empty" }, icon("doc"),
+      h("h2", null, "볼 처방 결과가 없어요"),
+      h("p", { class: "muted" }, "처방전이나 약봉투 사진을 올리면 운전 주의정보를 정리해 드려요."),
+      h("a", { class: "btn", href: "#/?shoot" }, "사진 올리러 가기"));
+  }
   if (!g) {
     try { g = await getGuide(id); state.guide = g; persistResult(); }
     catch (e) { return h("div", { class: "stack" }, back, e instanceof NotReadyError ? prepNotice(e) : errorNotice(e.message)); }
