@@ -1,5 +1,5 @@
 import { ApiError, NotReadyError, auth, getProfile, putProfile, searchChatDrugs } from "../api.js";
-import { errorNotice, field, h, icon, prepNotice, selectField } from "../ui.js";
+import { errorNotice, field, h, icon, prepNotice, selectField, toast } from "../ui.js";
 
 export const DRIVING_FREQ = [["RARELY", "거의 안 해요"], ["SOMETIMES", "가끔"], ["WEEKLY_3_PLUS", "주 3회 이상"], ["DAILY", "매일"]];
 export const ALCOHOL_FREQ = [["NONE", "마시지 않아요"], ["MONTHLY_1_2", "월 1~2회"], ["WEEKLY_1_2", "주 1~2회"], ["WEEKLY_3_PLUS", "주 3회 이상"]];
@@ -36,6 +36,8 @@ const shortName = (name = "") => String(name).replace(/\s*\(.*$/, "").trim() || 
    - suggest가 있으면 입력하는 동안 약 이름 후보를 보여 줍니다. */
 function chipField({ id, label, values, placeholder, hint, max, maxLen, warn = false, suggest = false, onChange }) {
   let list = [...(values || [])];
+  // 저장돼 있던 항목과 이번에 새로 추가한 항목을 다른 색으로 구분합니다
+  const saved = new Set(list.map((x) => x.toLowerCase()));
   const chips = h("div", { class: "qchips", "aria-live": "polite" });
   const input = h("input", { id, class: "input", placeholder, maxlength: String(maxLen), autocomplete: "off", enterkeyhint: "done" });
   const addBtn = h("button", { class: "btn secondary", type: "button" }, "추가");
@@ -43,7 +45,8 @@ function chipField({ id, label, values, placeholder, hint, max, maxLen, warn = f
   const sugg = suggest ? h("ul", { class: "me-sugg", role: "listbox", "aria-label": `${label} 후보`, hidden: true }) : null;
 
   const paint = () => {
-    chips.replaceChildren(...list.map((t, i) => h("span", { class: "qchip" + (warn ? " warn" : "") }, t,
+    chips.replaceChildren(...list.map((t, i) => h("span", { class: "qchip " + (saved.has(t.toLowerCase()) ? "saved" : "new"), title: saved.has(t.toLowerCase()) ? "저장됨" : "새로 추가 (저장 전)" },
+      saved.has(t.toLowerCase()) ? h("span", { class: "qmark" }, icon("check")) : h("span", { class: "qmark", "aria-hidden": "true" }, "+"), t,
       h("button", { type: "button", "aria-label": `${t} 빼기`, title: "빼기", onclick: () => { list.splice(i, 1); paint(); onChange?.(); input.focus(); } }, icon("x")))));
     const full = list.length >= max;
     input.disabled = full; addBtn.disabled = full;
@@ -114,12 +117,14 @@ function chipField({ id, label, values, placeholder, hint, max, maxLen, warn = f
 export default async function me() {
   const head = h("header", { class: "page-head" }, h("div", null, h("h1", null, "내 정보")));
 
+  const editBtn = h("button", { class: "btn secondary", type: "button" }, "수정하기");
   const account = h("section", { class: "card stack", "aria-labelledby": "acc-h" },
     h("h2", { id: "acc-h" }, "계정"),
     auth.loggedIn && !auth.guest ? h("div", { class: "welcome" }, h("p", { style: "font-weight:700;font-size:1.1rem;margin:0" }, `${auth.displayName || "회원"}님, 환영합니다.`), h("p", { class: "muted", style: "margin:4px 0 0" }, "오늘도 건강한 하루를 시작해 보세요."))
       : h("p", { class: "muted" }, auth.guest ? "로그인 없이 이용 중이에요. 로그인하면 기록을 계정에 보관할 수 있어요." : "로그인하지 않았어요."),
     h("div", { class: "row" },
       h("a", { class: "btn secondary", href: "#/mymeds" }, icon("pill"), "내 약 보기"),
+      editBtn,
       auth.loggedIn && !auth.guest ? null : h("a", { class: "btn", href: "#/login" }, "로그인"),
       auth.loggedIn && !auth.guest ? null : h("a", { class: "btn secondary", href: "#/signup" }, "회원가입"),
       auth.entered ? h("button", { class: "btn ghost", type: "button", onclick: async () => { await auth.logout(); location.hash = "#/"; location.reload(); } }, auth.loggedIn ? "로그아웃" : "처음 화면으로") : null));
@@ -132,18 +137,10 @@ export default async function me() {
   }
   const p = profile || {};
 
-  const msg = h("div", { "aria-live": "polite" });
-  const btn = h("button", { class: "btn lg block", type: "submit" }, "저장");
-  // 저장 결과를 버튼과 버튼 위 안내로 바로 보여 줍니다 (잠깐 떴다 사라지는 알림만으로는 저장됐는지 알기 어려워서)
-  const setBtn = (text, done = false) => { btn.replaceChildren(...(done ? [icon("check"), text] : [text])); btn.classList.toggle("is-done", done); };
-  const fmtTime = (d) => d.toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" });
-  // 고치기 시작하면 "저장됨"을 "저장"으로 되돌립니다
-  const dirty = () => { if (btn.classList.contains("is-done")) { setBtn("저장"); msg.replaceChildren(); } };
-
-  const allergies = chipField({ id: "allergies", label: "알러지 (선택)", values: p.allergies, placeholder: "예: 페니실린", max: 20, maxLen: 60, warn: true, onChange: dirty });
-  const supplements = chipField({ id: "supplements", label: "함께 먹는 약·건강기능식품 (선택)", values: p.supplements, placeholder: "예: 오메가3 (두 글자부터 약 후보가 나와요)", max: 10, maxLen: 100, suggest: true, onChange: dirty,
-    hint: "새로 먹기 시작하면 추가, 끊었으면 ✕로 빼 주세요." });
-  const discomfort = chipField({ id: "discomfort", label: "불편한 증상 (선택)", values: p.discomfort_symptoms, placeholder: "예: 낮에 졸려요", max: 10, maxLen: 100, onChange: dirty });
+  let cur = { ...p };
+  let editing = false;
+  const lifeBox = h("div", { class: "stack" });
+  const savedBox = h("div", { "aria-live": "polite" }); // 저장 완료 안내(조회 화면 맨 위)
 
   /* 마지막으로 확인(저장)한 날과 "지금도 그대로인가요?" 다시 묻기 */
   const checked = h("div", { class: "me-checked", "aria-live": "polite" });
@@ -153,68 +150,108 @@ export default async function me() {
     const when = days === 0 ? "오늘" : `${days}일 전`;
     const line = h("p", { class: "muted small me-checked-line" }, icon("check"), `마지막 확인: ${fmtDate(iso)} (${when})`);
     if (days < STALE_DAYS) { checked.replaceChildren(line); return; }
+    const keepBtn = h("button", { class: "btn", type: "button" }, "그대로예요");
+    keepBtn.addEventListener("click", async () => {
+      keepBtn.disabled = true;
+      try { await persist(payloadOf(cur)); showView(true); }
+      catch (err) { toast(err instanceof ApiError ? err.message : "저장하지 못했어요."); }
+      finally { keepBtn.disabled = false; }
+    });
     checked.replaceChildren(h("div", { class: "notice drive me-stale", role: "status" }, icon("alert"),
       h("div", null,
         h("b", null, `생활정보를 확인한 지 ${days}일 지났어요. 지금도 그대로인가요?`),
         h("span", { class: "small" }, "특히 함께 먹는 약·건강기능식품이 바뀌었으면 고쳐 주세요. 진료 질문지에 그대로 담겨요."),
         h("div", { class: "row me-stale-actions" },
-          h("button", { class: "btn", type: "button", onclick: () => form.requestSubmit() }, "그대로예요"),
-          h("button", { class: "btn secondary", type: "button", onclick: () => supplements.focus() }, "고칠게요")))));
+          keepBtn,
+          h("button", { class: "btn secondary", type: "button", onclick: () => showEdit("supplements") }, "고칠게요")))));
   }
   paintChecked(lifeCheckedAt(p));
 
-  const form = h("form", { class: "stack" },
-    h("p", { class: "muted small" }, "상담 질문지를 만들 때만 사용해요. 입력은 모두 선택이고, 입력하지 않은 내용은 사용하지 않아요."),
-    h("div", { class: "form-grid two" },
-      field({ id: "occupation", label: "직업·운전 형태", value: p.occupation || "", placeholder: "예: 야간 택시 운전기사" }),
-      selectField({ id: "driving_frequency", label: "운전 빈도", options: DRIVING_FREQ, value: p.driving_frequency, placeholder: "선택 안 함" }),
-      field({ id: "daily_driving_hours", label: "평균 운전 시간", type: "number", min: "0", max: "24", step: "0.5", value: p.driving_hours_per_day ?? "", hint: "하루 평균, 시간 단위" }),
-      selectField({ id: "alcohol_frequency", label: "음주 빈도", options: ALCOHOL_FREQ, value: p.alcohol_frequency, placeholder: "선택 안 함" })),
-    h("div", { class: "form-grid" }, supplements.el, allergies.el, discomfort.el),
-    h("p", { class: "muted small" }, "여기에 적은 알러지·약·증상은 진료 질문지와 의료진 상담 질문지에 자동으로 담겨요."),
-    msg, btn);
-
-  form.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    if (btn.disabled) return; // 저장 중에 '그대로예요'를 또 눌러도 한 번만 저장
-    msg.replaceChildren();
-    const fd = new FormData(form);
-    const s = (k) => String(fd.get(k) || "").trim();
-    const hours = s("daily_driving_hours");
-    btn.disabled = true;
-    setBtn("저장 중…");
-    try {
-      const saved = await putProfile({
-        occupation: s("occupation") || null, driving_hours_per_day: hours === "" ? null : Number(hours), driving_frequency: s("driving_frequency") || null, alcohol_frequency: s("alcohol_frequency") || null,
-        allergies: allergies.values(), supplements: supplements.values(), discomfort_symptoms: discomfort.values(),
-        consent_to_use: true, // 생활정보 활용 동의는 가입·비회원 시작 때 이미 받았습니다
-      });
-      // 서버가 정리한 값으로 다시 채웁니다
-      if (saved && typeof saved === "object") {
-        const put = (id, v) => { const el = form.elements.namedItem(id); if (el && v !== undefined) el.value = v ?? ""; };
-        put("occupation", saved.occupation);
-        put("daily_driving_hours", saved.driving_hours_per_day);
-        put("driving_frequency", saved.driving_frequency);
-        put("alcohol_frequency", saved.alcohol_frequency);
-        if (Array.isArray(saved.allergies)) allergies.set(saved.allergies);
-        if (Array.isArray(saved.supplements)) supplements.set(saved.supplements);
-        if (Array.isArray(saved.discomfort_symptoms)) discomfort.set(saved.discomfort_symptoms);
-      }
-      clearLifeChecked(); // 내 정보에서 직접 저장했으니 확인 날짜 = 서버 저장 시각
-      paintChecked((saved && saved.updated_at) || new Date().toISOString());
-      msg.replaceChildren(h("div", { class: "notice ok", role: "status" }, icon("check"),
-        h("div", null, h("b", null, `저장했어요 (${fmtTime(new Date())})`),
-          h("span", { class: "small" }, "진료 질문지에 바로 반영돼요. "), h("a", { href: "#/questions" }, "진료 질문지 보기"))));
-      setBtn("저장됨", true);
-      // 안내가 생기면서 버튼이 아래로 밀려 '약 검색' 버튼 뒤로 가지 않게, 안내와 버튼을 화면 가운데로
-      btn.scrollIntoView({ block: "center", behavior: "smooth" });
-    } catch (err) {
-      setBtn("저장");
-      msg.replaceChildren(err instanceof NotReadyError ? prepNotice(err) : errorNotice(err instanceof ApiError ? err.message : "저장하지 못했어요."));
-    } finally { btn.disabled = false; }
+  const payloadOf = (c) => ({
+    occupation: c.occupation || null, driving_hours_per_day: c.driving_hours_per_day ?? null, driving_frequency: c.driving_frequency || null, alcohol_frequency: c.alcohol_frequency || null,
+    allergies: c.allergies || [], supplements: c.supplements || [], discomfort_symptoms: c.discomfort_symptoms || [],
+    consent_to_use: true, // 생활정보 활용 동의는 가입·비회원 시작 때 이미 받았습니다
   });
-  form.addEventListener("input", dirty); // 칩 칸에 글자만 적어도 "저장"으로 되돌려, 다시 눌러 저장하게 합니다
+  // 저장 → 서버가 정리한 값으로 cur 갱신
+  async function persist(payload) {
+    const saved = await putProfile(payload);
+    cur = saved && typeof saved === "object" ? { ...payload, ...saved } : { ...cur, ...payload };
+    clearLifeChecked(); // 내 정보에서 직접 저장했으니 확인 날짜 = 서버 저장 시각
+    paintChecked((saved && saved.updated_at) || new Date().toISOString());
+    return saved;
+  }
+
+  /* ---- 조회 화면(저장된 내용, 수정 불가) ---- */
+  const label = (list, v) => (list.find(([k]) => k === v) || [])[1];
+  const row = (k, v) => h("div", { class: "me-row" }, h("dt", null, k), h("dd", null, v || h("span", { class: "muted" }, "입력 안 함")));
+  const chipRow = (k, arr, warn) => row(k, arr && arr.length ? h("span", { class: "qchips" }, arr.map((t) => h("span", { class: "qchip ro", title: "저장됨" }, h("span", { class: "qmark" }, icon("check")), t))) : null);
+  function showView(justSaved = false) {
+    editing = false;
+    editBtn.hidden = false;
+    savedBox.replaceChildren(justSaved ? h("div", { class: "notice ok", role: "status" }, icon("check"),
+      h("div", null, h("b", null, `저장했어요 (${new Date().toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" })})`),
+        h("span", { class: "small" }, "진료 질문지에 바로 반영돼요. "), h("a", { href: "#/questions" }, "진료 질문지 보기"))) : null);
+    if (justSaved) { toast("저장했어요"); }
+    lifeBox.replaceChildren(
+      savedBox,
+      h("dl", { class: "me-view" },
+        row("직업·운전 형태", cur.occupation),
+        row("운전 빈도", label(DRIVING_FREQ, cur.driving_frequency)),
+        row("평균 운전 시간", cur.driving_hours_per_day != null && cur.driving_hours_per_day !== "" ? `하루 ${cur.driving_hours_per_day}시간` : null),
+        row("음주 빈도", label(ALCOHOL_FREQ, cur.alcohol_frequency)),
+        chipRow("함께 먹는 약·건강기능식품", cur.supplements),
+        chipRow("알러지", cur.allergies, true),
+        chipRow("불편한 증상", cur.discomfort_symptoms)),
+      h("p", { class: "muted small" }, "여기에 적은 알러지·약·증상은 진료 질문지와 의료진 상담 질문지에 자동으로 담겨요. 고치려면 위의 ‘수정하기’를 눌러 주세요."));
+  }
+
+  /* ---- 수정 화면 ---- */
+  function showEdit(focusId) {
+    editing = true;
+    editBtn.hidden = true;
+    const msg = h("div", { "aria-live": "polite" });
+    const btn = h("button", { class: "btn lg block", type: "submit" }, "저장");
+    const cancel = h("button", { class: "btn ghost lg block", type: "button", onclick: () => showView() }, "취소");
+    const allergies = chipField({ id: "allergies", label: "알러지 (선택)", values: cur.allergies, placeholder: "예: 페니실린", max: 20, maxLen: 60, warn: true });
+    const supplements = chipField({ id: "supplements", label: "함께 먹는 약·건강기능식품 (선택)", values: cur.supplements, placeholder: "예: 오메가3 (두 글자부터 약 후보가 나와요)", max: 10, maxLen: 100, suggest: true,
+      hint: "새로 먹기 시작하면 추가, 끊었으면 ✕로 빼 주세요." });
+    const discomfort = chipField({ id: "discomfort", label: "불편한 증상 (선택)", values: cur.discomfort_symptoms, placeholder: "예: 낮에 졸려요", max: 10, maxLen: 100 });
+    const form = h("form", { class: "stack" },
+      h("p", { class: "muted small" }, "상담 질문지를 만들 때만 사용해요. 입력은 모두 선택이고, 입력하지 않은 내용은 사용하지 않아요. 새로 추가한 항목은 다른 색으로 보여요."),
+      h("div", { class: "form-grid two" },
+        field({ id: "occupation", label: "직업·운전 형태", value: cur.occupation || "", placeholder: "예: 야간 택시 운전기사" }),
+        selectField({ id: "driving_frequency", label: "운전 빈도", options: DRIVING_FREQ, value: cur.driving_frequency, placeholder: "선택 안 함" }),
+        field({ id: "daily_driving_hours", label: "평균 운전 시간", type: "number", min: "0", max: "24", step: "0.5", value: cur.driving_hours_per_day ?? "", hint: "하루 평균, 시간 단위" }),
+        selectField({ id: "alcohol_frequency", label: "음주 빈도", options: ALCOHOL_FREQ, value: cur.alcohol_frequency, placeholder: "선택 안 함" })),
+      h("div", { class: "form-grid" }, supplements.el, allergies.el, discomfort.el),
+      msg, btn, cancel);
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (btn.disabled) return;
+      msg.replaceChildren();
+      const fd = new FormData(form);
+      const s = (k) => String(fd.get(k) || "").trim();
+      const hours = s("daily_driving_hours");
+      btn.disabled = true; btn.textContent = "저장 중…";
+      try {
+        await persist({
+          occupation: s("occupation") || null, driving_hours_per_day: hours === "" ? null : Number(hours), driving_frequency: s("driving_frequency") || null, alcohol_frequency: s("alcohol_frequency") || null,
+          allergies: allergies.values(), supplements: supplements.values(), discomfort_symptoms: discomfort.values(),
+          consent_to_use: true,
+        });
+        showView(true); // 저장된 화면으로 넘어가며 저장 메시지를 보여 줍니다
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      } catch (err) {
+        btn.textContent = "저장";
+        msg.replaceChildren(err instanceof NotReadyError ? prepNotice(err) : errorNotice(err instanceof ApiError ? err.message : "저장하지 못했어요."));
+      } finally { btn.disabled = false; }
+    });
+    lifeBox.replaceChildren(form);
+    if (focusId === "supplements") supplements.focus();
+  }
+  editBtn.addEventListener("click", () => showEdit());
+  showView();
 
   return h("div", { class: "stack me-page", style: "max-width:720px" }, head, account,
-    h("section", { class: "card stack", "aria-labelledby": "life-h" }, h("h2", { id: "life-h" }, "생활정보"), note, checked, form));
+    h("section", { class: "card stack", "aria-labelledby": "life-h" }, h("h2", { id: "life-h" }, "생활정보"), note, checked, lifeBox));
 }

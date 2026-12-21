@@ -69,6 +69,16 @@ export function removeMed(index) {
   cardChanged();
 }
 
+// 내 약에서 삭제한 약: 질문지의 약 목록·후보에서도 완전히 뺍니다 (나중에 다시 등록하면 자동으로 담길 수 있게 '뺀 약' 기록도 지웁니다).
+export function forgetMed(name) {
+  const c = state.card, t = String(name || "").replace(/\s+/g, " ").trim();
+  if (!t) return;
+  c.meds = c.meds.filter((x) => x.text !== t);
+  c.candidates = c.candidates.filter((x) => x.text !== t);
+  c.removed = c.removed.filter((x) => x !== t);
+  cardChanged();
+}
+
 // 복용약 후보: 내 정보·검색에서 알게 된 약 이름. 질문지에는 사용자가 골라서 넣습니다.
 export function addCandidate(text, from) {
   const t = String(text || "").replace(/\s+/g, " ").trim().slice(0, 60);

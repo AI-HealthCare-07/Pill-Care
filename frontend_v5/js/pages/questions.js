@@ -242,7 +242,8 @@ export default async function questions() {
             catch (err) { e.currentTarget.disabled = false; toast(errText(err, "삭제하지 못했어요.")); }
           } }, "삭제")));
     });
-    histBox.replaceChildren(
+    histBox.replaceChildren();
+    append(histBox, [
       h("div", { class: "row", style: "justify-content:space-between" },
         h("h2", { class: "qpane-h2" }, "지난 질문지"),
         h("button", { class: "btn secondary", type: "button", onclick: startNew }, "새로 작성")),
@@ -251,8 +252,7 @@ export default async function questions() {
         if (!confirm("저장한 질문지를 모두 삭제할까요? 되돌릴 수 없어요.")) return;
         try { await deleteAllQuestionCards(); card.savedId = null; card.savedAt = null; card.savedLife = null; await reloadHist(); }
         catch (err) { toast(errText(err, "삭제하지 못했어요.")); }
-      } }, "저장한 질문지 모두 삭제") : null,
-      h("p", { class: "muted small" }, "서버(DB)에 저장돼요. 로그인한 상태로 저장하면 다시 로그인해도 볼 수 있어요."));
+      } }, "저장한 질문지 모두 삭제") : null]);
   }
   async function reloadHist() {
     hist.status = "loading"; paintHist(); paintView();
@@ -336,5 +336,5 @@ export default async function questions() {
       h("p", { class: "sub" }, "병원·약국에서 보여 드릴 질문지예요. AI 상담에서 담은 내용도 여기에 모여요."))),
     viewSeg,
     grid,
-    h("p", { class: "disclaimer" }, "입력한 내용은 \"저장하기\"를 누르기 전에는 화면에만 있고, 새로고침하면 사라져요. " + DISCLAIMER));
+    h("p", { class: "disclaimer" }, DISCLAIMER));
 }

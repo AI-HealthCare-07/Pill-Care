@@ -66,12 +66,11 @@ export default async function guide({ args }) {
 
   function medDrawer(m) {
     const more = h("div", { class: "stack", style: "gap:8px" }); // 허가 용법·이상반응 원문 서랍이 들어갈 자리
-    const host = h("details", { class: "med-more" },
+    const host = h("details", { class: `med-more mc-${String(m.driving_caution_code || "DW-04").replace("DW-0", "dw")}` },
       h("summary", { class: "item" },
         h("div", { class: "grow" },
           h("div", { class: "name" }, m.item_name),
-          h("div", { class: "meta" }, dosageMeta(m.dosage_card)),
-          h("div", { style: "margin-top:8px" }, dwBadge(m.driving_caution_code))),
+          h("div", { class: "med-tags" }, dwBadge(m.driving_caution_code), dosageMeta(m.dosage_card) ? h("span", { class: "meta" }, dosageMeta(m.dosage_card)) : null)),
         icon("chevron", "go")),
       h("div", { class: "stack med-body" },
         m.driving_guide_plain ? h("p", null, m.driving_guide_plain) : null,
@@ -79,7 +78,7 @@ export default async function guide({ args }) {
           h("blockquote", { style: "white-space:pre-line;overflow-wrap:anywhere" }, m.official_caution_raw)) : null,
         !m.driving_guide_plain && !m.official_caution_raw ? h("p", { class: "muted small" }, DW_DESC["DW-04"]) : null,
         more));
-    lazyRawDrawers(host, more, m.item_seq, { caution: !m.official_caution_raw });
+    lazyRawDrawers(host, more, m.item_seq, { caution: !m.official_caution_raw, ordered: true });
     return host;
   }
 
@@ -158,7 +157,9 @@ export default async function guide({ args }) {
     h("section", { class: "card stack", "aria-labelledby": "sm-h" },
       h("h2", { id: "sm-h" }, "한눈에 보기"),
       lamps,
-      (counts["DW-01"] || counts["DW-02"] || counts["DW-03"]) ? h("p", { class: "drowsy-note", role: "note" }, icon("alert"), "운전 시 주의가 필요한 약이 있어요. 자세한 사항은 의사, 약사에게 문의해 주세요.") : null,
+      (counts["DW-01"] || counts["DW-02"] || counts["DW-03"]) ? h("div", { class: "drowsy-note", role: "note" }, icon("alert"),
+        h("div", null, h("b", null, "운전 시 주의가 필요한 약이 있어요."), " 자세한 사항은 의사, 약사에게 문의해 주세요.",
+          h("span", { class: "note-src" }, "공식 의약품 자료에 근거한 안내예요."))) : null,
       analysis && analysis.integrated_summary ? h("p", null, analysis.integrated_summary) : null,
       h("p", { class: "muted small" }, (analysis && analysis.safety_notice) || "‘주의 없음’은 공식 자료에서 운전 관련 주의문구를 찾지 못했다는 뜻이며, 운전해도 안전하다는 뜻은 아니에요.")),
 

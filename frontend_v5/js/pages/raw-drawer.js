@@ -20,7 +20,7 @@ export const cautionGroupNodes = (groups) => groups.map((g) => h("div", { class:
   h("span", { class: "chip check" }, g.label), h("ul", { class: "caution-list" }, g.items.map((t) => h("li", null, t)))));
 
 // host: 펼쳐지는 <details> (처음 열릴 때 한 번만 불러옴). body: 내용이 들어갈 요소.
-export function lazyRawDrawers(host, body, itemSeq, { caution = true } = {}) {
+export function lazyRawDrawers(host, body, itemSeq, { caution = true, ordered = false } = {}) {
   let loaded = false;
   host.addEventListener("toggle", async () => {
     if (!host.open || loaded) return;
@@ -31,14 +31,14 @@ export function lazyRawDrawers(host, body, itemSeq, { caution = true } = {}) {
       const notice = cancelChip(info.cancel_status)
         ? h("div", null, cancelChip(info.cancel_status), h("span", { class: "small muted", style: "margin-left:8px" }, "허가가 끝난 약이에요. 예전 처방전에는 나올 수 있어요."))
         : null;
-      const parts = [
-        info.efficacy ? drawer("효능·효과", info.efficacy) : null,
-        info.official_warning_raw ? drawer("경고 원문", info.official_warning_raw) : null,
-        caution && info.official_caution_raw ? drawer("공식 주의문구 원문", info.official_caution_raw) : null,
-        info.official_dosage_raw ? drawer("제품 허가 용법 원문", info.official_dosage_raw) : null,
-        info.official_interaction_raw ? drawer("상호작용 원문", info.official_interaction_raw) : null,
-        info.official_side_effects_raw ? drawer("이상반응 원문", info.official_side_effects_raw) : null,
-      ].filter(Boolean);
+      const efficacy = info.efficacy ? drawer("효능·효과", info.efficacy) : null;
+      const warning = info.official_warning_raw ? drawer("경고 원문", info.official_warning_raw) : null;
+      const cautionD = caution && info.official_caution_raw ? drawer("공식 주의문구 원문", info.official_caution_raw) : null;
+      const dosage = info.official_dosage_raw ? drawer(ordered ? "제품 허가 용법·용량 원문" : "제품 허가 용법 원문", info.official_dosage_raw) : null;
+      const interaction = info.official_interaction_raw ? drawer("상호작용 원문", info.official_interaction_raw) : null;
+      const side = info.official_side_effects_raw ? drawer("이상반응 원문", info.official_side_effects_raw) : null;
+      // ordered: 복약 안내 화면용 순서 (공식 주의문구 → 효능·효과 → 허가 용법·용량 → 상호작용 → 이상반응)
+      const parts = (ordered ? [warning, cautionD, efficacy, dosage, interaction, side] : [efficacy, warning, cautionD, dosage, interaction, side]).filter(Boolean);
       // 주의사항: 원문 서랍들 맨 아래에, 접어 둔 채로 붙입니다 (펼치면 알러지·영양제·음식·음주·함께 먹는 약 순)
       const groups = groupCautions((info.form_hints || {}).cautions);
       if (groups.length) {
