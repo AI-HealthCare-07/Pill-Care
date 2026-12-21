@@ -154,3 +154,42 @@ class TestGuideGeneratorChoice(TestCase):
         assert body["content"]["medication_guides"][0]["ai_explanation"]
         assert await Guide.filter(id=r.json()["guide_id"]).exists()
         assert guides.get_guide_generator is get_guide_generator
+
+    async def _guide_response(self, out: GuideTextOut | None | str) -> dict[str, Any]:
+        """가이드를 만들고 GET /guides/{id} 응답을 돌려준다. out="ok"면 모든 문장이 안전한 LLM 응답."""
+        await seed_sample()
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            headers = await demo_headers(client)
+            await confirmed_meds(client, headers)
+            user = await User.all().order_by("-id").first()
+            assert user is not None
+            ctxs = await build_contexts(await Medication.filter(user_id=user.id).order_by("id"))
+            ret = llm_out(ctxs) if out == "ok" else out
+            with (
+                patch.object(config, "ANTHROPIC_API_KEY", "test-key"),
+                patch.object(llm, "parse", AsyncMock(return_value=ret)),
+            ):
+                r = await client.post("/api/v1/guides", headers=headers, json={})
+            body: dict[str, Any] = (await client.get(f"/api/v1/guides/{r.json()['guide_id']}", headers=headers)).json()
+        return body
+
+    async def test_response_carries_llm_text_with_ai_label(self):
+        # LLM이 저장한 이름(overview, ai_explanation)이 화면이 읽는 응답 이름(overall_summary, easy_summary)으로 나간다
+        body = await self._guide_response("ok")
+        assert body["overall_summary"] == body["content"]["overview"]
+        for spec, raw in zip(body["medication_guides"], body["content"]["medication_guides"], strict=True):
+            assert spec["medication_id"] == raw["medication_id"]
+            assert spec["easy_summary"] == raw["ai_explanation"]
+            assert "AI_GENERATED" in spec["source_labels"]
+        life = {g["title"]: g for g in body["life_guides"]}
+        assert life["졸음과 운전"]["ai_generated"] is True
+        assert "ai_generated" not in life["자몽·자몽주스 피하기"]  # LLM이 안 고친 항목은 템플릿 그대로
+
+    async def test_response_without_llm_keeps_db_summary_and_no_ai_label(self):
+        # LLM이 실패하면 쉬운 요약은 DB 값 그대로, 전체 요약은 없고, AI 표시도 없다
+        body = await self._guide_response(None)
+        assert body["overall_summary"] is None
+        for spec, raw in zip(body["medication_guides"], body["content"]["medication_guides"], strict=True):
+            assert spec["easy_summary"] == raw["easy_summary"]
+            assert "AI_GENERATED" not in spec["source_labels"]
+        assert not any(g.get("ai_generated") for g in body["life_guides"])
