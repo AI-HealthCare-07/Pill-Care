@@ -315,9 +315,16 @@ const normMedGuide = (m) => {
   const raw = (d.sentences || []).join("\n") || (m.cautions || []).map((c) => c.text).filter(Boolean).join("\n");
   return { ...m, driving_check_status: m.driving_check_status || d.check_status, driving_caution_code: m.driving_caution_code || d.caution_code, driving_guide_plain: m.driving_guide_plain || d.display_label || "", official_caution_raw: m.official_caution_raw || raw };
 };
+// LLM이 쓴 문장은 저장 이름(overview, ai_explanation)과 화면 이름이 달라서, 서버 응답 최상위의 화면용 필드
+// (compat.guide_spec_fields: overall_summary, 약별 easy_summary와 source_labels)를 함께 씁니다.
 const flattenGuide = (g) => {
   const c = g.content || {};
-  return { ...c, medication_guides: (c.medication_guides || []).map(normMedGuide), guide_id: g.guide_id, status: g.status };
+  const spec = g.medication_guides || [];
+  const withSpec = (m, i) => {
+    const s = spec[i];
+    return s && s.medication_id === m.medication_id ? { ...m, easy_summary: s.easy_summary, source_labels: s.source_labels } : m;
+  };
+  return { ...c, overall_summary: g.overall_summary || c.overall_summary, medication_guides: (c.medication_guides || []).map((m, i) => normMedGuide(withSpec(m, i))), guide_id: g.guide_id, status: g.status };
 };
 async function finishGuide(g) {
   const done = g.status === "DONE" && g.content ? g : await pollUntilDone(`/guides/${g.guide_id}`, "복약·운전 가이드 조회");

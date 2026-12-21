@@ -106,6 +106,8 @@ def guide_spec_fields(guide: Guide) -> dict[str, Any]:
     meds = content.get("medication_guides", [])
     medication_guides = []
     for m in meds:
+        # LLM 문장(guide_llm.merge)은 ai_explanation으로 저장된다. 있으면 쉬운 요약 자리에 보내고, 없으면 DB 쉬운 요약
+        ai_text = m.get("ai_explanation")
         driving = m.get("driving") or {}
         code = driving.get("caution_code", "DW-04")
         sentences = driving.get("sentences") or []
@@ -114,12 +116,12 @@ def guide_spec_fields(guide: Guide) -> dict[str, Any]:
                 "medication_id": m.get("medication_id"),
                 "item_seq": m.get("item_seq"),
                 "item_name": m.get("item_name"),
-                "source_labels": ["OCR_TEXT", "OFFICIAL_DATA", *(["AI_GENERATED"] if m.get("ai_generated") else [])],
+                "source_labels": ["OCR_TEXT", "OFFICIAL_DATA", *(["AI_GENERATED"] if ai_text else [])],
                 "dosage_card": m.get("dosage_card"),
                 "driving_caution_code": code,
-                # LLM 문장이 검증을 통과했으면 그것을, 아니면 DW 코드별 기본 문장
+                # 운전 요약은 DW 코드별 고정 문장 (LLM이 쓰지 않음)
                 "driving_guide_plain": m.get("driving_tip") or summary_plain(code),
-                "easy_summary": m.get("easy_summary"),
+                "easy_summary": ai_text or m.get("easy_summary"),
                 "official_caution_raw": " ".join(sentences) or None,
                 "driving_symptoms": m.get("driving_symptoms", []),
                 "side_effects": m.get("side_effects", []),
@@ -133,7 +135,8 @@ def guide_spec_fields(guide: Guide) -> dict[str, Any]:
         "driving_overall": content.get("driving_overall"),
         "medication_guides": medication_guides,
         "life_guides": content.get("life_guides", []),
-        "overall_summary": content.get("overall_summary"),
+        # LLM 전체 요약은 overview로 저장된다 (LLM이 실패하면 없음)
+        "overall_summary": content.get("overall_summary") or content.get("overview"),
         "generation": content.get("generation", {"engine": "template"}),
         # v1 가이드(부작용 데이터 반영 전)는 기본 문구만
         "symptom_safety_checklist": content.get("symptom_checklist", BASE_SYMPTOM_CHECKLIST) if content else [],
