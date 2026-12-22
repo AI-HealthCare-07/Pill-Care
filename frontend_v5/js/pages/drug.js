@@ -44,7 +44,8 @@ export default async function drug({ args }) {
   /* ---- 운전 주의 ---- */
   const cautionCard = h("section", { class: `card warn-card ${(DW[code] || DW["DW-04"]).cls} stack`, style: "gap:12px" },
     h("div", { class: "row" }, analyzed ? dwBadge(code) : null, analyzed ? srcLabel("official") : null), // 분석 전에는 '주의 없음'으로 보이지 않게 이름표를 숨김
-    plain ? h("div", null, h("div", { class: "row", style: "margin-bottom:4px" }, srcLabel("ai")), h("p", { style: "font-weight:500" }, plain)) : null,
+    // 운전 요약은 분류 코드별 고정 문구(driving_warning._SUMMARY)라 AI가 만든 글이 아니므로 "AI 설명" 이름표를 붙이지 않습니다.
+    plain ? h("p", { style: "font-weight:500" }, plain) : null,
     code === "DW-04"
       ? h("p", { class: "muted small" }, analyzed
         ? `${DW_DESC["DW-04"]} 주의 문구가 없다고 해서 운전해도 안전하다는 뜻은 아니에요.`
