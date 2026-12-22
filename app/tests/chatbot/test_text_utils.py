@@ -1,4 +1,4 @@
-from app.services.chatbot.text_utils import chunk_tags, normalize_db_name, normalize_name, split_chunks
+from app.services.chatbot.text_utils import chunk_tags, normalize_db_name, normalize_name, space_glued, split_chunks
 
 
 def test_normalize_name_strips_parens_and_export_name():
@@ -30,6 +30,18 @@ def test_split_chunks_force_splits_long_sentence():
 
 def test_split_chunks_empty():
     assert split_chunks("") == []
+
+
+def test_space_glued_only_adds_space():
+    text = "저혈압이 나타날 수 있다.드물게 실신이 있다."
+    assert space_glued(text) == "저혈압이 나타날 수 있다. 드물게 실신이 있다."
+    assert space_glued("복용하지 마십시오.2) 의사와 상의하십시오.") == "복용하지 마십시오. 2) 의사와 상의하십시오."
+    assert split_chunks(text) == [text]  # 근거를 묶는 경계는 그대로 둔다
+
+
+def test_space_glued_keeps_decimals_and_item_letters():
+    for text in ("발현율은 0.05%(2/4,033명)이다.", "가.나.다.라 항을 참고한다.", "(이 약은 처방에 따른다.)"):
+        assert space_glued(text) == text
 
 
 def test_chunk_tags():

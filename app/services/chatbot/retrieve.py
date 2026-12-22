@@ -10,7 +10,7 @@ import re
 from typing import Any
 
 from app.models.drugs import DrivingWarningType
-from app.services.chatbot.text_utils import TAG_PATTERNS, chunk_tags, split_chunks, split_sentences
+from app.services.chatbot.text_utils import TAG_PATTERNS, chunk_tags, space_glued, split_chunks, split_sentences
 from app.services.chatbot.types import DrivingCaution, DrugInfo, Evidence, Intent
 from app.services.chatbot.validate import DRIVING_LABELS, NOT_ANALYZED, SOURCE_NAME
 from app.services.driving_warning import classify_driving_sentence, is_heading, is_no_effect
@@ -196,7 +196,7 @@ def text_sentences(bundle: dict[str, Any], intent: Intent, question: str) -> lis
                         item_seq=bundle["item_seq"],
                         item_name=bundle["item_name"],
                         section=sec,
-                        text=focus(s, tags) if hits else s,
+                        text=space_glued(focus(s, tags) if hits else s),
                         score=round(hits * 2 + overlap, 3),
                         text_id=text_ids.get(sec),
                     )

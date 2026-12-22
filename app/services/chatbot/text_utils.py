@@ -21,6 +21,8 @@ TAG_PATTERNS: dict[str, re.Pattern[str]] = {
 _PAREN = re.compile(r"\([^()]*\)")
 # 경계: 줄바꿈, "숫자)" 항목 앞, "다." / "요." / "오."(…하십시오.) 뒤
 _SPLIT = re.compile(r"\n+|(?<=[다요오]\.)\s+|\s+(?=\d+\)\s)")
+# 마침표 뒤에 띄어쓰기가 없는 원문("…나타날 수 있다.드물게 실신을…")의 문장 경계 ("가.나.다.라" 같은 항목 이름은 빼고)
+_GLUED = re.compile(r"(?<=[가-힣][다요오]\.)(?=[가-힣]|\d+\)\s)")
 
 
 def normalize_db_name(name: str) -> str:
@@ -50,6 +52,12 @@ def _force_split(sentence: str, max_len: int) -> list[str]:
     if rest:
         parts.append(rest)
     return parts
+
+
+def space_glued(text: str) -> str:
+    """붙어 있는 문장 사이에 띄어쓰기를 넣는다 ("…있다.드물게…" → "…있다. 드물게…"). 글자는 바꾸지 않는다.
+    고른 근거를 보여 줄 때만 쓴다: 나누는 경계(_SPLIT)를 바꾸면 고르는 근거가 달라져 중요한 문장이 빠질 수 있다."""
+    return _GLUED.sub(" ", text)
 
 
 def split_sentences(text: str) -> list[str]:
