@@ -64,6 +64,43 @@ class TestSelectEvidence(TestCase):
         assert select_evidence(self.b[C], "missed_dose", "복용 시간을 놓쳤어요") == []
 
 
+DRINKER = "매일 세잔 이상 정기적으로 술을 마시는 사람은 의사 또는 약사와 상의해야 한다."
+LIVER = "이러한 사람이 이 약을 복용하면 간손상이 유발될 수 있다."
+
+
+def test_focus_keeps_sentence_that_follows_tagged_one():
+    from app.services.chatbot.retrieve import focus
+
+    text = f"어린이의 손이 닿지 않는 곳에 보관한다. {DRINKER} {LIVER} 이러한 증상은 드물다. 서늘한 곳에 둔다."
+    assert focus(text, ["alcohol"]) == f"{DRINKER} {LIVER}"  # 바로 다음 문장만, 원문 글자 그대로
+
+
+def test_focus_drops_follow_sentence_after_untagged_one():
+    from app.services.chatbot.retrieve import focus
+
+    text = f"과민증 환자는 복용하지 않는다. 이러한 환자는 상의한다. {DRINKER}"
+    assert focus(text, ["alcohol"]) == DRINKER
+
+
+def test_focus_drops_study_note_after_tagged_one():
+    from app.services.chatbot.retrieve import focus
+
+    effect = "이 약은 운전 능력에 영향을 미칠 수 있다."
+    note = "이러한 잠재적인 영향을 평가하기 위한 특이적인 연구가 실시되지 않았다."
+    assert focus(f"{effect} {note}", ["driving"]) == effect
+    more = "이러한 영향은 다른 약과 병용시 증가된다."
+    assert focus(f"{effect} {more}", ["driving"]) == f"{effect} {more}"
+
+
+def test_evidence_keeps_follow_sentence_across_chunks():
+    from app.services.chatbot.retrieve import text_sentences
+
+    pad = "과민증 환자는 복용하지 않는다. " * 11  # 앞 조각을 채워 두 문장이 다른 조각으로 갈라지게 한다
+    raw = f"{pad}{DRINKER} {LIVER} 보관에 주의한다."
+    bundle = {"item_seq": "1", "item_name": "가상정", "texts": {"WARNING": {"text_id": 1, "raw_text": raw}}}
+    assert [e.text for e in text_sentences(bundle, "alcohol", "술 마셔도 되나요?")] == [f"{DRINKER} {LIVER}"]
+
+
 def test_collapse_same_range_only_when_both_ends_match():
     from app.services.chatbot.retrieve import collapse_same_range
 

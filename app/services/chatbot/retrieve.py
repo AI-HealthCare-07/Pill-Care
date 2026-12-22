@@ -170,13 +170,53 @@ def structured_facts(bundle: dict[str, Any], intent: Intent) -> list[Evidence]:
     return []
 
 
+# 앞 문장을 이어받는 문장의 첫말 ("매일 세잔 이상 … 술을 마시는 사람이 …. 이러한 사람이 이 약을 복용하면 간손상이 …")
+_FOLLOW = re.compile(r"^(?:\d+\)\s*)?(?:이러한|이런|이와\s*같은|이\s*(?:경우|때)|이는|따라서|그러므로)")
+# 이어받더라도 사용자에게 줄 주의가 아닌 연구·통계 설명 ("이러한 잠재적인 영향을 평가하기 위한 특이적인 연구가 실시되지 않았다.")
+_STUDY_NOTE = re.compile(
+    r"연구[가는]\s*(?:실시|수행)되지|알려진\s*바[가는]?\s*없|인과관계를|투약이\s*중단되지\s*않았"
+    r"|예측\s*가능한\s*부작용|이유는\s*확실하지\s*않|발생[율률]이"
+)
+
+
+def _has_tag(sentence: str, tags: list[str]) -> bool:
+    return bool(set(tags) & set(chunk_tags(sentence)))
+
+
+def _follows(sentence: str) -> bool:
+    return bool(_FOLLOW.search(sentence)) and not _STUDY_NOTE.search(sentence)
+
+
 def focus(chunk: str, tags: list[str]) -> str:
-    """여러 문장이 묶인 조각에서 의도 태그가 걸린 문장만 남긴다.
+    """여러 문장이 묶인 조각에서 의도 태그가 걸린 문장과, 바로 뒤에서 그 문장을 이어받는 문장(_follows)만 남긴다.
     근거 원문을 바꾸지 않고 해당 문장만 골라 보여주기 위함(문장 순서·글자 그대로). 걸린 문장이 없으면 조각 그대로."""
     if not tags:
         return chunk
-    hit = [s for s in split_sentences(chunk) if set(tags) & set(chunk_tags(s))]
+    hit: list[str] = []
+    prev_tagged = False
+    for s in split_sentences(chunk):
+        tagged = _has_tag(s, tags)
+        if tagged or (prev_tagged and _follows(s)):
+            hit.append(s)
+        prev_tagged = tagged
     return " ".join(hit) if hit else chunk
+
+
+def _join_follow(chunks: list[str], tags: list[str]) -> list[str]:
+    """태그 걸린 문장으로 끝난 조각의 다음 조각이 이어받는 문장으로 시작하면, 그 문장을 앞 조각으로 옮긴다.
+    조각은 글자 수로 끊기 때문에 두 문장이 다른 조각으로 갈라질 수 있다."""
+    if not tags:
+        return chunks
+    out: list[str] = []
+    for chunk in chunks:
+        first, *rest = split_sentences(chunk) or [chunk]
+        if out and _follows(first) and not _has_tag(first, tags) and _has_tag(split_sentences(out[-1])[-1], tags):
+            out[-1] = f"{out[-1]} {first}"
+            if rest:
+                out.append(" ".join(rest))
+        else:
+            out.append(chunk)
+    return out
 
 
 def text_sentences(bundle: dict[str, Any], intent: Intent, question: str) -> list[Evidence]:
@@ -188,7 +228,7 @@ def text_sentences(bundle: dict[str, Any], intent: Intent, question: str) -> lis
     def sentences(secs: list[str]) -> list[Evidence]:
         out: list[Evidence] = []
         for sec in secs:
-            for s in split_chunks(texts.get(sec) or "", max_len=SENTENCE_CHARS):
+            for s in _join_follow(split_chunks(texts.get(sec) or "", max_len=SENTENCE_CHARS), tags):
                 hits = len(set(tags) & set(chunk_tags(s)))
                 overlap = len(q_grams & _bigrams(s)) / len(q_grams) if q_grams else 0.0
                 out.append(
