@@ -239,12 +239,14 @@ export default async function questions() {
           h("button", { class: "btn secondary", type: "button", onclick: () => openSaved(it, "edit") }, "수정"),
           h("button", { class: "btn ghost", type: "button", onclick: async (e) => {
             if (!confirm("이 질문지를 삭제할까요? 되돌릴 수 없어요.")) return;
-            e.currentTarget.disabled = true;
+            const btn = e.currentTarget;
+            btn.disabled = true;
             try { await deleteQuestionCard(it.card_id); if (card.savedId === it.card_id) { card.savedId = null; card.savedAt = null; card.savedLife = null; } await reloadHist(); }
-            catch (err) { e.currentTarget.disabled = false; toast(errText(err, "삭제하지 못했어요.")); }
+            catch (err) { btn.disabled = false; toast(errText(err, "삭제하지 못했어요.")); }
           } }, "삭제")));
     });
-    fill(histBox, 
+    histBox.replaceChildren();
+    append(histBox, [
       h("div", { class: "row", style: "justify-content:space-between" },
         h("h2", { class: "qpane-h2" }, "지난 질문지"),
         h("button", { class: "btn secondary", type: "button", onclick: startNew }, "새로 작성")),
@@ -253,8 +255,7 @@ export default async function questions() {
         if (!confirm("저장한 질문지를 모두 삭제할까요? 되돌릴 수 없어요.")) return;
         try { await deleteAllQuestionCards(); card.savedId = null; card.savedAt = null; card.savedLife = null; await reloadHist(); }
         catch (err) { toast(errText(err, "삭제하지 못했어요.")); }
-      } }, "저장한 질문지 모두 삭제") : null,
-      h("p", { class: "muted small" }, "서버(DB)에 저장돼요. 로그인한 상태로 저장하면 다시 로그인해도 볼 수 있어요."));
+      } }, "저장한 질문지 모두 삭제") : null]);
   }
   async function reloadHist() {
     hist.status = "loading"; paintHist(); paintView();
