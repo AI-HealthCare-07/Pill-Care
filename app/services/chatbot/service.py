@@ -43,6 +43,11 @@ def _owns(user: User, session: ChatSession) -> bool:
     return session.user_id == user.id  # type: ignore[attr-defined]
 
 
+def is_ai_engine(engine: str | None) -> bool:
+    """답을 만든 엔진이 LLM인지. 규칙 기반 답은 "rule"로 저장된다 (generate.py, pipeline.TurnResult 기본값)."""
+    return bool(engine) and engine != "rule"
+
+
 def _source_type(e: Evidence) -> SourceType:
     if e.dosage_id:
         return SourceType.DOSAGE
@@ -160,6 +165,7 @@ class ChatbotService:
             drug_candidates=[NumberedDrug(number=i, **c.model_dump()) for i, c in enumerate(result.drug_candidates, 1)],
             driving_cautions=[DrivingCautionItem(**c.model_dump()) for c in result.driving_cautions],
             caution_card=CautionCard(**result.caution_card) if result.caution_card else None,
+            ai_generated=is_ai_engine(result.engine),
         )
 
     async def history(self, user: User, session_id: int) -> HistoryResponse:
@@ -191,6 +197,7 @@ class ChatbotService:
                 for s in m.source_links  # type: ignore[attr-defined]
             ],
             created_at=m.created_at,
+            ai_generated=m.role == ChatRole.ASSISTANT and is_ai_engine(m.model),
         )
 
     async def feedback(self, user: User, message_id: int, req: FeedbackRequest) -> FeedbackResponse:
