@@ -372,68 +372,13 @@ const chatBody = (b) => ({ ...b,
   item_seqs: b.item_seqs ? b.item_seqs.map(String) : undefined });
 export const sendMessage = (body) => run("sendMessage", [body], () =>
   request("/chatbot/messages", { method: "POST", body: chatBody(body), what: "AI 챗봇 답변" }));
-// 답변을 글자가 이어 붙는 모양으로 받습니다 (SSE). on.onStatus(글) / on.onDelta(글 조각) 을 부르고, 끝나면 일반 응답과 같은 모양을 돌려줍니다.
-// 서버가 안전 검사를 마친 글만 내보내므로 화면에 보이는 글은 최종 답변과 같습니다.
-export const sendMessageStream = (body, on = {}) => {
-  // 서버에 스트리밍 API(/chatbot/messages/stream)가 없으면 일반 응답(/chatbot/messages)으로 대신 받습니다.
-  return streamMessage(body, on).catch((e) => {
-    if (!(e instanceof NotReadyError) || !/구현되지 않았/.test(e.reason || "")) throw e;
-    return sendMessage(body).then((a) => { if (on.onDelta) on.onDelta(a.answer || ""); return a; });
-  });
+// 답변을 글자가 이어 붙는 모양으로 보여 줄 때 씁니다. 서버는 안전 검사를 마친 답을 한 번에 주므로,
+// 받은 글을 on.onDelta(글)로 넘기고(이어 붙이는 모양은 화면이 만듭니다) 일반 응답을 그대로 돌려줍니다.
+export const sendMessageStream = async (body, on = {}) => {
+  const a = await sendMessage(body);
+  if (on.onDelta) on.onDelta(a.answer || "");
+  return a;
 };
-async function streamMessage(body, on) {
-  const what = "AI 챗봇 답변";
-  if (accessToken && accessExp <= Date.now() && !(await refreshToken())) dropToken();
-  const sentToken = !!accessToken;
-  const send = () => fetch(BASE + "/chatbot/messages/stream", {
-    method: "POST", credentials: "same-origin", body: JSON.stringify(chatBody(body)),
-    headers: { "Content-Type": "application/json", Accept: "text/event-stream", ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) },
-  });
-  let res;
-  try {
-    res = await send();
-    if (res.status === 401 && sentToken && (await refreshToken())) res = await send();
-  } catch { throw new NotReadyError(what, NO_SERVER); }
-  if (!res.ok || !res.body) {
-    let data = null;
-    try { data = await res.json(); } catch { /* 본문 없음 */ }
-    if (res.status === 401 && sentToken) dropToken();
-    if (res.status === 404 || res.status === 405 || res.status === 502 || res.status === 504) throw new NotReadyError(what, res.status >= 500 ? NO_SERVER : "서버에 이 API가 아직 구현되지 않았습니다.");
-    if (res.status >= 500) throw new NotReadyError(what, (data && data.error_detail) || `서버 내부 오류로 처리하지 못했습니다. (HTTP ${res.status})`);
-    throw new ApiError(messageFrom(data, res.status), res.status, data);
-  }
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let buf = "", result = null;
-  const handle = (block) => {
-    let ev = "message", data = "";
-    for (const line of block.split("\n")) {
-      if (line.startsWith("event:")) ev = line.slice(6).trim();
-      else if (line.startsWith("data:")) data += line.slice(5).trim();
-    }
-    if (!data) return; // ": keepalive" 같은 주석 줄
-    const d = JSON.parse(data);
-    if (ev === "status" && on.onStatus) on.onStatus(d.text || "");
-    else if (ev === "delta" && on.onDelta) on.onDelta(d.text || "");
-    else if (ev === "done") result = d;
-    else if (ev === "error") throw (d.status >= 500 ? new NotReadyError(what, d.error_detail || "서버 오류") : new ApiError(d.error_detail || "답변을 가져오지 못했어요.", d.status || 400, d));
-  };
-  try {
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buf += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
-      let i;
-      while ((i = buf.indexOf("\n\n")) >= 0) { handle(buf.slice(0, i)); buf = buf.slice(i + 2); }
-    }
-    if (buf.trim()) handle(buf);
-  } catch (e) {
-    if (e instanceof ApiError || e instanceof NotReadyError) throw e;
-    throw new NotReadyError(what, NO_SERVER); // 받는 도중 연결이 끊김
-  }
-  if (!result) throw new NotReadyError(what, "답변을 끝까지 받지 못했습니다.");
-  return result;
-}
 export const sendMessageFeedback = (messageId, body) => run("sendMessageFeedback", [messageId, body], () =>
   request(`/chatbot/messages/${encodeURIComponent(messageId)}/feedback`, { method: "POST", body, what: "답변 평가" }));
 
