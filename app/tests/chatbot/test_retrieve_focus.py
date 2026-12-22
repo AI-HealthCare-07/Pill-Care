@@ -47,3 +47,14 @@ def test_interaction_keeps_raw_interaction_text_even_with_many_actions():
     assert len(ev) == 4
     assert any(e.section == "ACTION" for e in ev)
     assert any(e.section == "INTERACTION" and e.text == raw and e.text_id == 9 for e in ev)
+
+
+def test_driving_question_puts_driving_sentence_first():
+    from app.services.chatbot.retrieve import text_sentences
+
+    table = "신경계: 졸음, 어지럼, 두통이 보고되었다."
+    driving = "이 약이 운전 능력에 미칠 수 있는 영향에 주의한다."
+    texts = {"WARNING": {"text_id": 1, "raw_text": table}, "CAUTION": {"text_id": 2, "raw_text": driving}}
+    bundle = {"item_seq": "1", "item_name": "가상정", "texts": texts}
+    found = sorted(text_sentences(bundle, "driving", "운전해도 되나요?"), key=lambda e: e.score, reverse=True)
+    assert [e.text for e in found] == [driving, table]

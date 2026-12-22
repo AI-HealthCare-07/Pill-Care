@@ -5,8 +5,11 @@ import unicodedata
 
 TAG_PATTERNS: dict[str, re.Pattern[str]] = {
     "driving": re.compile(r"운전|기계조작|기계류"),
-    "drowsy": re.compile(r"졸음|졸리|진정"),
-    "dizzy": re.compile(r"어지러|현기증|시야|흐려"),
+    # 성분 이름('티아졸리딘디온', '리네졸리드')의 졸리, 약 종류('진정제')와 처치('디아제팜으로 진정시킨다')의 진정은 졸음이 아니다
+    "drowsy": re.compile(
+        r"졸음|졸림|(?<![가-힣])졸[리린립]|진정(?!제|약|수면제|시[키킨킬켜]|\s*목적|될\s*때까지|을\s*위)"
+    ),
+    "dizzy": re.compile(r"어지[러럼]|현기증|시야|흐려"),
     # '정맥주사', '국소주사'의 맥주, 소주는 술이 아니다
     "alcohol": re.compile(r"음주|알코올|과음|(?<!정)맥주|(?<!국)소주|와인|(?<![가-힣])술(?![폰파피])"),
     "food": re.compile(r"자몽|우유|커피|카페인|음식|식품|주스|쥬스|녹차"),

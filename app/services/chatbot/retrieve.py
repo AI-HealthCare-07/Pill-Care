@@ -38,6 +38,9 @@ INTENT_FILTER: dict[Intent, tuple[list[str], list[str]]] = {
     "general": (["EFFICACY", "DOSAGE", "WARNING", "CAUTION"], []),
 }
 
+# 운전 질문에서는 운전 문장을 졸음·어지러움 문장보다 먼저 쓴다. 태그 두 개(졸음+어지러움)가 걸린 부작용 표보다 앞서야 한다
+_DRIVING_FIRST = 4
+
 
 def raw_texts(bundle: dict[str, Any]) -> dict[str, str]:
     """묶음의 texts({섹션: {"text_id", "raw_text"}}) → {섹션: 원문}."""
@@ -247,7 +250,11 @@ def text_sentences(bundle: dict[str, Any], intent: Intent, question: str) -> lis
     if tags:
         # 태그가 있는 의도는 태그 걸린 문장만 쓴다. 없으면 비워 둔다: 글자만 겹치는 관계없는 문장
         # ('주의할 사항' ↔ '보관 및 취급상의 주의사항')으로 채우면 LLM이 엉뚱한 근거로 답한다
-        return [e for e in in_section if e.score >= 2]
+        tagged = [e for e in in_section if e.score >= 2]
+        if intent == "driving":
+            for e in tagged:
+                e.score += _DRIVING_FIRST if TAG_PATTERNS["driving"].search(e.text) else 0
+        return tagged
     if not in_section and intent == "general":
         return sentences(list(texts))
     return in_section
