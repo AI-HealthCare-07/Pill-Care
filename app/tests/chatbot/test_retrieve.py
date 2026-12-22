@@ -1,7 +1,7 @@
 from tortoise.contrib.test import TestCase
 
 from app.repositories.drug_repository import get_drug_bundles
-from app.services.chatbot.retrieve import select_evidence
+from app.services.chatbot.retrieve import select_evidence, text_sentences
 from app.tests.chatbot.seed import A, B, C, F, seed_drugs
 
 
@@ -85,3 +85,13 @@ def test_dosage_line_collapses_same_range():
         "daily_max_raw": "80 ~ 80 mg",
     }
     assert _dosage_line(row) == "성인: 40 mg, 1일 1회, 80 mg"
+
+
+def test_evidence_puts_space_between_glued_sentences():
+    bundle = {
+        "item_seq": "1",
+        "item_name": "가상정",
+        "texts": {"SIDE_EFFECT": {"text_id": 1, "raw_text": "저혈압이 나타날 수 있다.드물게 실신이 있다."}},
+    }
+    texts = [e.text for e in text_sentences(bundle, "side_effect", "부작용이 뭐예요?")]
+    assert texts == ["저혈압이 나타날 수 있다. 드물게 실신이 있다."]
