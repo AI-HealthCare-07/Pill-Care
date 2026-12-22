@@ -30,6 +30,7 @@ def test_rule_extract_mockup_intents():
     assert rule_extract("복용 시간을 놓쳤어요").intent == "missed_dose"
     assert rule_extract("같이 먹으면 안 되는 약").intent == "interaction"
     assert rule_extract("어지러우면 어떻게 해요?").intent == "dizzy"
+    assert rule_extract("어지럼증이 있으면 어떻게 해요?").intent == "dizzy"
 
 
 def test_rule_extract_emergency_and_choice():
@@ -106,6 +107,7 @@ def test_rule_extract_hypothetical_symptom_is_not_current():
     assert rule_extract("어지러우면 어떻게 해요?").symptoms == []
     assert rule_extract("두통이 있으면 먹어도 돼요?").symptoms == []
     assert rule_extract("어지러워서 걱정이에요").symptoms == ["어지러움"]
+    assert rule_extract("어지럼증이 있어요").symptoms == ["어지러움"]
     assert rule_extract("두통이 있는데 어지러움이 생기면요?").symptoms == ["두통"]
 
 

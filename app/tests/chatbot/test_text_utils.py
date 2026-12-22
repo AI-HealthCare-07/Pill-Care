@@ -43,6 +43,34 @@ def test_chunk_tags():
     assert chunk_tags("") == []
 
 
+def test_dizzy_tag_matches_both_spellings():
+    for text in ("어지러움이 나타날 수 있다", "드물게 어지럼, 두통", "어지럼증이 보고되었다"):
+        assert "dizzy" in chunk_tags(text)
+
+
+def test_drowsy_tag_ignores_ingredient_names_and_sedative_drugs():
+    for text in (
+        "다른 티아졸리딘디온계 약물과 병용 투여할 때",
+        "리네졸리드 또는 정맥주사용 메틸렌블루",
+        "다른 감기약, 해열진통제, 진정제를 복용하지 말 것",
+        "경련이 있을 경우에는 디아제팜으로 진정시킨다",
+    ):
+        assert "drowsy" not in chunk_tags(text)
+
+
+def test_drowsy_tag_keeps_symptoms():
+    for text in (
+        "졸리거나 나른할 수 있다",
+        "졸린 증상",
+        "과도한 졸림",
+        "중추신경계: 진정, 두통",
+        "진정작용이 나타날 수 있다",
+        "깊은 진정, 호흡억제",
+        "진정제와 함께 복용하면 졸음이 심해질 수 있다",
+    ):
+        assert "drowsy" in chunk_tags(text)
+
+
 def test_alcohol_tag_ignores_surgery_and_technique_words():
     assert "alcohol" not in chunk_tags("수술 전후 및 기술적 시술 시 주의한다")
     assert "alcohol" in chunk_tags("술을 마시면 졸음이 심해진다")

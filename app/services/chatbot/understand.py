@@ -30,9 +30,16 @@ SYMPTOMS = [
     "가려움",
     "통증",
     "어지러",
+    "어지럼",
     "메스꺼",
 ]
-_SYMPTOM_NORMAL = {"열이": "발열", "목이 아": "인후통", "어지러": "어지러움", "메스꺼": "메스꺼움"}
+_SYMPTOM_NORMAL = {
+    "열이": "발열",
+    "목이 아": "인후통",
+    "어지러": "어지러움",
+    "어지럼": "어지러움",
+    "메스꺼": "메스꺼움",
+}
 
 DRIVING_RE = re.compile(r"운전|운행|차\s*몰|핸들")
 _TIME_RULES = [
@@ -57,7 +64,7 @@ INTENTS: list[tuple[Intent, re.Pattern[str]]] = [
     ("food", re.compile(r"자몽|우유|커피|주스|쥬스|음식|녹차")),
     ("driving", re.compile(r"운전|운행|기계\s*조작|차\s*몰|핸들")),
     ("drowsy", re.compile(r"졸[음려리릴린]|나른|잠")),
-    ("dizzy", re.compile(r"어지러|현기증")),
+    ("dizzy", re.compile(r"어지[러럼]|현기증")),
     ("alcohol", re.compile(r"(?<![가-힣])술(?![폰파피])|음주|알코올|과음|(?<!정)맥주|(?<!국)소주|와인")),
     ("dosage", re.compile(r"언제|얼마|몇\s*(번|알|정|회)|복용\s*(법|방법|시간)|용법|용량|먹어야|식후|식전")),
     ("interaction", re.compile(r"같이|함께|병용|다른\s*약|영양제|건강기능")),
