@@ -99,7 +99,8 @@ function resultHref() {
 function renderNav() {
   const { name, args } = parse();
   if (name === "guide" && args[0]) { try { sessionStorage.setItem(LAST_GUIDE, args[0]); } catch { /* 무시 */ } }
-  const active = Object.hasOwn(SECTION, name) ? SECTION[name] : name;
+  // 약 상세는 주소에 가이드 번호가 있을 때(#/drug/<item_seq>/<guide_id>)만 처방 결과에서 온 것이고, 없으면 검색에서 연 것으로 봅니다.
+  const active = name === "drug" && !args[1] ? "search" : Object.hasOwn(SECTION, name) ? SECTION[name] : name;
   document.getElementById("side").replaceChildren(
     h("a", { class: "brand", href: "#/" }, h("span", { class: "logo" }, icon("pill")), "필케어"),
     ...NAV.map((n) => h("a", { class: "nav-link", href: n.key === "result" ? resultHref() : n.href, "aria-current": n.key === active ? "page" : null }, icon(n.icon), n.label)),
