@@ -118,6 +118,9 @@ class TestCoreFlow(TestCase):
                 "driving_frequency": "DAILY",
                 "alcohol_frequency": "NONE",
             }
+            # 등록 전 조회는 404가 아니라 200 + null
+            empty = await client.get("/api/v1/users/me/profile", headers=headers)
+            assert empty.status_code == 200 and empty.json() is None
             no = await client.put("/api/v1/users/me/profile", headers=headers, json={**body, "consent_to_use": False})
             assert no.status_code == 400
             ok = await client.put("/api/v1/users/me/profile", headers=headers, json={**body, "consent_to_use": True})

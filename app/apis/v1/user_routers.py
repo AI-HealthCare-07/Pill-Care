@@ -43,13 +43,14 @@ async def withdraw_user_me(
     return resp
 
 
-@user_router.get("/me/profile", response_model=LifeProfileResponse)
+@user_router.get("/me/profile", response_model=LifeProfileResponse | None)
 async def get_life_profile(
     user: Annotated[User, Depends(get_request_user)],
     service: Annotated[UserManageService, Depends(UserManageService)],
-) -> LifeProfileResponse:
-    """개인 생활정보 조회 (가이드·상담 질문지 개인화에 사용)."""
-    return LifeProfileResponse.model_validate(await service.get_profile(user))
+) -> LifeProfileResponse | None:
+    """개인 생활정보 조회 (가이드·상담 질문지 개인화에 사용). 아직 등록 전이면 200 + null."""
+    profile = await service.get_profile(user)
+    return LifeProfileResponse.model_validate(profile) if profile else None
 
 
 @user_router.put("/me/profile", response_model=LifeProfileResponse)
