@@ -307,3 +307,28 @@ def test_words_inside_other_words_are_not_highlighted():
 
     assert caution_type("혈전이 생기면 이 약의 투여를 즉시 중지하고 의사와 상의한다.") is None
     assert caution_type("자기면역성 질환이 있는 환자에서 이상반응 발현기간이 길어질 수 있다.") is None
+
+
+def test_newborn_and_fetus_sentences_are_not_driving_cautions():
+    from app.services.chatbot.retrieve import caution_type
+
+    newborn = "임부의 신생아에서 다음과 같은 증상이 나타날 수 있다: 초조, 과민성, 지속적인 울음, 졸림, 수면곤란."
+    assert caution_type(newborn) is None
+    assert caution_type("태반을 통과해 태아의 반사저하, 저혈압을 유발할 수 있다.") is None
+    # 약을 먹는 사람의 증상과 운전 문장은 그대로 쓴다
+    assert caution_type("정신신경계 : 졸림, 불면증, 식욕부진이 나타날 수 있다.") is not None
+    assert caution_type("태아에 대한 위험을 알리고, 졸음이 올 수 있으므로 운전하지 않도록 한다.") is not None
+
+
+def test_newborn_sentence_gives_place_to_patient_symptom():
+    newborn = "임부의 신생아에서 다음과 같은 증상이 나타날 수 있다: 초조, 지속적인 울음, 졸림, 수면곤란."
+    patient = "정신신경계 : 졸림, 불면증, 식욕부진이 나타날 수 있다."
+    bundle = {
+        "item_seq": "1",
+        "item_name": "가상정",
+        "driving": {"code_broad": "DW-02", "warnings": []},
+        "texts": {"CAUTION": {"text_id": 1, "raw_text": f"{newborn}\n{patient}"}},
+    }
+    caution = driving_cautions(bundle)
+    assert caution is not None
+    assert [e.text for e in caution.evidence] == [patient]

@@ -301,6 +301,8 @@ _NOT_CAUTION = re.compile(
     r"진정\s*(?:작용|효과)이\s*(?:요구|필요)|다음과\s*같(?:다|았다)\s*[.:]?\s*$|"
     r"무시해도|권장\s*용량에서는\s*안전|음주운전\s*판정|운전기사"
 )
+# 약을 먹는 사람이 아니라 신생아·태아에게 나타나는 증상 ("임신후기까지 … 투여한 임부의 신생아에서 … 지속적인 울음, 졸림")
+_NEWBORN = re.compile(r"신생아에(?:서|게)|태아")
 # 운전 단어가 있어도 복용자의 운전 이야기가 아닌 문장 (운반 규정의 '운전기사', 음주운전 측정)
 _NOT_DRIVING_CONTEXT = re.compile(r"음주운전\s*판정|운전기사")
 _OTHER_SITUATION = re.compile(
@@ -380,6 +382,8 @@ def _not_caution(sentence: str) -> bool:
         return True
     if _is_driving(sentence) and classify_driving_sentence(sentence) is not None:
         return False
+    if _NEWBORN.search(sentence) and not _is_driving(sentence):
+        return True
     return bool(_NOT_CAUTION.search(sentence)) or (_is_driving(sentence) and is_no_effect(sentence))
 
 
