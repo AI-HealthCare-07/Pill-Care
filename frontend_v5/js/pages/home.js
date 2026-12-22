@@ -24,8 +24,8 @@ export default function home() {
       const url = isPdf ? null : URL.createObjectURL(f);
       return h("div", { class: "thumb" },
         isPdf ? h("div", { class: "pdf" }, icon("doc"), h("span", { class: "small" }, "PDF")) : h("img", { decoding: "async", src: url, alt: `선택한 이미지 ${i + 1}`, onload: () => URL.revokeObjectURL(url) }),
-        h("button", { type: "button", "aria-label": `${i + 1}번째 파일 삭제`, onclick: () => { files.splice(i, 1); paint(); } }, icon("x")));
-    }));
+        h("button", { type: "button", class: "thumb-x", "aria-label": `${i + 1}번째 파일 삭제`, title: "삭제", onclick: () => { files.splice(i, 1); paint(); } }, icon("x")));
+    }), files.length < MAX_FILES ? h("button", { class: "thumb thumb-add", type: "button", "aria-label": "다른 사진 추가하기", onclick: () => album.click() }, h("span", { "aria-hidden": "true" }, "+"), h("span", { class: "small" }, "사진 추가")) : null);
     thumbs.hidden = next.hidden = files.length === 0;
   }
 
@@ -117,7 +117,7 @@ export default function home() {
       onClose: () => { busy = false; next.disabled = false; },
     });
     pg.set(1);
-    const images = files.map((f) => ({ name: f.name, isPdf: f.type === "application/pdf", url: f.type === "application/pdf" ? null : URL.createObjectURL(f) }));
+    const images = files.map((f) => ({ name: f.name, isPdf: f.type === "application/pdf", file: f, url: f.type === "application/pdf" ? null : URL.createObjectURL(f) })); // file: 1차 확인에서 다시 인식할 때 씁니다
     try {
       const r = await uploadOcr(files, docType);
       state.ocr = ocrFromResponse(r, images, docType);

@@ -339,5 +339,5 @@ export default async function questions() {
       h("p", { class: "sub" }, "병원·약국에서 보여 드릴 질문지예요. AI 상담에서 담은 내용도 여기에 모여요."))),
     viewSeg,
     grid,
-    h("p", { class: "disclaimer" }, "입력한 내용은 \"저장하기\"를 누르기 전에는 화면에만 있고, 새로고침하면 사라져요. " + DISCLAIMER));
+    h("p", { class: "disclaimer" }, DISCLAIMER));
 }

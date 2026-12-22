@@ -213,6 +213,9 @@ export async function login(email, password) {
 /* ================= 생활정보 ================= */
 // 내 약: 확인(저장)된 복용 중인 약 목록 (GET /medications?active_only=true)
 export const listMyMedications = () => run("listMyMedications", [], () => request("/medications", { query: { active_only: "true" }, what: "내 약 목록" }));
+// 내 약 삭제 (DELETE /medications/{id})
+export const deleteMyMedication = (id) => run("deleteMyMedication", [id], () =>
+  request(`/medications/${encodeURIComponent(id)}`, { method: "DELETE", what: "내 약 삭제" }));
 export const getProfile = () => run("getProfile", [], () => request("/users/me/profile", { what: "생활정보 조회" }));
 export const putProfile = (body) => run("putProfile", [body], () =>
   request("/users/me/profile", { method: "PUT", body, what: "생활정보 저장" }));
