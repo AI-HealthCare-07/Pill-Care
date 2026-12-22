@@ -1,0 +1,117 @@
+name: deploy
+
+# main CI(ci.yml)가 성공하면 EC2에 자동 배포. Actions 탭에서 수동 실행도 가능
+# 필요한 Secrets: DOCKERHUB_USERNAME, DOCKERHUB_TOKEN, EC2_HOST, EC2_SSH_KEY, PROD_ENV
+# 필요한 Variables: DOMAIN (예: pill-care.duckdns.org)
+on:
+  workflow_run:
+    workflows: ["ci.yml"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    env:
+      IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/pill-care
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Set version
+        run: echo "VERSION=$(git rev-parse --short HEAD)" >> "$GITHUB_ENV"
+
+      - name: Docker login
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and push FastAPI image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: app/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ${{ env.IMAGE }}:app-${{ env.VERSION }}
+
+      - name: Prepare deploy files
+        env:
+          PROD_ENV: ${{ secrets.PROD_ENV }}
+          DOMAIN: ${{ vars.DOMAIN }}
+        run: |
+          mkdir -p deploy/nginx deploy/frontend
+          printf '%s\n' "$PROD_ENV" > deploy/.env
+          # 이미지 태그를 이번 커밋으로
+          sed -i "s/^APP_VERSION=.*/APP_VERSION=${VERSION}/" deploy/.env
+          grep -q "^APP_VERSION=${VERSION}$" deploy/.env || echo "APP_VERSION=${VERSION}" >> deploy/.env
+          cp infra/docker/docker-compose.prod.yml deploy/docker-compose.yml
+          sed -e "s/server_name .*/server_name ${DOMAIN};/" \
+              -e "s|/etc/letsencrypt/live/[^/]*|/etc/letsencrypt/live/${DOMAIN}|g" \
+              infra/nginx/prod_https.conf > deploy/nginx/default.conf
+          cp -r frontend_v5/index.html frontend_v5/css frontend_v5/js frontend_v5/img frontend_v5/vendor deploy/frontend/
+
+      - name: Set up SSH
+        env:
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$EC2_SSH_KEY" > ~/.ssh/ec2.pem
+          chmod 400 ~/.ssh/ec2.pem
+          ssh-keyscan -H "$EC2_HOST" >> ~/.ssh/known_hosts
+
+      - name: Copy files to EC2
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+        run: |
+          SSH="ssh -i $HOME/.ssh/ec2.pem ubuntu@$EC2_HOST"
+          $SSH "mkdir -p ~/project/nginx && rm -rf ~/project/frontend"
+          scp -i ~/.ssh/ec2.pem deploy/.env "ubuntu@$EC2_HOST:~/project/.env"
+          scp -i ~/.ssh/ec2.pem deploy/docker-compose.yml "ubuntu@$EC2_HOST:~/project/docker-compose.yml"
+          scp -i ~/.ssh/ec2.pem deploy/nginx/default.conf "ubuntu@$EC2_HOST:~/project/nginx/default.conf"
+          scp -i ~/.ssh/ec2.pem -r deploy/frontend "ubuntu@$EC2_HOST:~/project/frontend"
+
+      - name: Restart services on EC2
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+        run: |
+          ssh -i ~/.ssh/ec2.pem "ubuntu@$EC2_HOST" bash -s <<'REMOTE'
+          set -e
+          cd ~/project
+          # 없으면 docker가 같은 이름의 폴더를 만들어 버리므로 먼저 확인
+          if [ ! -f nginx/.htpasswd ]; then echo "nginx/.htpasswd가 없습니다 (README 배포 절차 참고)"; exit 1; fi
+          docker compose pull fastapi
+          docker compose up -d postgres redis
+          # DB 구조 변경(migration) 먼저 반영
+          docker compose run --rm --no-deps fastapi uv run --no-sync aerich upgrade
+          docker compose up -d --force-recreate fastapi
+          sleep 20
+          # fastapi가 새로 뜨면 nginx가 예전 주소를 들고 있으므로 같이 재생성
+          docker compose up -d --force-recreate nginx certbot
+          docker compose ps
+          docker image prune -af
+          REMOTE
+
+      - name: Health check
+        run: |
+          for i in 1 2 3 4 5 6; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "https://${{ vars.DOMAIN }}/api/health" || true)
+            echo "try $i: $code"
+            [ "$code" = "200" ] && exit 0
+            sleep 10
+          done
+          exit 1
+
+      - name: Remove SSH key
+        if: always()
+        run: rm -f ~/.ssh/ec2.pem
