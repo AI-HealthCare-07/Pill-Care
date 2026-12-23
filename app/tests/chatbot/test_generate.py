@@ -107,10 +107,24 @@ async def test_generate_falls_back_when_summary_is_forbidden(monkeypatch, caplog
     assert "규칙 기반으로 바꿈" in caplog.text and "복용을 중지" in caplog.text
 
 
+async def test_generate_blocks_permission_words(monkeypatch):
+    # 결론에서 대신 허락하면 규칙 답변으로 바꾸고, 행동 안내에서는 그 줄만 뺀다
+    out = AnswerOut(summary="이 약을 드신 뒤 운전할 수 있습니다 [1].", points=["쉬세요."])
+    monkeypatch.setattr(llm, "parse", AsyncMock(return_value=out))
+    g = await generate(ST, [DRUG_A], [EV_A_DROWSY], "운전 돼요?", [])
+    assert g.engine == "rule" and "운전할 수 있습니다" not in g.summary
+
+    points = ["함께 복용해도 됩니다.", "운전할 수 있는지 의사에게 확인하세요."]
+    monkeypatch.setattr(llm, "parse", AsyncMock(return_value=AnswerOut(summary="주의가 있어요 [1].", points=points)))
+    g = await generate(ST, [DRUG_A], [EV_A_DROWSY], "운전 돼요?", [])
+    assert g.summary == "주의가 있어요 [1]." and g.points == ["운전할 수 있는지 의사에게 확인하세요."]
+
+
 def test_system_prompt_names_forbidden_wording():
     from app.services.chatbot.generate import CHAT_SYSTEM
 
     assert "복용하지 마세요" in CHAT_SYSTEM and "의사, 약사와 상의하세요" in CHAT_SYSTEM
+    assert "'운전할 수 있습니다'" in CHAT_SYSTEM and "'복용해도 됩니다'" in CHAT_SYSTEM
     assert "'참고 문서'" in CHAT_SYSTEM  # 근거가 비었을 때 내부 용어를 사용자에게 말하지 않게
 
 
