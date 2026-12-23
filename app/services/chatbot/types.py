@@ -16,6 +16,9 @@ Intent = Literal[
     "dosage",
     "interaction",
     "side_effect",
+    "pregnancy",
+    "child",
+    "elderly",
     "general",
 ]
 
