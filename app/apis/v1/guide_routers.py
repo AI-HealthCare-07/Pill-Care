@@ -80,6 +80,16 @@ async def get_guide(
     return guide_dict(await service.get(user, guide_id))
 
 
+@guide_router.delete("/{guide_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_guide(
+    guide_id: int,
+    user: Annotated[User, Depends(get_request_user)],
+    service: Annotated[GuideService, Depends(GuideService)],
+) -> None:
+    """처방 결과 폐기 (가이드 화면). 본인 가이드만 삭제 가능."""
+    await service.delete(user, guide_id)
+
+
 @guide_router.post("/{guide_id}/feedback", status_code=status.HTTP_201_CREATED)
 async def guide_feedback(
     guide_id: int,
