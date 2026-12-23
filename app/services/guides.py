@@ -330,8 +330,8 @@ class GuideService:
             await self.generate(guide_id)
         finally:
             self.generator = llm_generator
-        guide = await Guide.get(id=guide_id)
-        if guide.status != JobStatus.DONE or not guide.content:
+        guide = await Guide.get_or_none(id=guide_id)  # 생성 중에 사용자가 삭제했을 수 있음
+        if guide is None or guide.status != JobStatus.DONE or not guide.content:
             return False
         guide.content = {**guide.content, "generation": {"engine": "template", "ai_pending": True}}
         await guide.save(update_fields=["content"])
@@ -368,7 +368,9 @@ class GuideService:
             content = {**guide.content, "generation": {"engine": "template", "reason": f"{type(exc).__name__}"}}
         content["generation"]["llm_ms"] = int((time.perf_counter() - started) * 1000)
         # 그 사이 기록 저장(record) 등으로 바뀐 칸은 유지
-        latest = await Guide.get(id=guide_id)
+        latest = await Guide.get_or_none(id=guide_id)
+        if latest is None:  # LLM 보강 중에 사용자가 삭제함
+            return
         for key in ("record", "prescription_summary"):
             if latest.content and key in latest.content:
                 content[key] = latest.content[key]
@@ -381,6 +383,14 @@ class GuideService:
         if guide is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="가이드를 찾을 수 없습니다.")
         return guide
+
+    async def delete(self, user: User, guide_id: int) -> None:
+        """사용자가 '처방 결과 폐기'로 지우는 가이드. 근거(GuideSource)는 같이 삭제된다.
+        피드백은 품질 평가용으로 남기되(guide 연결만 끊김) 자유 입력 의견은 개인정보일 수 있어 비운다."""
+        guide = await self.get(user, guide_id)
+        async with in_transaction():
+            await GuideFeedback.filter(guide_id=guide.id).update(comment=None)
+            await guide.delete()
 
     async def list_for_user(self, user: User, limit: int) -> list[Guide]:
         await fail_stale_guides(user_id=user.id)
