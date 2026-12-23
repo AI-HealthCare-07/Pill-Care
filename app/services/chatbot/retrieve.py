@@ -10,6 +10,7 @@ import re
 from typing import Any
 
 from app.models.drugs import DrivingWarningType
+from app.services.chatbot.population import POPULATION_INTENTS, pick_population_lines
 from app.services.chatbot.text_utils import TAG_PATTERNS, chunk_tags, space_glued, split_chunks, split_sentences
 from app.services.chatbot.types import DrivingCaution, DrugInfo, Evidence, Intent
 from app.services.chatbot.validate import DRIVING_LABELS, NOT_ANALYZED, SOURCE_NAME
@@ -260,9 +261,30 @@ def text_sentences(bundle: dict[str, Any], intent: Intent, question: str) -> lis
     return in_section
 
 
+def population_evidence(bundle: dict[str, Any], intent: Intent, question: str) -> list[Evidence]:
+    """임신/수유, 소아, 고령 질문의 근거. 관련 문장이 없으면 다른 문장으로 채우지 않고 비워 둔다."""
+    texts = bundle.get("texts", {})
+    out: list[Evidence] = []
+    for sec, text, score in pick_population_lines(raw_texts(bundle), intent, question):
+        if all(text not in e.text for e in out):
+            out.append(
+                Evidence(
+                    item_seq=bundle["item_seq"],
+                    item_name=bundle["item_name"],
+                    section=sec,
+                    text=space_glued(text),
+                    score=score,
+                    text_id=texts[sec].get("text_id"),
+                )
+            )
+    return out
+
+
 def select_evidence(bundle: dict[str, Any], intent: Intent, question: str, k: int = 4) -> list[Evidence]:
     """정형 데이터 + 원문 문장을 점수 순으로 k개.
     RAW_TEXT_INTENTS는 정형 데이터를 절반까지만 쓰고 나머지는 원문 문장(INTERACTION 우선)으로 채운다."""
+    if intent in POPULATION_INTENTS:
+        return sorted(population_evidence(bundle, intent, question), key=lambda e: e.score, reverse=True)[:k]
     facts = sorted(structured_facts(bundle, intent), key=lambda e: e.score, reverse=True)
     raws = sorted(text_sentences(bundle, intent, question), key=lambda e: e.score, reverse=True)
     if intent not in RAW_TEXT_INTENTS:

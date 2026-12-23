@@ -55,7 +55,9 @@ async def find_candidates(mention: str, limit: int = 5) -> list[DrugCandidate]:
 
 
 _TOKEN_RE = re.compile(r"[가-힣A-Za-z0-9]+")
-_PARTICLE_RE = re.compile(r"(?:이랑|하고|이나|에서|으로|랑|은|는|이|가|을|를|도|만|에|과|와|의|요)$")
+_PARTICLE_RE = re.compile(
+    r"(?:은요|는요|이요|도요|이랑|하고|이나|에서|으로|랑|은|는|이|가|을|를|도|만|에|과|와|의|요)$"
+)
 MAX_TOKENS = 12
 
 

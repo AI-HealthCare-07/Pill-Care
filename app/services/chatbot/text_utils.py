@@ -15,9 +15,14 @@ TAG_PATTERNS: dict[str, re.Pattern[str]] = {
     "food": re.compile(r"자몽|우유|커피|카페인|음식|식품|주스|쥬스|녹차"),
     "missed": re.compile(r"잊[은었]|놓[친쳤]|빠뜨|복용하지\s*못"),
     "interaction": re.compile(r"병용|함께\s*복용|다른\s*약"),
-    "pregnancy": re.compile(r"임부|임신|수유"),
-    "elderly": re.compile(r"고령|노인"),
-    "child": re.compile(r"소아|어린이|영아|유아"),
+    "pregnancy": re.compile(r"임부|임신|임산부|수유|모유"),
+    # 성분 이름 '트레티노인'의 노인은 고령자가 아니다
+    "elderly": re.compile(r"고령|(?<!티)노인(?!성)|노약자|(?:6[05]|7\d)세\s*이상"),
+    # '어린이의 손이 닿지 않는 곳에 보관', '어린이 안전용기'는 보관 방법이라 소아 복용 이야기가 아니다
+    "child": re.compile(
+        r"(?:소아|어린이|영아|(?<!수)유아|젖먹이|청소년)(?!(?:들)?의?\s*손[이에길]|\s*(?:안전|보호)\s*(?:용기|포장))"
+        r"|(?<!\d)(?:\d|1[0-8])\s*세\s*(?:미만|이하)"
+    ),
     "dose": re.compile(r"\d+\s*(mg|mL|정|캡슐|회|방울)"),
 }
 

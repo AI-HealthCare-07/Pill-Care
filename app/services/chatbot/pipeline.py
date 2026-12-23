@@ -24,7 +24,7 @@ from app.services.chatbot.types import (
     Intent,
     TurnResult,
 )
-from app.services.chatbot.understand import OVERDOSE_RE, extract, rule_extract
+from app.services.chatbot.understand import OVERDOSE_RE, extract, is_followup, rule_extract
 from app.services.chatbot.validate import (
     ASK_DRUG_ANSWER,
     EMERGENCY_ANSWER,
@@ -212,6 +212,15 @@ def _with_prescribed(
     return "\n".join(["처방전(직접 확인한 내용) 기준:", *lines, "", "공식 허가 용법:", summary])
 
 
+def _resolve_intent(state: ChatState, ex: Extraction, question: str, had_drugs: bool) -> tuple[ChatState, Intent]:
+    """이번 질문의 주제. 약은 계속 기억하지만 주제는 이어 묻는 말일 때만 앞 질문에서 이어받는다.
+    운전 질문 뒤의 '어디에 쓰는 약이에요?'를 운전 질문으로 보면 근거를 찾지 못한다."""
+    intent: Intent = ex.intent
+    if intent == "general" and state.last_intent and is_followup(question, ex, had_drugs):
+        intent = state.last_intent
+    return (state.model_copy(update={"last_intent": intent}) if ex.is_in_scope else state), intent
+
+
 async def answer_turn(
     state: ChatState,
     history: list[dict[str, Any]],
@@ -220,6 +229,7 @@ async def answer_turn(
     selected_item_seqs: list[str] | None = None,
     prescribed: dict[str, tuple[str, str]] | None = None,
 ) -> TurnResult:
+    had_drugs = bool(state.item_seqs)
     if selected_item_seqs is not None:
         state = state.model_copy(update={"item_seqs": list(dict.fromkeys(selected_item_seqs))})
 
@@ -231,7 +241,7 @@ async def answer_turn(
             update={"intent": _PRESET_INTENT[preset_id], "driving_planned": None, "driving_time": None, "symptoms": []}
         )
     state = merge(state, ex)
-    intent: Intent = ex.intent if ex.intent != "general" else (state.last_intent or "general")
+    state, intent = _resolve_intent(state, ex, question, had_drugs)
 
     # 2. 응급·과다복용
     if OVERDOSE_RE.search(question):
