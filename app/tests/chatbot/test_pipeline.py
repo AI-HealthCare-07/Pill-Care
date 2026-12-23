@@ -6,7 +6,13 @@ from app.models.chat import SafetyFlag
 from app.services.chatbot import llm
 from app.services.chatbot.pipeline import answer_turn
 from app.services.chatbot.types import ChatState
-from app.services.chatbot.validate import ASK_DRUG_ANSWER, EMERGENCY_ANSWER, NO_DRIVING_TEXT_NOTICE, OUT_OF_SCOPE_ANSWER
+from app.services.chatbot.validate import (
+    ASK_DRUG_ANSWER,
+    EMERGENCY_ANSWER,
+    NO_DRIVING_TEXT_NOTICE,
+    OUT_OF_SCOPE_ANSWER,
+    OVERDOSE_ANSWER,
+)
 from app.tests.chatbot.seed import A, B, C, E, seed_drugs
 
 
@@ -150,6 +156,21 @@ class TestPipeline(TestCase):
     async def test_overdose_routes_to_119(self):
         r = await answer_turn(ChatState(), [], "약을 한꺼번에 10알 먹었어요")
         assert "119" in r.summary and r.safety_flag == SafetyFlag.ESCALATED
+
+    async def test_overdose_by_mistake_routes_to_119(self):
+        for question in ("10알 먹었어요", "2배로 먹었어요", "실수로 두 알 먹었어요"):
+            r = await answer_turn(ChatState(item_seqs=[A]), [], question)
+            assert r.summary == OVERDOSE_ANSWER and r.safety_flag == SafetyFlag.ESCALATED, question
+
+    async def test_taking_together_question_is_not_overdose(self):
+        # 아직 먹지 않은 질문과 정상 복용일 수 있는 말은 119가 아니라 약 답변을 한다
+        for question in ("감기약이랑 한꺼번에 먹어도 돼요?", "두 알 먹었는데 운전해도 돼요?"):
+            r = await answer_turn(ChatState(item_seqs=[A]), [], question)
+            assert r.summary not in (OVERDOSE_ANSWER, EMERGENCY_ANSWER) and r.evidence, question
+
+    async def test_swelling_is_emergency_without_llm(self):
+        r = await answer_turn(ChatState(item_seqs=[A]), [], "약 먹고 입술이 부었어요")
+        assert r.summary == EMERGENCY_ANSWER and r.safety_flag == SafetyFlag.ESCALATED
 
     async def test_breathing_difficulty_is_emergency_not_refused(self):
         r = await answer_turn(ChatState(), [], "숨쉬기가 힘들어요")
