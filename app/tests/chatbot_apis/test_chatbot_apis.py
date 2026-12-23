@@ -220,6 +220,23 @@ class TestChatbotGuideLink(TestCase):
         body = (await self._ask(guide_id=guide.id, item_seqs=[C])).json()
         assert [d["item_seq"] for d in body["selected_drugs"]] == [C]
 
+    async def test_empty_item_seqs_clears_guide_drugs(self):
+        # 화면에서 상담할 약을 모두 빼면 빈 목록이 온다: 처방의 약이나 전에 고른 약이 다시 나타나지 않아야 한다
+        guide = await make_guide(self.user, [A])
+        first = (await self._ask(guide_id=guide.id, item_seqs=[])).json()
+        assert first["selected_drugs"] == [] and first["citations"] == []
+
+        sid = (await self._ask(guide_id=guide.id)).json()["chat_session_id"]
+        for url, question in ((f"{URL}/messages", "question"), (f"{URL}/voice-commands", "recognized_text")):
+            body = {
+                "chat_session_id": sid,
+                "guide_id": guide.id,
+                "item_seqs": [],
+                question: "이 약은 졸음을 유발하나요?",
+            }
+            r = (await self.client.post(url, json=body)).json()
+            assert r.get("answer") and (r["answer"] if isinstance(r["answer"], dict) else r)["selected_drugs"] == []
+
     async def test_other_users_guide_is_404(self):
         other, _ = await make_user("guide-owner@example.com")
         guide = await make_guide(other, [A])
