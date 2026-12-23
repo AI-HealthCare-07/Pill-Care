@@ -90,6 +90,14 @@ export function addCandidate(text, from) {
   return true;
 }
 
+// 후보에서 뺍니다. 질문지에서 뺐던 약이면 '뺀 약' 기록(removed)이 남아 있어 자동으로 다시 담기지 않습니다.
+export function dropCandidate(text) {
+  state.card.candidates = state.card.candidates.filter((x) => x.text !== text);
+}
+export function clearCandidates() {
+  state.card.candidates = [];
+}
+
 // 로그인·로그아웃·비회원 시작으로 사용자가 바뀌면 질문지를 비웁니다.
 // (앞 사용자의 약·증상이 남아 보이거나, 앞 사용자가 저장한 질문지 번호로 "수정"을 보내 404가 나는 것을 막습니다)
 export function resetCard() {

@@ -317,10 +317,17 @@ mark { background: color-mix(in srgb, var(--dw2) 28%, transparent); color: inher
 /* 복용약 후보 */
 .qcands { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px dashed var(--line); border-radius: 12px; background: var(--surface-2); }
 .qcands-h { font-size: .9375rem; font-weight: 700; color: var(--ink-2); }
-.qcand { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 12px 4px 8px; border: 1px solid var(--brand); border-radius: 999px; background: var(--surface); color: var(--brand); font: inherit; font-size: 1rem; font-weight: 700; cursor: pointer; }
-.qcand:hover { background: var(--brand-soft); }
-.qcand .plus { width: 22px; height: 22px; border-radius: 50%; background: var(--brand); color: var(--brand-ink); display: grid; place-items: center; line-height: 1; }
-.qcand em { font-style: normal; font-size: .8rem; font-weight: 700; color: var(--ink-2); background: var(--surface-2); border-radius: 6px; padding: 1px 7px; }
+.qcands-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.qcands-clear { flex: none; min-height: 40px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); font: inherit; font-size: .9375rem; font-weight: 700; cursor: pointer; }
+.qcand { display: inline-flex; align-items: stretch; max-width: 100%; min-height: 40px; border: 1px solid var(--brand); border-radius: 20px; background: var(--surface); color: var(--brand); overflow: hidden; }
+.qcand button { border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.qcand .qcand-add { display: inline-flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 4px 4px 8px; font-size: 1rem; font-weight: 700; text-align: left; }
+.qcand-x { flex: none; display: grid; place-items: center; width: 40px; }
+.qcand-x .ic { width: 16px; height: 16px; }
+.qcand button:focus-visible { outline-offset: -3px; }
+.qcand button:hover { background: var(--brand-soft); }
+.qcand .plus { flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--brand); color: var(--brand-ink); display: grid; place-items: center; line-height: 1; }
+.qcand em { flex: none; font-style: normal; font-size: .8rem; font-weight: 700; color: var(--ink-2); background: var(--surface-2); border-radius: 6px; padding: 1px 7px; }
 .qcard.cover { min-height: 0; }
 
 .qcard .qh { font-size: 1.25rem; font-weight: 800; line-height: 1.4; }

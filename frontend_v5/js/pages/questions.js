@@ -1,5 +1,5 @@
 import { ApiError, NotReadyError, auth, createQuestionCard, deleteAllQuestionCards, deleteQuestionCard, getProfile, listMyMedications, listQuestionCards, putProfile, updateQuestionCard } from "../api.js";
-import { CARD_KINDS, addCandidate, addToCard, autoAddInfo, autoAddMed, cardChanged, cardCount, dismissInfo, removeMed, state } from "../state.js";
+import { CARD_KINDS, addCandidate, addToCard, autoAddInfo, autoAddMed, cardChanged, cardCount, clearCandidates, dismissInfo, dropCandidate, removeMed, state } from "../state.js";
 import { DISCLAIMER, append, errorNotice, h, icon, prepNotice, toast } from "../ui.js";
 import { ALCOHOL_FREQ, DRIVING_FREQ, STALE_DAYS, daysSince, fmtDate, keepLifeChecked, lifeCheckedAt } from "./me.js";
 // 비어 있는 자리(null·false)를 "null" 글자로 찍지 않도록, 지우고 append로 다시 채웁니다
@@ -106,11 +106,19 @@ export default async function questions() {
             onclick: () => { if (kind === "meds") removeMed(i); else { if (it.from === "me") dismissInfo(kind, it.text); card[kind].splice(i, 1); cardChanged(); } paint(); renderPreview(); } }, icon("x")))));
       if (cands) {
         fill(cands, ...(card.candidates.length ? [
-          h("div", { class: "qcands-h" }, "후보 약 (눌러서 추가 · 뺀 약도 여기서 다시 넣을 수 있어요)"),
+          h("div", { class: "qcands-top" },
+            h("div", { class: "qcands-h" }, "후보 약 (누르면 추가, ✕를 누르면 후보에서 빠져요)"),
+            card.candidates.length > 1 ? h("button", { class: "qcands-clear", type: "button", onclick: () => {
+              if (!confirm(`후보 약 ${card.candidates.length}개를 모두 뺄까요? 복용 중인 약은 그대로예요.`)) return;
+              clearCandidates(); paint();
+            } }, "모두 빼기") : null),
           h("div", { class: "qchips" }, card.candidates.map((c, i) =>
-            h("button", { class: "qcand", type: "button", onclick: () => {
-              card.candidates.splice(i, 1); addToCard("meds", c.text, c.from); paint(); renderPreview();
-            } }, h("span", { class: "plus", "aria-hidden": "true" }, "+"), c.text, h("em", null, FROM_LABEL[c.from])))),
+            h("span", { class: "qcand" },
+              h("button", { class: "qcand-add", type: "button", "aria-label": `${c.text} 질문지에 추가`, onclick: () => {
+                card.candidates.splice(i, 1); addToCard("meds", c.text, c.from); paint(); renderPreview();
+              } }, h("span", { class: "plus", "aria-hidden": "true" }, "+"), h("span", null, c.text), h("em", null, FROM_LABEL[c.from])),
+              h("button", { class: "qcand-x", type: "button", "aria-label": `${c.text} 후보에서 빼기`, title: "후보에서 빼기",
+                onclick: () => { dropCandidate(c.text); paint(); } }, icon("x"))))),
         ] : [h("p", { class: "muted small" }, "내 정보·검색·AI 상담에서 알게 된 약이 여기에 후보로 올라와요.")]));
       }
     };
