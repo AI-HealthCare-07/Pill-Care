@@ -44,3 +44,27 @@ class TestClovaRetry(TestCase):
         with pytest.raises(httpx.HTTPStatusError):
             await client.recognize(b"img", "image/jpeg")
         assert calls == [500, 500]
+
+
+class TestClovaWebp(TestCase):
+    async def test_webp_sent_as_jpeg(self):
+        # CLOVA는 WebP를 받지 않아 400이 났다 (배포 서버 document 26). 보내기 전에 JPEG로 바꾼다
+        import io
+
+        from PIL import Image
+
+        buf = io.BytesIO()
+        Image.new("RGB", (40, 20), "white").save(buf, "WEBP")
+        sent: dict = {}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            body = request.read()
+            sent["is_jpeg"] = b"\xff\xd8\xff" in body
+            sent["format_jpg"] = b'\\"format\\": \\"jpg\\"' in body or b'"format": "jpg"' in body
+            sent["no_webp"] = b"RIFF" not in body
+            return httpx.Response(200, json=PAYLOAD)
+
+        client = ClovaOcrClient("https://clova.test/general", "secret", transport=httpx.MockTransport(handler))
+        output = await client.recognize(buf.getvalue(), "image/webp")
+        assert sent == {"is_jpeg": True, "format_jpg": True, "no_webp": True}
+        assert "코푸" in output.full_text
