@@ -556,3 +556,12 @@ html body[data-page="guide"] .gauge .gz.on path:first-child { stroke: rgba(255, 
 @media (hover: hover) { .btn.danger-ghost:not([disabled]):hover { background: var(--dw1-bg); } }
 .btn.is-in-card { background: color-mix(in srgb, var(--tag-saved, #648A73) 14%, var(--surface)); border-color: color-mix(in srgb, var(--tag-saved, #648A73) 45%, var(--line)); color: var(--ink); }
 .btn.is-in-card .ic { color: var(--tag-saved, #648A73); }
+
+/* 1차 확인으로 돌아가기: 모바일은 약 검색 버튼 위, 웹(약 검색 버튼 없음)은 오른쪽 아래 */
+.fab-resume { position: fixed; z-index: 30; right: 16px; bottom: 16px; display: inline-flex; align-items: center; gap: 8px; height: 52px; padding: 0 18px 0 16px; border-radius: 999px; background: var(--btn); color: var(--btn-ink); font-weight: 700; font-size: .9375rem; text-decoration: none; box-shadow: 0 6px 18px rgba(8, 16, 36, .28); }
+.fab-resume[hidden], body.bare .fab-resume { display: none; }
+.fab-resume .ic { width: 22px; height: 22px; }
+@media (max-width: 899px) {
+  .fab-resume { bottom: calc(var(--tab-h, 64px) + 80px + env(safe-area-inset-bottom)); }
+  .fab-resume.solo { bottom: calc(var(--tab-h, 64px) + 16px + env(safe-area-inset-bottom)); }
+}
