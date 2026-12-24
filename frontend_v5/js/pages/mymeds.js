@@ -1,12 +1,12 @@
 import { ApiError, NotReadyError, deleteMyMedication, getProfile, listMyMedications, putProfile } from "../api.js";
-import { addToCard, cardChanged, forgetMed, removeMed, state } from "../state.js";
+import { addToCard, cardChanged, cardText, forgetMed, removeMed, state } from "../state.js";
 import { DISCLAIMER, errorNotice, fmtDate, h, icon, prepNotice, toast } from "../ui.js";
 
 // 내 약: 내 정보에 등록된 약을 한곳에서 봅니다.
 //  1) 처방 결과에서 확인을 마친 복용 중인 약 (서버 복약 목록)
 //  2) 내 정보에 적어 둔 함께 먹는 약·건강기능식품
 // 질문지에 담긴 약은 표시되고, 아직 안 담긴 약은 "질문지에 담기"로 바로 넣을 수 있어요.
-const inCard = (name) => state.card.meds.some((x) => x.text === name);
+const inCard = (name) => state.card.meds.some((x) => x.text === cardText(name));
 
 function doseText(m) {
   const per = m.dose_per_time != null ? `1회 ${Number(m.dose_per_time)}${m.dose_unit || ""}` : "";
@@ -27,7 +27,7 @@ function cardButton(name, from) {
   };
   btn.addEventListener("click", () => {
     if (inCard(name)) {
-      removeMed(state.card.meds.findIndex((x) => x.text === name));
+      removeMed(state.card.meds.findIndex((x) => x.text === cardText(name)));
       toast("질문지에서 뺐어요");
     } else if (addToCard("meds", name, from)) { toast("질문지에 담았어요"); cardChanged(); }
     paint();

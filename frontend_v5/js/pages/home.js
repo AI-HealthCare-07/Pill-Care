@@ -1,10 +1,9 @@
 import { ApiError, NotReadyError, uploadOcr } from "../api.js";
-import { manualOcr, ocrFromResponse, state } from "../state.js";
+import { MAX_FILES, manualOcr, ocrFromResponse, state } from "../state.js";
 import { DISCLAIMER, h, icon, toast } from "../ui.js";
 import { openProgress, settleRoute } from "../progress.js";
 import { glideTo } from "../scroll.js";
 
-const MAX_FILES = 5;
 const MAX_MB = 10;
 const OK_TYPES = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
 

@@ -13,11 +13,17 @@ export const state = {
   card: { meds: [], allergies: [], symptoms: [], candidates: [], removed: [], dismissed: [], savedId: null, savedAt: null, savedLife: null, prefilled: false, rxId: null }, // 진료 질문지. savedId·savedAt = 지금 보고 있는 저장한 질문지, savedLife = 그 질문지에 저장된 생활 습관. candidates = 복용약 후보(내 정보·검색), removed = 사용자가 질문지에서 뺀 약(다시 자동으로 담지 않음)
 };
 
+// 한 번에 올릴 수 있는 사진 수 (서버 UPLOAD_MAX_FILES와 같게)
+export const MAX_FILES = 5;
+
+// 질문지에 저장하는 글 모양(공백 정리, 60자). 담긴 항목인지 비교할 때도 같은 모양으로 바꿔서 봅니다.
+export const cardText = (text) => String(text || "").replace(/\s+/g, " ").trim().slice(0, 60);
+
 // 진료 질문지(#/questions)에 항목 추가. 챗봇·가이드·내 정보·직접 입력 어디서든 같은 함수를 씁니다.
 // kind: meds | allergies | symptoms, from: user | chat | guide | me | search
 export const CARD_KINDS = { meds: "복용 중인 약", allergies: "알러지", symptoms: "증상" };
 export function addToCard(kind, text, from = "user") {
-  const t = String(text || "").replace(/\s+/g, " ").trim().slice(0, 60);
+  const t = cardText(text);
   const list = state.card[kind];
   if (!t || !list) return false;
   if (list.some((x) => x.text === t)) return false; // 중복 방지
@@ -31,7 +37,7 @@ export function addToCard(kind, text, from = "user") {
 // 처방 결과·AI 상담에서 나온 약은 질문지의 "복용 중인 약"에 자동으로 담습니다. (사용자가 뺀 약은 다시 담지 않아요)
 // rx = 약이 나온 처방(가이드) id. 새 처방이 오면 이전 처방에서 담긴 약·후보를 비우고 새 처방 약만 남깁니다. (내 정보·복약 기록 약은 그대로)
 export function autoAddMed(text, from, rx = null) {
-  const t = String(text || "").replace(/\s+/g, " ").trim().slice(0, 60);
+  const t = cardText(text);
   const c = state.card;
   if (rx != null) {
     rx = String(rx);
@@ -51,7 +57,7 @@ export function autoAddMed(text, from, rx = null) {
 }
 // 내 정보에서 가져오는 알러지·증상을 질문지에 자동으로 담습니다. 사용자가 뺀 항목은 다시 담지 않아요.
 export function autoAddInfo(kind, text, from) {
-  const t = String(text || "").replace(/\s+/g, " ").trim().slice(0, 60);
+  const t = cardText(text);
   if (!t || state.card.dismissed.includes(`${kind}:${t}`)) return false;
   return addToCard(kind, t, from);
 }
@@ -71,7 +77,7 @@ export function removeMed(index) {
 
 // 내 약에서 삭제한 약: 질문지의 약 목록·후보에서도 완전히 뺍니다 (나중에 다시 등록하면 자동으로 담길 수 있게 '뺀 약' 기록도 지웁니다).
 export function forgetMed(name) {
-  const c = state.card, t = String(name || "").replace(/\s+/g, " ").trim();
+  const c = state.card, t = cardText(name);
   if (!t) return;
   c.meds = c.meds.filter((x) => x.text !== t);
   c.candidates = c.candidates.filter((x) => x.text !== t);
@@ -81,7 +87,7 @@ export function forgetMed(name) {
 
 // 복용약 후보: 내 정보·검색에서 알게 된 약 이름. 질문지에는 사용자가 골라서 넣습니다.
 export function addCandidate(text, from) {
-  const t = String(text || "").replace(/\s+/g, " ").trim().slice(0, 60);
+  const t = cardText(text);
   const c = state.card;
   if (!t || c.candidates.some((x) => x.text === t) || c.meds.some((x) => x.text === t)) return false;
   c.candidates.push({ text: t, from });

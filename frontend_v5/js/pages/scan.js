@@ -1,5 +1,5 @@
 import { ApiError, NotReadyError, analyzeDriving, confirmOcrItems, generateGuide, getDrug, searchDrugs, uploadOcr } from "../api.js";
-import { blankItem, ocrFromResponse, persistResult, state, toConfirmedItem } from "../state.js";
+import { MAX_FILES, blankItem, ocrFromResponse, persistResult, state, toConfirmedItem } from "../state.js";
 import { cautionGroupNodes, groupCautions } from "./raw-drawer.js";
 import { errorNotice, h, icon, openImageViewer, prepNotice, srcLabel, toast } from "../ui.js";
 import { openProgress, settleRoute } from "../progress.js";
@@ -328,8 +328,11 @@ export default function scan() {
   reBtn.addEventListener("click", reocr);
   const addInput = h("input", { type: "file", accept: "image/jpeg,image/png,image/webp", multiple: true, class: "sr", tabindex: "-1", "aria-label": "사진 추가" });
   addInput.addEventListener("change", () => {
-    for (const f of addInput.files) { if (o.images.length < 10) o.images.push({ name: f.name, isPdf: false, file: f, url: URL.createObjectURL(f) }); }
-    addInput.value = ""; imagesChanged = true; paintThumbs();
+    const room = Math.max(0, MAX_FILES - o.images.length), picked = [...addInput.files];
+    if (picked.length > room) toast(`최대 ${MAX_FILES}장까지 올릴 수 있어요.`);
+    for (const f of picked.slice(0, room)) o.images.push({ name: f.name, isPdf: false, file: f, url: URL.createObjectURL(f) });
+    addInput.value = "";
+    if (room && picked.length) { imagesChanged = true; paintThumbs(); }
   });
   function paintThumbs() {
     thumbsBox.replaceChildren(...o.images.map((im, i) => h("div", { class: "thumb" },
@@ -338,7 +341,7 @@ export default function scan() {
           h("img", { decoding: "async", src: im.url, alt: `올린 사진 ${i + 1}` }), h("span", { class: "thumb-zoom", "aria-hidden": "true" }, icon("search"))),
       h("button", { class: "thumb-x", type: "button", "aria-label": `사진 ${i + 1} 삭제`, title: "사진 삭제",
         onclick: () => { if (im.url) URL.revokeObjectURL(im.url); o.images.splice(i, 1); imagesChanged = true; paintThumbs(); } }, icon("x")))),
-      h("button", { class: "thumb thumb-add", type: "button", "aria-label": "사진 추가하기", onclick: () => addInput.click() }, h("span", { "aria-hidden": "true" }, "+"), h("span", { class: "small" }, "사진 추가")),
+      o.images.length < MAX_FILES ? h("button", { class: "thumb thumb-add", type: "button", "aria-label": "사진 추가하기", onclick: () => addInput.click() }, h("span", { "aria-hidden": "true" }, "+"), h("span", { class: "small" }, "사진 추가")) : null,
       addInput);
     reBtn.hidden = !imagesChanged;
   }
