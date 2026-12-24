@@ -4,8 +4,8 @@ from tortoise.contrib.test import TestCase
 
 from app.models.chat import SafetyFlag
 from app.services.chatbot import llm
-from app.services.chatbot.pipeline import answer_turn
-from app.services.chatbot.types import ChatState
+from app.services.chatbot.pipeline import MAX_EVIDENCE, _keep_every_drug, _with_caution_evidence, answer_turn
+from app.services.chatbot.types import ChatState, DrivingCaution, Evidence
 from app.services.chatbot.validate import (
     ASK_DRUG_ANSWER,
     EMERGENCY_ANSWER,
@@ -14,6 +14,39 @@ from app.services.chatbot.validate import (
     OVERDOSE_ANSWER,
 )
 from app.tests.chatbot.seed import A, B, C, E, seed_drugs
+
+
+def _evidence(seq: str, n: int, score: float = 1.0) -> Evidence:
+    return Evidence(item_seq=seq, item_name=seq, section="CAUTION", text=f"{seq} 문장 {n}", score=score)
+
+
+def test_every_drug_keeps_evidence_when_many_drugs():
+    # 약이 4개 이상이면 마지막 자리를 서로 덮어써서 근거가 없는 약이 생기던 문제
+    for count in (4, 6, 8):
+        seqs = [f"약{i}" for i in range(count)]
+        out = _keep_every_drug([_evidence(s, n) for s in seqs for n in range(4)])
+        assert {e.item_seq for e in out} == set(seqs) and len(out) == max(MAX_EVIDENCE, count)
+
+
+def test_few_drugs_keep_top_evidence_in_order():
+    found = [_evidence("가", n) for n in range(4)] + [_evidence("나", n) for n in range(4)]
+    assert _keep_every_drug(found) == found[:MAX_EVIDENCE]
+
+
+def test_every_drug_keeps_caution_sentence_when_many_drugs():
+    seqs = [f"약{i}" for i in range(5)]
+    cautions = [
+        DrivingCaution(
+            item_seq=s,
+            item_name=s,
+            driving_class="DW-02",
+            driving_label="",
+            evidence=[_evidence(s, 1), _evidence(s, 2)],
+        )
+        for s in seqs
+    ]
+    out = _with_caution_evidence(cautions, [_evidence("주의 없음 약", 1)], [*seqs, "주의 없음 약"])
+    assert {e.item_seq for e in out} == {*seqs, "주의 없음 약"}
 
 
 class TestPipeline(TestCase):
@@ -51,6 +84,16 @@ class TestPipeline(TestCase):
         assert "번호로 골라" in r1.summary
         r2 = await answer_turn(r1.state, [], "2번")
         assert r2.state.item_seqs == [E] and r2.evidence and r2.state.pending_candidates == []
+
+    async def test_choice_answers_the_question_asked_before(self):
+        # '2번'이 아니라 번호를 묻기 전 질문으로 근거를 찾고 LLM에 넘긴다
+        question = "테스트코감 먹으면 졸려요?"
+        r1 = await answer_turn(ChatState(), [], question)
+        assert r1.state.pending_question == question
+        llm.parse = AsyncMock(return_value=None)
+        r2 = await answer_turn(r1.state, [], "2번")
+        assert question in llm.parse.await_args.args[1]
+        assert r2.state.pending_question == ""
 
     async def test_two_drugs_in_one_question(self):
         r = await answer_turn(ChatState(), [], "테스트코감정이랑 테스트소화정 같이 먹어도 돼요?")
