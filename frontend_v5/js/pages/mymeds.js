@@ -62,22 +62,28 @@ function guideRow(g) {
   const date = fmtDate(g.created_at);
   const body = h("div", { class: "stack med-body", "aria-live": "polite" });
   const li = h("li");
-  const del = h("button", { class: "btn ghost danger-ghost", type: "button" }, icon("x"), "처방 결과 삭제");
+  const del = h("button", { class: "btn ghost danger-ghost", type: "button" }, "결과 삭제");
   del.addEventListener("click", async () => {
-    if (!confirm(`${date} 처방 결과를 서버에서 삭제할까요? 지우면 되돌릴 수 없어요.`)) return;
+    if (!confirm(`${date} 처방 결과를 서버에서 삭제할까요? 이 결과로 추가된 복용 중인 약도 함께 지워지고, 되돌릴 수 없어요.`)) return;
     del.disabled = true;
     try {
+      // 함께 지워진 약은 진료 질문지에서도 빼야 해서, 삭제 전후의 복용 목록을 비교합니다 (조회에 실패해도 삭제는 진행)
+      const names = () => listMyMedications().then((r) => (r || []).map((m) => (m.drug && m.drug.item_name) || m.raw_name)).catch(() => null);
+      const before = await names();
       await discardGuide(g.guide_id);
       forgetGuide(g.guide_id);
-      const ul = li.parentElement;
-      li.remove();
+      const after = await names();
+      if (before && after) before.filter((n) => !after.includes(n)).forEach(forgetMed);
       toast("처방 결과를 삭제했어요");
-      if (ul && !ul.children.length) ul.replaceWith(h("p", { class: "muted" }, "저장된 처방 결과가 없어요."));
+      window.dispatchEvent(new HashChangeEvent("hashchange")); // 복용 중인 약 목록까지 다시 그립니다
     } catch (e) {
       del.disabled = false;
       toast(e instanceof NotReadyError ? "서버에 연결하지 못했어요. 잠시 뒤 다시 시도해 주세요." : (e instanceof ApiError ? e.message : "삭제하지 못했어요."));
     }
   });
+
+  // 서랍 아래 한 줄: 결과 보기(완성된 결과만) - 결과 삭제
+  const view = g.status === "DONE" ? h("a", { class: "btn secondary", href: `#/guide/${encodeURIComponent(g.guide_id)}` }, "결과 보기") : null;
 
   let loaded = false, loading = false;
   async function load() {
@@ -99,7 +105,7 @@ function guideRow(g) {
       content = errorNotice(e instanceof ApiError ? e.message : "약 목록을 불러오지 못했어요. 닫았다가 다시 열어 주세요.");
     }
     loading = false;
-    body.replaceChildren(content, h("div", null, del));
+    body.replaceChildren(content, h("div", { class: "row guide-actions" }, view, del));
   }
 
   li.append(h("details", { class: "med-more", ontoggle: (e) => { if (e.target.open) load(); } },
@@ -107,7 +113,6 @@ function guideRow(g) {
       h("div", { class: "grow" },
         h("div", { class: "name" }, `${date} 처방 결과`),
         g.status === "DONE" ? null : h("div", { class: "meta" }, g.status === "FAILED" ? "만들지 못했어요" : "만드는 중이에요")),
-      g.status === "DONE" ? h("a", { class: "btn secondary", href: `#/guide/${encodeURIComponent(g.guide_id)}` }, "결과 보기") : null,
       icon("chevron", "go")),
     body));
   return li;
@@ -174,10 +179,11 @@ export default async function mymeds() {
           h("div", { class: "row med-actions" }, cardButton(t, "me"), deleteButton(t, remove, li))));
         return li;
       }))
-      : h("p", { class: "muted" }, "내 정보에 등록된 함께 먹는 약이 없어요."),
-    h("a", { class: "btn ghost", href: "#/me" }, "내 정보에서 확인하기"));
+      : h("p", { class: "muted" }, "내 정보에 등록된 함께 먹는 약이 없어요."));
 
   return h("div", { class: "stack", style: "max-width:720px" }, back, head, medsSection, guideSection, suppSection,
-    h("div", { class: "row" }, h("a", { class: "btn", href: "#/questions" }, icon("doc"), "진료 질문지 보기")),
+    h("div", { class: "mm-links" },
+      h("a", { class: "btn ghost", href: "#/me" }, "내 정보에서 확인하기"),
+      h("a", { class: "btn", href: "#/questions" }, icon("doc"), "진료 질문지 보기")),
     h("p", { class: "disclaimer" }, DISCLAIMER));
 }

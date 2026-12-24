@@ -565,3 +565,11 @@ html body[data-page="guide"] .gauge .gz.on path:first-child { stroke: rgba(255, 
   .fab-resume { bottom: calc(var(--tab-h, 64px) + 80px + env(safe-area-inset-bottom)); }
   .fab-resume.solo { bottom: calc(var(--tab-h, 64px) + 16px + env(safe-area-inset-bottom)); }
 }
+
+/* 내 약 처방 결과 서랍: 결과 보기·결과 삭제를 글씨에 맞는 크기로 오른쪽에 */
+html body .guide-actions { justify-content: flex-end; }
+html body .guide-actions .btn { width: auto; min-width: 0; min-height: 36px; height: 36px; padding: 0 14px; justify-content: center; }
+
+/* 내 약 맨 아래: 내 정보·진료 질문지 버튼을 같은 크기로 한 줄에 */
+html body .mm-links { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+html body .mm-links .btn { width: 100%; min-width: 0; height: 48px; min-height: 48px; padding: 0 8px; justify-content: center; white-space: nowrap; font-size: .9375rem; }
