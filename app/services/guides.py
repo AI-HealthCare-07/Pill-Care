@@ -248,6 +248,20 @@ async def _target_medications(user: User, medication_ids: list[int] | None) -> l
     return meds
 
 
+def _medication_ids(guide: Guide) -> set[int]:
+    return {m["medication_id"] for m in (guide.input_snapshot or {}).get("medications", [])}
+
+
+async def _delete_orphan_medications(user: User, deleted: Guide) -> None:
+    """지운 처방 결과에 들어 있던 복용 중인 약을 함께 지운다. 남은 다른 결과에도 있는 약은 둔다.
+    (실패한 결과는 사용자에게 약을 보여 주지 않으므로 약을 남기는 근거로 치지 않는다)"""
+    ids = _medication_ids(deleted)
+    for other in await Guide.filter(user_id=user.id).exclude(status=JobStatus.FAILED):
+        ids -= _medication_ids(other)
+    if ids:
+        await Medication.filter(id__in=list(ids), user_id=user.id).delete()
+
+
 class GuideService:
     def __init__(self) -> None:
         self.generator: GuideGenerator = get_guide_generator()
@@ -330,8 +344,8 @@ class GuideService:
             await self.generate(guide_id)
         finally:
             self.generator = llm_generator
-        guide = await Guide.get(id=guide_id)
-        if guide.status != JobStatus.DONE or not guide.content:
+        guide = await Guide.get_or_none(id=guide_id)  # 생성 중에 사용자가 삭제했을 수 있음
+        if guide is None or guide.status != JobStatus.DONE or not guide.content:
             return False
         guide.content = {**guide.content, "generation": {"engine": "template", "ai_pending": True}}
         await guide.save(update_fields=["content"])
@@ -368,7 +382,9 @@ class GuideService:
             content = {**guide.content, "generation": {"engine": "template", "reason": f"{type(exc).__name__}"}}
         content["generation"]["llm_ms"] = int((time.perf_counter() - started) * 1000)
         # 그 사이 기록 저장(record) 등으로 바뀐 칸은 유지
-        latest = await Guide.get(id=guide_id)
+        latest = await Guide.get_or_none(id=guide_id)
+        if latest is None:  # LLM 보강 중에 사용자가 삭제함
+            return
         for key in ("record", "prescription_summary"):
             if latest.content and key in latest.content:
                 content[key] = latest.content[key]
@@ -381,6 +397,15 @@ class GuideService:
         if guide is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="가이드를 찾을 수 없습니다.")
         return guide
+
+    async def delete(self, user: User, guide_id: int) -> None:
+        """사용자가 '처방 결과 폐기'로 지우는 가이드. 근거(GuideSource)는 같이 삭제된다.
+        피드백은 품질 평가용으로 남기되(guide 연결만 끊김) 자유 입력 의견은 개인정보일 수 있어 비운다."""
+        guide = await self.get(user, guide_id)
+        async with in_transaction():
+            await GuideFeedback.filter(guide_id=guide.id).update(comment=None)
+            await guide.delete()
+            await _delete_orphan_medications(user, guide)
 
     async def list_for_user(self, user: User, limit: int) -> list[Guide]:
         await fail_stale_guides(user_id=user.id)

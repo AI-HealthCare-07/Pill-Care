@@ -343,10 +343,8 @@ export const getGuide = (id) => run("getGuide", [id], async () =>
 
 // 처방 결과 이력(서버 저장)과 폐기 (사용자가 원할 때)
 export const listGuides = () => run("listGuides", [], () => request("/guides", { query: { limit: 20 }, what: "처방 결과 목록" }));
-// 서버에 삭제 API(DELETE /guides/{id})가 없으면 이 기기의 화면 기록만 지우고 넘어갑니다.
 export const discardGuide = (id) => run("discardGuide", [id], () =>
-  request(`/guides/${encodeURIComponent(id)}`, { method: "DELETE", what: "처방 결과 폐기" })
-    .catch((e) => { if (e instanceof NotReadyError) return { detail: "local-only" }; throw e; }));
+  request(`/guides/${encodeURIComponent(id)}`, { method: "DELETE", what: "처방 결과 폐기" }));
 
 // 가이드 평가 (👍/👎 + 이유). 프롬프트 버전별로 모아 개선에 사용
 export const sendGuideFeedback = (id, body) => run("sendGuideFeedback", [id, body], () =>

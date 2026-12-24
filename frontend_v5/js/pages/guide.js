@@ -93,7 +93,7 @@ export default async function guide({ args }) {
   function discardBox(guideId) {
     const msg = h("div", { "aria-live": "polite" });
     const ask = h("div", { class: "row", hidden: true },
-      h("span", { class: "small" }, "이 처방 결과를 서버에서 지울까요? 지우면 되돌릴 수 없어요."),
+      h("span", { class: "small" }, "이 처방 결과를 서버에서 지울까요? 이 결과로 추가된 복용 중인 약도 함께 지워지고, 되돌릴 수 없어요."),
       h("button", { class: "btn danger", type: "button", onclick: async (e) => {
         e.currentTarget.disabled = true;
         try { await discardGuide(guideId); forgetResult(); location.hash = "#/"; }

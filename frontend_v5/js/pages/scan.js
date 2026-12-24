@@ -1,5 +1,5 @@
 import { ApiError, NotReadyError, analyzeDriving, confirmOcrItems, generateGuide, getDrug, searchDrugs, uploadOcr } from "../api.js";
-import { MAX_FILES, blankItem, ocrFromResponse, persistResult, state, toConfirmedItem } from "../state.js";
+import { MAX_FILES, blankItem, keepScan, ocrFromResponse, persistResult, state, toConfirmedItem } from "../state.js";
 import { cautionGroupNodes, groupCautions } from "./raw-drawer.js";
 import { errorNotice, h, icon, openImageViewer, prepNotice, srcLabel, toast } from "../ui.js";
 import { openProgress, settleRoute } from "../progress.js";
@@ -272,6 +272,8 @@ export default function scan() {
       guide.prescription_summary = { ...(guide.prescription_summary || {}), hospital_name: o.hospital_name.trim() || undefined, prescribed_date: o.prescribed_date || undefined, otc: o.otc || undefined };
       state.analysis = analysis;
       state.guide = guide;
+      o.done = true; // 결과까지 마쳤으니 "돌아가기" 버튼을 띄우지 않습니다
+      keepScan(); // 제출한 1차 확인 내용은 저장소에서 지움
       persistResult(); // 새로고침하거나 껐다 켜도 결과를 다시 볼 수 있게 기억
       await pg.finish(); // 마지막 단계를 보여 준 뒤 결과 화면으로 자연스럽게 전환
       location.hash = `#/guide/${encodeURIComponent(guide.guide_id)}`;
@@ -344,6 +346,7 @@ export default function scan() {
       o.images.length < MAX_FILES ? h("button", { class: "thumb thumb-add", type: "button", "aria-label": "사진 추가하기", onclick: () => addInput.click() }, h("span", { "aria-hidden": "true" }, "+"), h("span", { class: "small" }, "사진 추가")) : null,
       addInput);
     reBtn.hidden = !imagesChanged;
+    keepScan(); // 새로고침해도 입력 내용과 사진이 남게
   }
   paintThumbs();
   const q = o.quality;

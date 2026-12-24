@@ -2,7 +2,7 @@ from httpx import ASGITransport, AsyncClient
 from tortoise.contrib.test import TestCase
 
 from app.main import app
-from app.models.guides import GuideSource
+from app.models.guides import GuideFeedback, GuideSource
 from app.models.users import User, UserRole
 from app.tests.helpers import demo_headers, seed_sample, signup_and_login, upload_prescription
 
@@ -89,6 +89,31 @@ class TestSpecFlow(TestCase):
                 json={"rating": "DOWN", "reason": "HARD_TO_UNDERSTAND"},
             )
             assert fb.status_code == 201
+
+    async def test_guide_delete(self):
+        # 가이드 화면 '처방 결과 폐기'가 DELETE /guides/{id}를 부르는데 API가 없어(405) 서버에 그대로 남던 문제
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            headers = await demo_headers(client)
+            other = await demo_headers(client)
+            await confirmed_meds(client, headers)
+            gid = (await client.post("/api/v1/guides", headers=headers, json={})).json()["guide_id"]
+            await client.post(
+                f"/api/v1/guides/{gid}/feedback", headers=headers, json={"rating": "DOWN", "comment": "개인 메모"}
+            )
+
+            # 다른 사용자는 못 지움
+            assert (await client.delete(f"/api/v1/guides/{gid}", headers=other)).status_code == 404
+
+            r = await client.delete(f"/api/v1/guides/{gid}", headers=headers)
+            assert r.status_code == 204
+            assert (await client.get(f"/api/v1/guides/{gid}", headers=headers)).status_code == 404
+            assert gid not in [g["guide_id"] for g in (await client.get("/api/v1/guides", headers=headers)).json()]
+            assert await GuideSource.filter(guide_id=gid).count() == 0
+            # 피드백 행은 품질 평가용으로 남고, 자유 입력 의견만 비움
+            fb = await GuideFeedback.get(rating="DOWN")
+            assert fb.guide_id is None and fb.comment is None  # type: ignore[attr-defined]
+            # 두 번 지우면 404
+            assert (await client.delete(f"/api/v1/guides/{gid}", headers=headers)).status_code == 404
 
     async def test_consultation_and_export(self):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
