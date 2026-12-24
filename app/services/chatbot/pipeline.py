@@ -31,6 +31,7 @@ from app.services.chatbot.validate import (
     OUT_OF_SCOPE_ANSWER,
     OVERDOSE_ANSWER,
     finalize,
+    no_evidence_notices,
     required_notices,
 )
 
@@ -288,7 +289,7 @@ async def answer_turn(
     # 8. 생성 → 안전 고지
     infos = [drug_info(b) for b in bundles]
     gen = await generate(state, infos, evidence, asked, history, intent=intent)
-    notices = required_notices(infos, intent)
+    notices = required_notices(infos, intent) + no_evidence_notices(infos, intent, {e.item_seq for e in evidence})
     if not_found:
         names = ", ".join(f"'{n}'" for n in not_found)
         notices.append(f"{names}{josa(names, '은', '는')} 식약처 자료에서 찾지 못해 이번 답변에서 제외했어요.")

@@ -18,6 +18,9 @@ NO_DRIVING_TEXT_NOTICE = (
     "운전해도 안전하다는 뜻은 아니므로 졸리거나 어지러우면 운전을 멈추고 의사·약사에게 확인하세요."
 )
 NOT_ANALYZED_NOTICE = "아직 운전 주의 분석 전인 약이에요. 운전해도 안전하다는 뜻은 아니므로 의사·약사에게 확인하세요."
+NO_EVIDENCE_NOTICE = (
+    "이 질문과 관련된 내용을 공식 자료에서 찾지 못했어요. 괜찮다는 뜻은 아니니 의사, 약사에게 확인하세요."
+)
 DRIVING_SAFETY_NOTICE = "주행 중 휴대전화 조작은 위험합니다. 반드시 안전한 곳에 정차한 후 이용해 주세요."
 SOURCE_NAME = "식약처 의약품개요정보(e약은요)"
 
@@ -101,6 +104,16 @@ def required_notices(drugs: list[DrugInfo], intent: Intent) -> list[str]:
     if len(drugs) <= 1:
         return list(by_notice)
     return [f"{', '.join(dict.fromkeys(names))}: {notice}" for notice, names in by_notice.items()]
+
+
+def no_evidence_notices(drugs: list[DrugInfo], intent: Intent, found_seqs: set[str]) -> list[str]:
+    """여러 약을 물었는데 일부만 근거가 있으면, 근거가 없는 약을 이름과 함께 알린다.
+    LLM이 그 약을 말없이 빼면 '이 약은 괜찮다'로 읽힌다. 모두 근거가 없으면 답 자체가 '확인되지 않습니다'라 붙이지 않고,
+    운전 질문은 required_notices가 약마다 안내하므로 뺀다."""
+    if intent in _DRIVING_INTENTS or not found_seqs:
+        return []
+    names = [d.item_name.split("(")[0] for d in drugs if d.item_seq not in found_seqs]
+    return [f"{', '.join(dict.fromkeys(names))}: {NO_EVIDENCE_NOTICE}"] if names else []
 
 
 def finalize(answer: str, notices: list[str]) -> str:

@@ -4,10 +4,12 @@ from app.services.chatbot.types import DrugInfo
 from app.services.chatbot.validate import (
     DRIVING_LABELS,
     NO_DRIVING_TEXT_NOTICE,
+    NO_EVIDENCE_NOTICE,
     NOT_ANALYZED,
     NOT_ANALYZED_NOTICE,
     finalize,
     has_forbidden,
+    no_evidence_notices,
     required_notices,
 )
 
@@ -75,6 +77,15 @@ def test_no_caution_notice_never_says_safe():
     # SAF-002: DW-04 이름이 '주의 없음'이 되어도 고지는 '안전하다는 뜻은 아님'을 유지한다
     assert "주의 없음" in NO_DRIVING_TEXT_NOTICE and "안전하다는 뜻은 아니" in NO_DRIVING_TEXT_NOTICE
     assert not has_forbidden(NO_DRIVING_TEXT_NOTICE)
+
+
+def test_drugs_without_evidence_are_named():
+    drugs = [_drug(), _drug(item_seq="2", item_name="C정(수출용)"), _drug(item_seq="3", item_name="D정")]
+    assert no_evidence_notices(drugs, "pregnancy", {"1"}) == [f"C정, D정: {NO_EVIDENCE_NOTICE}"]
+    assert no_evidence_notices(drugs, "pregnancy", {"1", "2", "3"}) == []
+    assert no_evidence_notices(drugs, "pregnancy", set()) == []  # 모두 없으면 답 자체가 '확인되지 않습니다'
+    assert no_evidence_notices(drugs, "driving", {"1"}) == []  # 운전 질문은 약마다 다른 안내가 있다
+    assert not has_forbidden(NO_EVIDENCE_NOTICE)
 
 
 def test_finalize_appends_and_does_not_duplicate():

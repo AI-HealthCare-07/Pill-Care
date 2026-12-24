@@ -10,6 +10,7 @@ from app.services.chatbot.validate import (
     ASK_DRUG_ANSWER,
     EMERGENCY_ANSWER,
     NO_DRIVING_TEXT_NOTICE,
+    NO_EVIDENCE_NOTICE,
     OUT_OF_SCOPE_ANSWER,
     OVERDOSE_ANSWER,
 )
@@ -228,6 +229,14 @@ class TestPipeline(TestCase):
     async def test_food_question_uses_structured_action_first(self):
         r = await answer_turn(ChatState(), [], "자몽 주스 마셔도 돼요?", selected_item_seqs=[A])
         assert r.evidence[0].section == "ACTION" and "자몽주스" in r.evidence[0].text
+
+    async def test_drug_without_evidence_is_mentioned(self):
+        # 자몽 이야기가 없는 약을 말없이 빼면 그 약은 괜찮다고 읽힌다
+        r = await answer_turn(ChatState(), [], "자몽 주스 마셔도 돼요?", selected_item_seqs=[A, B])
+        assert {e.item_seq for e in r.evidence if e.section == "ACTION"} == {A}
+        assert f"테스트소화정: {NO_EVIDENCE_NOTICE}" in r.summary
+        r = await answer_turn(ChatState(), [], "자몽 주스 마셔도 돼요?", selected_item_seqs=[A])
+        assert NO_EVIDENCE_NOTICE not in r.summary
 
     async def test_side_effect_question_lists_easy_terms(self):
         r = await answer_turn(ChatState(), [], "테스트두통캡슐 부작용 뭐 있어요?")
