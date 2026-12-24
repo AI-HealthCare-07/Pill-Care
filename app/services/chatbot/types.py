@@ -16,6 +16,9 @@ Intent = Literal[
     "dosage",
     "interaction",
     "side_effect",
+    "pregnancy",
+    "child",
+    "elderly",
     "general",
 ]
 
@@ -49,6 +52,7 @@ class ChatState(BaseModel):
     pending_candidates: list[DrugCandidate] = Field(default_factory=list)
     pending_mentions: list[str] = Field(default_factory=list)  # 후보 선택 뒤 이어서 찾을 약 이름
     pending_turn_drugs: list[str] = Field(default_factory=list)  # 후보를 묻기 전 같은 질문에서 확정된 약
+    pending_question: str = ""  # 후보를 묻기 전 질문 (번호를 고르면 이 질문에 답한다)
     last_intent: Intent | None = None
 
 

@@ -168,7 +168,7 @@ uv run aerich upgrade
 - 추가되는 칸: `content.overview`(전체 요약), `medication_guides[].ai_explanation`(쉬운 설명), `medication_guides[].key_points`(요점 0~3개), `content.generated_by`(`llm` 또는 `rule`). `life_guides[].body`는 사용자 생활 정보에 맞춰 다시 씁니다(제목은 그대로).
 - 문장마다 안전 검사를 합니다: 운전 가능·안전 단정, 복용 중단·용량 변경, 복용량 숫자(예: `2정`), 300자 초과면 그 문장만 버리고 템플릿 값을 씁니다. 모르는 `medication_id`나 초안에 없는 생활 가이드 제목도 버립니다.
 - LLM 호출이 실패하면 템플릿 결과에 `generated_by: "rule"`을 붙여 저장합니다.
-- `guides.model`에는 `LLM_MODEL`, `prompt_version`에는 `guide-llm-v1`이 들어가므로 템플릿 가이드와 캐시가 섞이지 않습니다.
+- `guides.model`에는 `LLM_MODEL`, `prompt_version`에는 `guide-llm-v2`이 들어가므로 템플릿 가이드와 캐시가 섞이지 않습니다.
 
 ## 알려진 한계
 - `drug_actions.action` 칸에 대상 이름이 섞인 행이 있어(예: 타이레놀정500 상호작용) `action_type`이 있으면 그것을 씁니다.

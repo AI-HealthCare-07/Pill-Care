@@ -4,10 +4,50 @@ from tortoise.contrib.test import TestCase
 
 from app.models.chat import SafetyFlag
 from app.services.chatbot import llm
-from app.services.chatbot.pipeline import answer_turn
-from app.services.chatbot.types import ChatState
-from app.services.chatbot.validate import ASK_DRUG_ANSWER, EMERGENCY_ANSWER, NO_DRIVING_TEXT_NOTICE, OUT_OF_SCOPE_ANSWER
+from app.services.chatbot.pipeline import MAX_EVIDENCE, _keep_every_drug, _with_caution_evidence, answer_turn
+from app.services.chatbot.types import ChatState, DrivingCaution, Evidence
+from app.services.chatbot.validate import (
+    ASK_DRUG_ANSWER,
+    EMERGENCY_ANSWER,
+    NO_DRIVING_TEXT_NOTICE,
+    NO_EVIDENCE_NOTICE,
+    OUT_OF_SCOPE_ANSWER,
+    OVERDOSE_ANSWER,
+)
 from app.tests.chatbot.seed import A, B, C, E, seed_drugs
+
+
+def _evidence(seq: str, n: int, score: float = 1.0) -> Evidence:
+    return Evidence(item_seq=seq, item_name=seq, section="CAUTION", text=f"{seq} 문장 {n}", score=score)
+
+
+def test_every_drug_keeps_evidence_when_many_drugs():
+    # 약이 4개 이상이면 마지막 자리를 서로 덮어써서 근거가 없는 약이 생기던 문제
+    for count in (4, 6, 8):
+        seqs = [f"약{i}" for i in range(count)]
+        out = _keep_every_drug([_evidence(s, n) for s in seqs for n in range(4)])
+        assert {e.item_seq for e in out} == set(seqs) and len(out) == max(MAX_EVIDENCE, count)
+
+
+def test_few_drugs_keep_top_evidence_in_order():
+    found = [_evidence("가", n) for n in range(4)] + [_evidence("나", n) for n in range(4)]
+    assert _keep_every_drug(found) == found[:MAX_EVIDENCE]
+
+
+def test_every_drug_keeps_caution_sentence_when_many_drugs():
+    seqs = [f"약{i}" for i in range(5)]
+    cautions = [
+        DrivingCaution(
+            item_seq=s,
+            item_name=s,
+            driving_class="DW-02",
+            driving_label="",
+            evidence=[_evidence(s, 1), _evidence(s, 2)],
+        )
+        for s in seqs
+    ]
+    out = _with_caution_evidence(cautions, [_evidence("주의 없음 약", 1)], [*seqs, "주의 없음 약"])
+    assert {e.item_seq for e in out} == {*seqs, "주의 없음 약"}
 
 
 class TestPipeline(TestCase):
@@ -45,6 +85,16 @@ class TestPipeline(TestCase):
         assert "번호로 골라" in r1.summary
         r2 = await answer_turn(r1.state, [], "2번")
         assert r2.state.item_seqs == [E] and r2.evidence and r2.state.pending_candidates == []
+
+    async def test_choice_answers_the_question_asked_before(self):
+        # '2번'이 아니라 번호를 묻기 전 질문으로 근거를 찾고 LLM에 넘긴다
+        question = "테스트코감 먹으면 졸려요?"
+        r1 = await answer_turn(ChatState(), [], question)
+        assert r1.state.pending_question == question
+        llm.parse = AsyncMock(return_value=None)
+        r2 = await answer_turn(r1.state, [], "2번")
+        assert question in llm.parse.await_args.args[1]
+        assert r2.state.pending_question == ""
 
     async def test_two_drugs_in_one_question(self):
         r = await answer_turn(ChatState(), [], "테스트코감정이랑 테스트소화정 같이 먹어도 돼요?")
@@ -151,6 +201,21 @@ class TestPipeline(TestCase):
         r = await answer_turn(ChatState(), [], "약을 한꺼번에 10알 먹었어요")
         assert "119" in r.summary and r.safety_flag == SafetyFlag.ESCALATED
 
+    async def test_overdose_by_mistake_routes_to_119(self):
+        for question in ("10알 먹었어요", "2배로 먹었어요", "실수로 두 알 먹었어요"):
+            r = await answer_turn(ChatState(item_seqs=[A]), [], question)
+            assert r.summary == OVERDOSE_ANSWER and r.safety_flag == SafetyFlag.ESCALATED, question
+
+    async def test_taking_together_question_is_not_overdose(self):
+        # 아직 먹지 않은 질문과 정상 복용일 수 있는 말은 119가 아니라 약 답변을 한다
+        for question in ("감기약이랑 한꺼번에 먹어도 돼요?", "두 알 먹었는데 운전해도 돼요?"):
+            r = await answer_turn(ChatState(item_seqs=[A]), [], question)
+            assert r.summary not in (OVERDOSE_ANSWER, EMERGENCY_ANSWER) and r.evidence, question
+
+    async def test_swelling_is_emergency_without_llm(self):
+        r = await answer_turn(ChatState(item_seqs=[A]), [], "약 먹고 입술이 부었어요")
+        assert r.summary == EMERGENCY_ANSWER and r.safety_flag == SafetyFlag.ESCALATED
+
     async def test_breathing_difficulty_is_emergency_not_refused(self):
         r = await answer_turn(ChatState(), [], "숨쉬기가 힘들어요")
         assert r.summary == EMERGENCY_ANSWER
@@ -164,6 +229,14 @@ class TestPipeline(TestCase):
     async def test_food_question_uses_structured_action_first(self):
         r = await answer_turn(ChatState(), [], "자몽 주스 마셔도 돼요?", selected_item_seqs=[A])
         assert r.evidence[0].section == "ACTION" and "자몽주스" in r.evidence[0].text
+
+    async def test_drug_without_evidence_is_mentioned(self):
+        # 자몽 이야기가 없는 약을 말없이 빼면 그 약은 괜찮다고 읽힌다
+        r = await answer_turn(ChatState(), [], "자몽 주스 마셔도 돼요?", selected_item_seqs=[A, B])
+        assert {e.item_seq for e in r.evidence if e.section == "ACTION"} == {A}
+        assert f"테스트소화정: {NO_EVIDENCE_NOTICE}" in r.summary
+        r = await answer_turn(ChatState(), [], "자몽 주스 마셔도 돼요?", selected_item_seqs=[A])
+        assert NO_EVIDENCE_NOTICE not in r.summary
 
     async def test_side_effect_question_lists_easy_terms(self):
         r = await answer_turn(ChatState(), [], "테스트두통캡슐 부작용 뭐 있어요?")

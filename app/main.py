@@ -30,4 +30,11 @@ app = FastAPI(
 )
 initialize_tortoise(app)
 
+
+@app.get("/api/health", include_in_schema=False)
+async def health() -> dict[str, str]:
+    """배포 후 확인용. 로그인 없이 서버가 떠 있는지만 알려 준다 (DB 조회 없음)."""
+    return {"status": "ok"}
+
+
 app.include_router(v1_routers)

@@ -15,11 +15,9 @@ class UserManageService:
         await user.refresh_from_db()
         return user
 
-    async def get_profile(self, user: User) -> UserLifeProfile:
-        profile = await UserLifeProfile.get_or_none(user_id=user.id)
-        if profile is None:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="등록된 생활정보가 없습니다.")
-        return profile
+    async def get_profile(self, user: User) -> UserLifeProfile | None:
+        """아직 등록하지 않았으면 None (화면은 '없음'으로 보여 줌)."""
+        return await UserLifeProfile.get_or_none(user_id=user.id)
 
     async def upsert_profile(self, user: User, data: LifeProfileRequest) -> UserLifeProfile:
         consented = await UserConsent.filter(

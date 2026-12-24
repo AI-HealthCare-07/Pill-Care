@@ -9,6 +9,7 @@ from app.models.chat import ChatSession, MessageSource
 from app.models.drugs import DrugSafetyFlag
 from app.models.guides import SourceType
 from app.services.chatbot import llm
+from app.services.chatbot.types import AnswerOut
 from app.tests.chatbot.seed import A, B, C, make_guide, make_user, seed_drugs
 
 URL = "/api/v1/chatbot"
@@ -219,9 +220,51 @@ class TestChatbotGuideLink(TestCase):
         body = (await self._ask(guide_id=guide.id, item_seqs=[C])).json()
         assert [d["item_seq"] for d in body["selected_drugs"]] == [C]
 
+    async def test_empty_item_seqs_clears_guide_drugs(self):
+        # 화면에서 상담할 약을 모두 빼면 빈 목록이 온다: 처방의 약이나 전에 고른 약이 다시 나타나지 않아야 한다
+        guide = await make_guide(self.user, [A])
+        first = (await self._ask(guide_id=guide.id, item_seqs=[])).json()
+        assert first["selected_drugs"] == [] and first["citations"] == []
+
+        sid = (await self._ask(guide_id=guide.id)).json()["chat_session_id"]
+        for url, question in ((f"{URL}/messages", "question"), (f"{URL}/voice-commands", "recognized_text")):
+            body = {
+                "chat_session_id": sid,
+                "guide_id": guide.id,
+                "item_seqs": [],
+                question: "이 약은 졸음을 유발하나요?",
+            }
+            r = (await self.client.post(url, json=body)).json()
+            assert r.get("answer") and (r["answer"] if isinstance(r["answer"], dict) else r)["selected_drugs"] == []
+
     async def test_other_users_guide_is_404(self):
         other, _ = await make_user("guide-owner@example.com")
         guide = await make_guide(other, [A])
         r = await self._ask(guide_id=guide.id)
         assert r.status_code == 404 and r.json() == {"error_detail": "해당 가이드를 찾을 수 없습니다."}
         assert not await ChatSession.filter(user_id=self.user.id).exists()
+
+    async def test_ai_generated_only_for_llm_answers(self):
+        # 규칙 기반 답(LLM 없음)은 ai_generated=False → 화면이 "AI 설명" 이름표를 붙이지 않는다
+        rule = (await self.client.post(f"{URL}/messages", json={"question": "졸려요?", "item_seqs": [A]})).json()
+        assert rule["ai_generated"] is False
+
+        async def answer_only(system, prompt, schema, **kwargs):
+            if schema is AnswerOut:
+                return AnswerOut(summary="졸음이 올 수 있어요.", points=["졸리면 운전을 미루세요."])
+            return None
+
+        llm.parse = AsyncMock(side_effect=answer_only)
+        body = (
+            await self.client.post(
+                f"{URL}/messages", json={"chat_session_id": rule["chat_session_id"], "question": "졸려요?"}
+            )
+        ).json()
+        assert body["ai_generated"] is True and body["summary"] == "졸음이 올 수 있어요."
+        hist = (await self.client.get(f"{URL}/sessions/{rule['chat_session_id']}/messages")).json()
+        assert [(m["role"], m["ai_generated"]) for m in hist["messages"]] == [
+            ("USER", False),
+            ("ASSISTANT", False),
+            ("USER", False),
+            ("ASSISTANT", True),
+        ]

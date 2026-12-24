@@ -1,5 +1,5 @@
 import { ApiError, NotReadyError, auth, createQuestionCard, deleteAllQuestionCards, deleteQuestionCard, getProfile, listMyMedications, listQuestionCards, putProfile, updateQuestionCard } from "../api.js";
-import { CARD_KINDS, addCandidate, addToCard, autoAddInfo, autoAddMed, cardChanged, cardCount, dismissInfo, removeMed, state } from "../state.js";
+import { CARD_KINDS, addCandidate, addToCard, autoAddInfo, autoAddMed, cardChanged, cardCount, clearCandidates, dismissInfo, dropCandidate, removeMed, state } from "../state.js";
 import { DISCLAIMER, append, errorNotice, h, icon, prepNotice, toast } from "../ui.js";
 import { ALCOHOL_FREQ, DRIVING_FREQ, STALE_DAYS, daysSince, fmtDate, keepLifeChecked, lifeCheckedAt } from "./me.js";
 // 비어 있는 자리(null·false)를 "null" 글자로 찍지 않도록, 지우고 append로 다시 채웁니다
@@ -106,11 +106,19 @@ export default async function questions() {
             onclick: () => { if (kind === "meds") removeMed(i); else { if (it.from === "me") dismissInfo(kind, it.text); card[kind].splice(i, 1); cardChanged(); } paint(); renderPreview(); } }, icon("x")))));
       if (cands) {
         fill(cands, ...(card.candidates.length ? [
-          h("div", { class: "qcands-h" }, "후보 약 (눌러서 추가 · 뺀 약도 여기서 다시 넣을 수 있어요)"),
+          h("div", { class: "qcands-top" },
+            h("div", { class: "qcands-h" }, "후보 약 (누르면 추가, ✕를 누르면 후보에서 빠져요)"),
+            card.candidates.length > 1 ? h("button", { class: "qcands-clear", type: "button", onclick: () => {
+              if (!confirm(`후보 약 ${card.candidates.length}개를 모두 뺄까요? 복용 중인 약은 그대로예요.`)) return;
+              clearCandidates(); paint();
+            } }, "모두 빼기") : null),
           h("div", { class: "qchips" }, card.candidates.map((c, i) =>
-            h("button", { class: "qcand", type: "button", onclick: () => {
-              card.candidates.splice(i, 1); addToCard("meds", c.text, c.from); paint(); renderPreview();
-            } }, h("span", { class: "plus", "aria-hidden": "true" }, "+"), c.text, h("em", null, FROM_LABEL[c.from])))),
+            h("span", { class: "qcand" },
+              h("button", { class: "qcand-add", type: "button", "aria-label": `${c.text} 질문지에 추가`, onclick: () => {
+                card.candidates.splice(i, 1); addToCard("meds", c.text, c.from); paint(); renderPreview();
+              } }, h("span", { class: "plus", "aria-hidden": "true" }, "+"), h("span", null, c.text), h("em", null, FROM_LABEL[c.from])),
+              h("button", { class: "qcand-x", type: "button", "aria-label": `${c.text} 후보에서 빼기`, title: "후보에서 빼기",
+                onclick: () => { dropCandidate(c.text); paint(); } }, icon("x"))))),
         ] : [h("p", { class: "muted small" }, "내 정보·검색·AI 상담에서 알게 된 약이 여기에 후보로 올라와요.")]));
       }
     };
@@ -239,12 +247,14 @@ export default async function questions() {
           h("button", { class: "btn secondary", type: "button", onclick: () => openSaved(it, "edit") }, "수정"),
           h("button", { class: "btn ghost", type: "button", onclick: async (e) => {
             if (!confirm("이 질문지를 삭제할까요? 되돌릴 수 없어요.")) return;
-            e.currentTarget.disabled = true;
+            const btn = e.currentTarget;
+            btn.disabled = true;
             try { await deleteQuestionCard(it.card_id); if (card.savedId === it.card_id) { card.savedId = null; card.savedAt = null; card.savedLife = null; } await reloadHist(); }
-            catch (err) { e.currentTarget.disabled = false; toast(errText(err, "삭제하지 못했어요.")); }
+            catch (err) { btn.disabled = false; toast(errText(err, "삭제하지 못했어요.")); }
           } }, "삭제")));
     });
-    fill(histBox, 
+    histBox.replaceChildren();
+    append(histBox, [
       h("div", { class: "row", style: "justify-content:space-between" },
         h("h2", { class: "qpane-h2" }, "지난 질문지"),
         h("button", { class: "btn secondary", type: "button", onclick: startNew }, "새로 작성")),
@@ -253,8 +263,7 @@ export default async function questions() {
         if (!confirm("저장한 질문지를 모두 삭제할까요? 되돌릴 수 없어요.")) return;
         try { await deleteAllQuestionCards(); card.savedId = null; card.savedAt = null; card.savedLife = null; await reloadHist(); }
         catch (err) { toast(errText(err, "삭제하지 못했어요.")); }
-      } }, "저장한 질문지 모두 삭제") : null,
-      h("p", { class: "muted small" }, "서버(DB)에 저장돼요. 로그인한 상태로 저장하면 다시 로그인해도 볼 수 있어요."));
+      } }, "저장한 질문지 모두 삭제") : null]);
   }
   async function reloadHist() {
     hist.status = "loading"; paintHist(); paintView();
@@ -338,5 +347,5 @@ export default async function questions() {
       h("p", { class: "sub" }, "병원·약국에서 보여 드릴 질문지예요. AI 상담에서 담은 내용도 여기에 모여요."))),
     viewSeg,
     grid,
-    h("p", { class: "disclaimer" }, "입력한 내용은 \"저장하기\"를 누르기 전에는 화면에만 있고, 새로고침하면 사라져요. " + DISCLAIMER));
+    h("p", { class: "disclaimer" }, DISCLAIMER));
 }

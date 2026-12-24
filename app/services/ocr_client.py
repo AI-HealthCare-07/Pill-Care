@@ -5,6 +5,7 @@ CLOVA_OCR_URL·CLOVA_OCR_SECRET이 있으면 ClovaOcrClient(CLOVA General OCR V2
 """
 
 import asyncio
+import io
 import json
 import time
 import uuid
@@ -55,7 +56,18 @@ class StubOcrClient:
         )
 
 
-_CLOVA_FORMATS = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "png", "application/pdf": "pdf"}
+# CLOVA가 받는 형식: jpg·png·pdf·tiff. WebP는 지원하지 않아(400 Bad Request) 보내기 전에 JPEG로 바꾼다
+_CLOVA_FORMATS = {"image/jpeg": "jpg", "image/png": "png", "application/pdf": "pdf"}
+
+
+def webp_to_jpeg(content: bytes) -> bytes:
+    """WebP(안드로이드 갤러리·메신저 사진 등)를 CLOVA가 읽는 JPEG로 변환."""
+    from PIL import Image
+
+    with Image.open(io.BytesIO(content)) as image:
+        buf = io.BytesIO()
+        image.convert("RGB").save(buf, "JPEG", quality=92)
+    return buf.getvalue()
 
 
 class ClovaOcrClient:
@@ -81,6 +93,9 @@ class ClovaOcrClient:
         self.transport = transport  # 테스트용
 
     async def recognize(self, content: bytes, mime_type: str) -> OcrOutput:
+        if mime_type == "image/webp":
+            content = await asyncio.to_thread(webp_to_jpeg, content)
+            mime_type = "image/jpeg"
         fmt = _CLOVA_FORMATS.get(mime_type, "jpg")
         for attempt in range(self.retries + 1):
             try:

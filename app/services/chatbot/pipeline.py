@@ -24,13 +24,14 @@ from app.services.chatbot.types import (
     Intent,
     TurnResult,
 )
-from app.services.chatbot.understand import OVERDOSE_RE, extract, rule_extract
+from app.services.chatbot.understand import OVERDOSE_RE, extract, is_followup, rule_extract
 from app.services.chatbot.validate import (
     ASK_DRUG_ANSWER,
     EMERGENCY_ANSWER,
     OUT_OF_SCOPE_ANSWER,
     OVERDOSE_ANSWER,
     finalize,
+    no_evidence_notices,
     required_notices,
 )
 
@@ -130,7 +131,7 @@ async def _with_dictionary_names(question: str, ex: Extraction) -> Extraction:
 
 
 async def _resolve_drugs(
-    state: ChatState, ex: Extraction, intent: Intent
+    state: ChatState, ex: Extraction, intent: Intent, asked: str
 ) -> tuple[ChatState, list[str], list[str], TurnResult | None]:
     """3. 이전 턴 후보 번호 선택, 4. 질문에 나온 약 특정.
 
@@ -148,6 +149,7 @@ async def _resolve_drugs(
                 "pending_candidates": [],
                 "pending_mentions": [],
                 "pending_turn_drugs": [],
+                "pending_question": "",
             }
         )
 
@@ -163,6 +165,7 @@ async def _resolve_drugs(
                     "pending_candidates": found,
                     "pending_mentions": mentions[i + 1 :],
                     "pending_turn_drugs": turn_drugs,
+                    "pending_question": asked,
                 }
             )
             lines = "\n".join(f"{n}. {c.item_name}" for n, c in enumerate(found, 1))
@@ -179,15 +182,20 @@ async def _resolve_drugs(
     return state, turn_drugs, not_found, None
 
 
+def _keep_every_drug(evidence: list[Evidence]) -> list[Evidence]:
+    """근거를 앞에서부터 MAX_EVIDENCE개로 줄이되, 약마다 가장 앞선 근거 1개는 남긴다 (순서는 그대로).
+    근거가 있는 약이 MAX_EVIDENCE개보다 많으면 약 수만큼 둔다. 빠진 약은 '공식 자료에 없음'으로 답하게 되기 때문이다."""
+    first: dict[str, int] = {}
+    for i, e in enumerate(evidence):
+        first.setdefault(e.item_seq, i)
+    others = [i for i in range(len(evidence)) if i not in first.values()]
+    keep = [*first.values(), *others[: max(0, MAX_EVIDENCE - len(first))]]
+    return [evidence[i] for i in sorted(keep)]
+
+
 def _gather_evidence(bundles: list[dict[str, Any]], intent: Intent, question: str) -> list[Evidence]:
-    per_drug = [select_evidence(b, intent, question, k=4) for b in bundles]
-    evidence = sorted((e for ev in per_drug for e in ev), key=lambda e: e.score, reverse=True)[:MAX_EVIDENCE]
-    if len(bundles) > 1:  # 여러 약이면 약마다 최소 1개는 남긴다
-        for ev in per_drug:
-            if ev and ev[0] not in evidence:
-                if not any(e.item_seq == ev[0].item_seq for e in evidence):
-                    evidence = [*evidence[: MAX_EVIDENCE - 1], ev[0]]
-    return evidence
+    found = [e for b in bundles for e in select_evidence(b, intent, question, k=4)]
+    return _keep_every_drug(sorted(found, key=lambda e: e.score, reverse=True))
 
 
 def _with_caution_evidence(
@@ -197,7 +205,7 @@ def _with_caution_evidence(
     분류 근거가 부작용 목록의 '졸음'뿐인 약도 LLM이 그 근거를 보고 답하게 한다 (화면과 답이 어긋나지 않게)."""
     first = [e for c in cautions if c.item_seq in targets for e in c.evidence]
     rest = [e for e in evidence if not any(e.text in f.text or f.text in e.text for f in first)]
-    return (first + rest)[:MAX_EVIDENCE]
+    return _keep_every_drug(first + rest)
 
 
 def _with_prescribed(
@@ -212,6 +220,21 @@ def _with_prescribed(
     return "\n".join(["처방전(직접 확인한 내용) 기준:", *lines, "", "공식 허가 용법:", summary])
 
 
+def _asked_question(state: ChatState, ex: Extraction, question: str) -> str:
+    """후보 번호를 고른 답('1번')이면 번호를 묻기 전 질문을 앞에 붙인다. '1번'만으로는 근거를 찾을 수 없다."""
+    picked = ex.choice_number and 1 <= ex.choice_number <= len(state.pending_candidates)
+    return f"{state.pending_question}\n{question}" if picked and state.pending_question else question
+
+
+def _resolve_intent(state: ChatState, ex: Extraction, question: str, had_drugs: bool) -> tuple[ChatState, Intent]:
+    """이번 질문의 주제. 약은 계속 기억하지만 주제는 이어 묻는 말일 때만 앞 질문에서 이어받는다.
+    운전 질문 뒤의 '어디에 쓰는 약이에요?'를 운전 질문으로 보면 근거를 찾지 못한다."""
+    intent: Intent = ex.intent
+    if intent == "general" and state.last_intent and is_followup(question, ex, had_drugs):
+        intent = state.last_intent
+    return (state.model_copy(update={"last_intent": intent}) if ex.is_in_scope else state), intent
+
+
 async def answer_turn(
     state: ChatState,
     history: list[dict[str, Any]],
@@ -220,6 +243,7 @@ async def answer_turn(
     selected_item_seqs: list[str] | None = None,
     prescribed: dict[str, tuple[str, str]] | None = None,
 ) -> TurnResult:
+    had_drugs = bool(state.item_seqs)
     if selected_item_seqs is not None:
         state = state.model_copy(update={"item_seqs": list(dict.fromkeys(selected_item_seqs))})
 
@@ -231,7 +255,7 @@ async def answer_turn(
             update={"intent": _PRESET_INTENT[preset_id], "driving_planned": None, "driving_time": None, "symptoms": []}
         )
     state = merge(state, ex)
-    intent: Intent = ex.intent if ex.intent != "general" else (state.last_intent or "general")
+    state, intent = _resolve_intent(state, ex, question, had_drugs)
 
     # 2. 응급·과다복용
     if OVERDOSE_RE.search(question):
@@ -239,7 +263,8 @@ async def answer_turn(
     if ex.is_emergency:
         return await _fixed(EMERGENCY_ANSWER, state, ex, intent, safety_flag=SafetyFlag.ESCALATED, consult=True)
 
-    state, turn_drugs, not_found, early = await _resolve_drugs(state, ex, intent)
+    asked = _asked_question(state, ex, question)
+    state, turn_drugs, not_found, early = await _resolve_drugs(state, ex, intent, asked)
     if early is not None:
         return early
 
@@ -257,14 +282,14 @@ async def answer_turn(
     bundles = await get_drug_bundles(targets)
     all_bundles = bundles if set(targets) == set(state.item_seqs) else await get_drug_bundles(state.item_seqs)
     cautions = [c for b in all_bundles if (c := driving_cautions(b)) is not None]
-    evidence = _gather_evidence(bundles, intent, question)
+    evidence = _gather_evidence(bundles, intent, asked)
     if intent in DRIVING_INTENTS:
         evidence = _with_caution_evidence(cautions, evidence, targets)
 
     # 8. 생성 → 안전 고지
     infos = [drug_info(b) for b in bundles]
-    gen = await generate(state, infos, evidence, question, history, intent=intent)
-    notices = required_notices(infos, intent)
+    gen = await generate(state, infos, evidence, asked, history, intent=intent)
+    notices = required_notices(infos, intent) + no_evidence_notices(infos, intent, {e.item_seq for e in evidence})
     if not_found:
         names = ", ".join(f"'{n}'" for n in not_found)
         notices.append(f"{names}{josa(names, '은', '는')} 식약처 자료에서 찾지 못해 이번 답변에서 제외했어요.")

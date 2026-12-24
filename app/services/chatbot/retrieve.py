@@ -10,7 +10,8 @@ import re
 from typing import Any
 
 from app.models.drugs import DrivingWarningType
-from app.services.chatbot.text_utils import TAG_PATTERNS, chunk_tags, split_chunks, split_sentences
+from app.services.chatbot.population import POPULATION_INTENTS, pick_population_lines
+from app.services.chatbot.text_utils import TAG_PATTERNS, chunk_tags, space_glued, split_chunks, split_sentences
 from app.services.chatbot.types import DrivingCaution, DrugInfo, Evidence, Intent
 from app.services.chatbot.validate import DRIVING_LABELS, NOT_ANALYZED, SOURCE_NAME
 from app.services.driving_warning import classify_driving_sentence, is_heading, is_no_effect
@@ -37,6 +38,9 @@ INTENT_FILTER: dict[Intent, tuple[list[str], list[str]]] = {
     "side_effect": (["SIDE_EFFECT", "WARNING"], []),
     "general": (["EFFICACY", "DOSAGE", "WARNING", "CAUTION"], []),
 }
+
+# 운전 질문에서는 운전 문장을 졸음·어지러움 문장보다 먼저 쓴다. 태그 두 개(졸음+어지러움)가 걸린 부작용 표보다 앞서야 한다
+_DRIVING_FIRST = 4
 
 
 def raw_texts(bundle: dict[str, Any]) -> dict[str, str]:
@@ -170,13 +174,53 @@ def structured_facts(bundle: dict[str, Any], intent: Intent) -> list[Evidence]:
     return []
 
 
+# 앞 문장을 이어받는 문장의 첫말 ("매일 세잔 이상 … 술을 마시는 사람이 …. 이러한 사람이 이 약을 복용하면 간손상이 …")
+_FOLLOW = re.compile(r"^(?:\d+\)\s*)?(?:이러한|이런|이와\s*같은|이\s*(?:경우|때)|이는|따라서|그러므로)")
+# 이어받더라도 사용자에게 줄 주의가 아닌 연구·통계 설명 ("이러한 잠재적인 영향을 평가하기 위한 특이적인 연구가 실시되지 않았다.")
+_STUDY_NOTE = re.compile(
+    r"연구[가는]\s*(?:실시|수행)되지|알려진\s*바[가는]?\s*없|인과관계를|투약이\s*중단되지\s*않았"
+    r"|예측\s*가능한\s*부작용|이유는\s*확실하지\s*않|발생[율률]이"
+)
+
+
+def _has_tag(sentence: str, tags: list[str]) -> bool:
+    return bool(set(tags) & set(chunk_tags(sentence)))
+
+
+def _follows(sentence: str) -> bool:
+    return bool(_FOLLOW.search(sentence)) and not _STUDY_NOTE.search(sentence)
+
+
 def focus(chunk: str, tags: list[str]) -> str:
-    """여러 문장이 묶인 조각에서 의도 태그가 걸린 문장만 남긴다.
+    """여러 문장이 묶인 조각에서 의도 태그가 걸린 문장과, 바로 뒤에서 그 문장을 이어받는 문장(_follows)만 남긴다.
     근거 원문을 바꾸지 않고 해당 문장만 골라 보여주기 위함(문장 순서·글자 그대로). 걸린 문장이 없으면 조각 그대로."""
     if not tags:
         return chunk
-    hit = [s for s in split_sentences(chunk) if set(tags) & set(chunk_tags(s))]
+    hit: list[str] = []
+    prev_tagged = False
+    for s in split_sentences(chunk):
+        tagged = _has_tag(s, tags)
+        if tagged or (prev_tagged and _follows(s)):
+            hit.append(s)
+        prev_tagged = tagged
     return " ".join(hit) if hit else chunk
+
+
+def _join_follow(chunks: list[str], tags: list[str]) -> list[str]:
+    """태그 걸린 문장으로 끝난 조각의 다음 조각이 이어받는 문장으로 시작하면, 그 문장을 앞 조각으로 옮긴다.
+    조각은 글자 수로 끊기 때문에 두 문장이 다른 조각으로 갈라질 수 있다."""
+    if not tags:
+        return chunks
+    out: list[str] = []
+    for chunk in chunks:
+        first, *rest = split_sentences(chunk) or [chunk]
+        if out and _follows(first) and not _has_tag(first, tags) and _has_tag(split_sentences(out[-1])[-1], tags):
+            out[-1] = f"{out[-1]} {first}"
+            if rest:
+                out.append(" ".join(rest))
+        else:
+            out.append(chunk)
+    return out
 
 
 def text_sentences(bundle: dict[str, Any], intent: Intent, question: str) -> list[Evidence]:
@@ -188,7 +232,7 @@ def text_sentences(bundle: dict[str, Any], intent: Intent, question: str) -> lis
     def sentences(secs: list[str]) -> list[Evidence]:
         out: list[Evidence] = []
         for sec in secs:
-            for s in split_chunks(texts.get(sec) or "", max_len=SENTENCE_CHARS):
+            for s in _join_follow(split_chunks(texts.get(sec) or "", max_len=SENTENCE_CHARS), tags):
                 hits = len(set(tags) & set(chunk_tags(s)))
                 overlap = len(q_grams & _bigrams(s)) / len(q_grams) if q_grams else 0.0
                 out.append(
@@ -196,7 +240,7 @@ def text_sentences(bundle: dict[str, Any], intent: Intent, question: str) -> lis
                         item_seq=bundle["item_seq"],
                         item_name=bundle["item_name"],
                         section=sec,
-                        text=focus(s, tags) if hits else s,
+                        text=space_glued(focus(s, tags) if hits else s),
                         score=round(hits * 2 + overlap, 3),
                         text_id=text_ids.get(sec),
                     )
@@ -207,15 +251,40 @@ def text_sentences(bundle: dict[str, Any], intent: Intent, question: str) -> lis
     if tags:
         # 태그가 있는 의도는 태그 걸린 문장만 쓴다. 없으면 비워 둔다: 글자만 겹치는 관계없는 문장
         # ('주의할 사항' ↔ '보관 및 취급상의 주의사항')으로 채우면 LLM이 엉뚱한 근거로 답한다
-        return [e for e in in_section if e.score >= 2]
+        tagged = [e for e in in_section if e.score >= 2]
+        if intent == "driving":
+            for e in tagged:
+                e.score += _DRIVING_FIRST if TAG_PATTERNS["driving"].search(e.text) else 0
+        return tagged
     if not in_section and intent == "general":
         return sentences(list(texts))
     return in_section
 
 
+def population_evidence(bundle: dict[str, Any], intent: Intent, question: str) -> list[Evidence]:
+    """임신/수유, 소아, 고령 질문의 근거. 관련 문장이 없으면 다른 문장으로 채우지 않고 비워 둔다."""
+    texts = bundle.get("texts", {})
+    out: list[Evidence] = []
+    for sec, text, score in pick_population_lines(raw_texts(bundle), intent, question):
+        if all(text not in e.text for e in out):
+            out.append(
+                Evidence(
+                    item_seq=bundle["item_seq"],
+                    item_name=bundle["item_name"],
+                    section=sec,
+                    text=space_glued(text),
+                    score=score,
+                    text_id=texts[sec].get("text_id"),
+                )
+            )
+    return out
+
+
 def select_evidence(bundle: dict[str, Any], intent: Intent, question: str, k: int = 4) -> list[Evidence]:
     """정형 데이터 + 원문 문장을 점수 순으로 k개.
     RAW_TEXT_INTENTS는 정형 데이터를 절반까지만 쓰고 나머지는 원문 문장(INTERACTION 우선)으로 채운다."""
+    if intent in POPULATION_INTENTS:
+        return sorted(population_evidence(bundle, intent, question), key=lambda e: e.score, reverse=True)[:k]
     facts = sorted(structured_facts(bundle, intent), key=lambda e: e.score, reverse=True)
     raws = sorted(text_sentences(bundle, intent, question), key=lambda e: e.score, reverse=True)
     if intent not in RAW_TEXT_INTENTS:
@@ -254,6 +323,8 @@ _NOT_CAUTION = re.compile(
     r"진정\s*(?:작용|효과)이\s*(?:요구|필요)|다음과\s*같(?:다|았다)\s*[.:]?\s*$|"
     r"무시해도|권장\s*용량에서는\s*안전|음주운전\s*판정|운전기사"
 )
+# 약을 먹는 사람이 아니라 신생아·태아에게 나타나는 증상 ("임신후기까지 … 투여한 임부의 신생아에서 … 지속적인 울음, 졸림")
+_NEWBORN = re.compile(r"신생아에(?:서|게)|태아")
 # 운전 단어가 있어도 복용자의 운전 이야기가 아닌 문장 (운반 규정의 '운전기사', 음주운전 측정)
 _NOT_DRIVING_CONTEXT = re.compile(r"음주운전\s*판정|운전기사")
 _OTHER_SITUATION = re.compile(
@@ -333,6 +404,8 @@ def _not_caution(sentence: str) -> bool:
         return True
     if _is_driving(sentence) and classify_driving_sentence(sentence) is not None:
         return False
+    if _NEWBORN.search(sentence) and not _is_driving(sentence):
+        return True
     return bool(_NOT_CAUTION.search(sentence)) or (_is_driving(sentence) and is_no_effect(sentence))
 
 

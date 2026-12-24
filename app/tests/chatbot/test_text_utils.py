@@ -1,4 +1,4 @@
-from app.services.chatbot.text_utils import chunk_tags, normalize_db_name, normalize_name, split_chunks
+from app.services.chatbot.text_utils import chunk_tags, normalize_db_name, normalize_name, space_glued, split_chunks
 
 
 def test_normalize_name_strips_parens_and_export_name():
@@ -32,6 +32,18 @@ def test_split_chunks_empty():
     assert split_chunks("") == []
 
 
+def test_space_glued_only_adds_space():
+    text = "저혈압이 나타날 수 있다.드물게 실신이 있다."
+    assert space_glued(text) == "저혈압이 나타날 수 있다. 드물게 실신이 있다."
+    assert space_glued("복용하지 마십시오.2) 의사와 상의하십시오.") == "복용하지 마십시오. 2) 의사와 상의하십시오."
+    assert split_chunks(text) == [text]  # 근거를 묶는 경계는 그대로 둔다
+
+
+def test_space_glued_keeps_decimals_and_item_letters():
+    for text in ("발현율은 0.05%(2/4,033명)이다.", "가.나.다.라 항을 참고한다.", "(이 약은 처방에 따른다.)"):
+        assert space_glued(text) == text
+
+
 def test_chunk_tags():
     assert set(chunk_tags("졸음을 유발할 수 있으므로 자동차 운전 등 위험한 기계조작을 하지 않도록")) >= {
         "drowsy",
@@ -41,6 +53,34 @@ def test_chunk_tags():
     assert "food" in chunk_tags("자몽주스와 함께 복용 시 혈중농도가 증가")
     assert "missed" in chunk_tags("복용을 잊은 경우 생각난 즉시 복용한다")
     assert chunk_tags("") == []
+
+
+def test_dizzy_tag_matches_both_spellings():
+    for text in ("어지러움이 나타날 수 있다", "드물게 어지럼, 두통", "어지럼증이 보고되었다"):
+        assert "dizzy" in chunk_tags(text)
+
+
+def test_drowsy_tag_ignores_ingredient_names_and_sedative_drugs():
+    for text in (
+        "다른 티아졸리딘디온계 약물과 병용 투여할 때",
+        "리네졸리드 또는 정맥주사용 메틸렌블루",
+        "다른 감기약, 해열진통제, 진정제를 복용하지 말 것",
+        "경련이 있을 경우에는 디아제팜으로 진정시킨다",
+    ):
+        assert "drowsy" not in chunk_tags(text)
+
+
+def test_drowsy_tag_keeps_symptoms():
+    for text in (
+        "졸리거나 나른할 수 있다",
+        "졸린 증상",
+        "과도한 졸림",
+        "중추신경계: 진정, 두통",
+        "진정작용이 나타날 수 있다",
+        "깊은 진정, 호흡억제",
+        "진정제와 함께 복용하면 졸음이 심해질 수 있다",
+    ):
+        assert "drowsy" in chunk_tags(text)
 
 
 def test_alcohol_tag_ignores_surgery_and_technique_words():

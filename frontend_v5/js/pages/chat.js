@@ -66,6 +66,10 @@ export default async function chat({ args }) {
       .map((m) => ({ item_seq: String(m.item_seq), item_name: m.item_name, driving_class: m.driving_class || m.dw_code || null, driving_label: m.driving_label || null }));
   selected = selected.filter((d, i, a) => a.findIndex((x) => x.item_seq === d.item_seq) === i);
   const itemSeqsNow = () => selected.map((d) => d.item_seq);
+  // 약을 모두 뺐으면 빈 목록을 보내 서버가 기억하던 약도 비웁니다. 보내지 않으면 서버가 전에 고른 약이나 처방의 약으로 답해 뺀 약이 다시 나타납니다.
+  // 고른 적 없이 비어 있을 때(처방의 약 목록을 불러오지 못했을 때 등)는 보내지 않아 서버가 처방의 약으로 시작하게 합니다.
+  let picked = sameChat && !!state.chatSelected;
+  const itemSeqsToSend = () => (picked || selected.length ? itemSeqsNow() : undefined);
   // 상담 중 나온 약(처방받은 약, 답변 근거의 약)은 진료 질문지의 "복용 중인 약"에 자동으로 담습니다. (질문지에서 뺄 수 있어요)
   ((g && g.medication_guides) || []).forEach((m) => autoAddMed(m.item_name, "chat", g.guide_id));
   const guideNote = guideId && !g
@@ -76,6 +80,7 @@ export default async function chat({ args }) {
   let pickerOpen = false, searchTimer = null, searchSeq = 0;
   function setSelected(list) {
     selected = list;
+    picked = true;
     state.chatSelected = selected;
     paintPicker();
     loadDrivingQs();
@@ -139,7 +144,8 @@ export default async function chat({ args }) {
     } }, h("span", { class: "ac-ex-name" }, ex.name), h("span", { class: "ac-ex-use" }, ex.use)))));
 
   const log = h("div", { class: "chat", "aria-live": "polite", "aria-label": "대화" });
-  log.append(h("div", { class: "bubble" }, h("div", { class: "by" }, srcLabel("ai")),
+  // 첫 안내는 고정 문구라 AI가 쓴 글이 아니므로 "AI 설명" 이름표를 붙이지 않습니다.
+  log.append(h("div", { class: "bubble" },
     "상담할 약을 고르고 궁금한 점을 물어보세요. 예: “자몽 주스 마셔도 돼요?” 진단이나 처방 변경, 운전 가능 여부 판단은 도와드릴 수 없어요."));
 
   /* ---- 답변 말풍선 (chatbot-ui AnswerCard와 같은 구성) ----
@@ -182,7 +188,8 @@ export default async function chat({ args }) {
     if (a.safety_flag === "ESCALATED") cls.push("escalated");
     if (summary.startsWith("⚠")) cls.push("danger");
     return h("div", { class: cls.join(" ") },
-      h("div", { class: "by row", style: "justify-content:space-between" }, srcLabel("ai"), readBtn),
+      // "AI 설명"은 LLM이 쓴 답에만 붙입니다. 규칙 기반 답(LLM 실패, 응급, 범위 밖 질문)은 서버가 ai_generated=false로 줍니다.
+      h("div", { class: "by row", style: "justify-content:space-between" }, a.ai_generated ? srcLabel("ai") : h("span"), readBtn),
       dc.length ? h("section", { class: "ac-dc", "aria-label": "운전주의" },
         h("div", { class: "ac-dc-title" }, "운전주의 (공식 원문)"),
         dc.map((c) => h("p", null, h("b", null, shortName(c.item_name)),
@@ -243,15 +250,15 @@ export default async function chat({ args }) {
         if (!queue) { clearInterval(timer); timer = null; if (flushed) flushed(); }
       };
       const drain = () => (queue ? new Promise((r) => { flushed = r; }) : Promise.resolve());
-      const seqs = itemSeqsNow();
-      const a = await sendMessageStream({ chat_session_id: sessionId || undefined, guide_id: guideId || undefined, item_seqs: seqs.length ? seqs : undefined, question: text, preset_id: presetId || undefined, input_mode: mode }, {
+      const a = await sendMessageStream({ chat_session_id: sessionId || undefined, guide_id: guideId || undefined, item_seqs: itemSeqsToSend(), question: text, preset_id: presetId || undefined, input_mode: mode }, {
         onStatus: (t) => { if (!live) pending.textContent = t; },
         onDelta: (t) => {
           if (!live) {
             const body = h("p", { style: "white-space:pre-wrap;margin:0" });
             live = { body };
             pending.className = "bubble";
-            pending.replaceChildren(h("div", { class: "by" }, srcLabel("ai")), body);
+            // 글이 써지는 동안에는 LLM 답인지 아직 모르므로 이름표 없이 보여 주고, 최종 말풍선(answerBubble)에서 정합니다.
+            pending.replaceChildren(body);
           }
           queue += t;
           if (!timer) timer = setInterval(paint, 30);
@@ -371,8 +378,7 @@ export default async function chat({ args }) {
     log.append(mine);
     try {
       const sessionId = sameChatNow() ? state.chatSessionId : null;
-      const seqs = itemSeqsNow();
-      const r = await sendVoiceCommand({ recognized_text: text, chat_session_id: sessionId || undefined, item_seqs: seqs.length ? seqs : undefined, guide_id: guideId || undefined });
+      const r = await sendVoiceCommand({ recognized_text: text, chat_session_id: sessionId || undefined, item_seqs: itemSeqsToSend(), guide_id: guideId || undefined });
       if (r.answer) {
         // 어떤 질문으로 알아들었는지 보여 줌: 번호·핵심어면 추천 질문, 아니면 말한 문장 그대로 질문
         if (r.question_text && r.preset_id) mine.append(h("div", { class: "small", style: "opacity:.85;margin-top:4px" }, `→ ${r.parsed_number ? `${r.parsed_number}번 ` : ""}${r.question_text}`));

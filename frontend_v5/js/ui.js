@@ -1,6 +1,13 @@
 // 작은 DOM 헬퍼. 사용자 입력은 항상 textContent로만 넣어 XSS를 막습니다(innerHTML 사용 금지).
 const SVG_NS = "http://www.w3.org/2000/svg";
 
+// replaceChildren(null)은 화면에 "null" 글자를 찍어 버립니다. 빈 값(null·undefined·false)은 건너뛰도록 한 번만 보정합니다.
+if (typeof Element !== "undefined" && !Element.prototype.__rcSafe) {
+  const rc = Element.prototype.replaceChildren;
+  Element.prototype.replaceChildren = function (...nodes) { return rc.apply(this, nodes.flat(Infinity).filter((n) => n != null && n !== false)); };
+  Element.prototype.__rcSafe = true;
+}
+
 export function h(tag, props, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(props || {})) {
@@ -201,10 +208,10 @@ export function cancelChip(status) {
 // 자동차 계기판 모양의 운전 주의 단계 표시. 왼쪽 "운전 삼가" → 오른쪽 "주의 없음".
 // 졸음 주의와 집중 주의는 증상만 다른 같은 등급이라 같은 노란색. 약이 섞여 있으면 가장 왼쪽 단계를 가리킵니다.
 const GAUGE_ZONES = [
-  { code: "DW-01", lines: ["운전", "삼가"], fill: "#ff4d4f" },
-  { code: "DW-02", lines: ["졸음", "주의"], fill: "#ffc53d" },
-  { code: "DW-03", lines: ["집중", "주의"], fill: "#ffc53d" },
-  { code: "DW-04", lines: ["주의", "없음"], fill: "#3ddc84" },
+  { code: "DW-01", lines: ["운전", "삼가"], fill: "#B96C68" },
+  { code: "DW-02", lines: ["졸음", "주의"], fill: "#A18A52" },
+  { code: "DW-03", lines: ["집중", "주의"], fill: "#647C9A" },
+  { code: "DW-04", lines: ["주의", "없음"], fill: "#648A73" },
 ].map((z) => ({ ...z, label: DW[z.code].label }));
 export function gaugeLevel(counts) {
   if (counts["DW-01"]) return 0;
@@ -230,11 +237,15 @@ export function driveGauge(counts) {
     const major = i % 9 === 0, [x0, y0] = pt(i * 5, RI - 5), [x1, y1] = pt(i * 5, RI - (major ? 17 : i % 3 === 0 ? 12 : 8));
     return `<line class="${major ? "mj" : ""}" x1="${f(x0)}" y1="${f(y0)}" x2="${f(x1)}" y2="${f(y1)}"/>`;
   }).join("");
+  // 현재 단계 표시: 해당 구간 바깥쪽에 같은 색 호를 둘러 바늘이 가리키는 구간과 아래 상태 표시를 이어 줍니다
+  const ringZ = GAUGE_ZONES[level], rr = RO + 5, ra0 = level * 45 + 1.4, ra1 = (level + 1) * 45 - 1.4;
+  const [rx0, ry0] = pt(ra0, rr), [rx1, ry1] = pt(ra1, rr);
+  const ring = `<path class="gz-ring" d="M${f(rx0)} ${f(ry0)}A${rr} ${rr} 0 0 1 ${f(rx1)} ${f(ry1)}" fill="none" stroke="${ringZ.fill}" stroke-width="4" stroke-linecap="round"/>`;
   const [bx0, by0] = pt(0, RO + 14), [bx1, by1] = pt(180, RO + 14);
   const target = level * 45 + 22.5 - 90; // 구간 가운데 각도 (위쪽 기준)
   const svg = `<svg viewBox="0 0 400 236" role="img" aria-label="운전 주의 계기판: ${GAUGE_ZONES[level].label}">
     <defs>
-      <radialGradient id="gg-face" cx="50%" cy="100%" r="105%"><stop offset="0" stop-color="#2b3250"/><stop offset=".6" stop-color="#151a2b"/><stop offset="1" stop-color="#0b0e18"/></radialGradient>
+      <radialGradient id="gg-face" cx="50%" cy="100%" r="105%"><stop offset="0" stop-color="#2a3d68"/><stop offset=".6" stop-color="#18284c"/><stop offset="1" stop-color="#0e1832"/></radialGradient>
       <linearGradient id="gg-bezel" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#b9c0da"/><stop offset=".35" stop-color="#5d6685"/><stop offset=".7" stop-color="#2a3048"/><stop offset="1" stop-color="#6c7595"/></linearGradient>
       <linearGradient id="gg-sheen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".28"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".22"/></linearGradient>
       <linearGradient id="gg-glass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".16"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
@@ -244,13 +255,14 @@ export function driveGauge(counts) {
     <path d="M${f(bx1)} ${CY}A${RO + 14} ${RO + 14} 0 0 1 ${f(bx0)} ${CY}L${f(bx0 - 8)} ${CY + 8}L${f(bx1 + 8)} ${CY + 8}Z" fill="url(#gg-bezel)"/>
     <path d="M${CX - RO - 8} ${CY}A${RO + 8} ${RO + 8} 0 0 1 ${CX + RO + 8} ${CY}Z" fill="url(#gg-face)"/>
     ${zones}
+    ${ring}
     <g class="gticks">${ticks}</g>
     <path d="M${CX - RI + 14} ${CY - 6}A${RI - 14} ${RI - 14} 0 0 1 ${CX + RI - 14} ${CY - 6}" fill="none" stroke="rgba(255,255,255,.07)" stroke-width="2"/>
     <path d="M${CX - RO - 2} ${CY - 6}A${RO + 2} ${RO + 2} 0 0 1 ${CX + RO + 2} ${CY - 6}L${CX + RO - 30} ${CY - 60}A${RO - 30} ${RO - 30} 0 0 0 ${CX - RO + 30} ${CY - 60}Z" fill="url(#gg-glass)" pointer-events="none"/>
     <g class="gneedle" style="transform:rotate(-90deg)" data-target="${target}">
       <polygon points="${CX - 7},${CY} ${CX},${CY - 108} ${CX + 7},${CY}" fill="url(#gg-needle)"/>
       <polygon points="${CX - 7},${CY} ${CX},${CY - 108} ${CX},${CY}" fill="#000" opacity=".16"/>
-      <polygon points="${CX - 2.4},${CY - 70} ${CX},${CY - 108} ${CX + 2.4},${CY - 70}" fill="#ff4d4f"/>
+      <polygon points="${CX - 2.4},${CY - 70} ${CX},${CY - 108} ${CX + 2.4},${CY - 70}" fill="${GAUGE_ZONES[level].fill}"/>
     </g>
     <circle cx="${CX}" cy="${CY}" r="16" fill="url(#gg-hub)" stroke="#2a3050" stroke-width="2"/><circle cx="${CX}" cy="${CY}" r="5.5" fill="#0d1019"/>
   </svg>`;
@@ -263,7 +275,7 @@ export function driveGauge(counts) {
   // 현재 단계는 색과 글자를 함께 보여 준다 (색에만 의존하지 않음)
   const code = GAUGE_ZONES[level].code;
   return h("div", { class: "gauge" }, art,
-    h("div", { class: `gauge-now g${level}`, "aria-live": "polite" }, GAUGE_ZONES[level].label),
+    h("div", { class: `gauge-now g${level}`, style: `--zc:${GAUGE_ZONES[level].fill}`, "aria-live": "polite" }, icon(DW[code].icon), GAUGE_ZONES[level].label),
     h("p", { class: "gauge-desc" }, DW_DESC[code]));
 }
 
@@ -274,7 +286,7 @@ const LAMPS = {
     svg: '<circle cx="32" cy="32" r="17" fill="none" stroke="currentColor" stroke-width="4"/><path d="M13 22a24 24 0 0 0 0 20M51 22a24 24 0 0 1 0 20" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><path d="M32 23v12" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><circle cx="32" cy="43" r="3" fill="currentColor"/>' },
   "DW-02": { name: DW["DW-02"].label, sub: "졸음, 나른함", cls: "lamp-amber",
     svg: '<path d="M52 39A21 21 0 1 1 25 12a17 17 0 0 0 27 27Z" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linejoin="round"/><path d="M42 12h8l-8 9h8" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>' },
-  "DW-03": { name: DW["DW-03"].label, sub: "어지러움, 시야 흐림", cls: "lamp-amber",
+  "DW-03": { name: DW["DW-03"].label, sub: "어지러움, 시야 흐림", cls: "lamp-slate",
     svg: '<path d="M6 32C14 19 23 14 32 14s18 5 26 18c-8 13-17 18-26 18S14 45 6 32Z" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round"/><circle cx="32" cy="32" r="8" fill="none" stroke="currentColor" stroke-width="4"/><path d="M10 54l8-5M54 54l-8-5" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/>' },
   "DW-04": { name: DW["DW-04"].label, sub: "운전 주의 안내 없음", cls: "lamp-green",
     svg: '<circle cx="32" cy="32" r="22" fill="none" stroke="currentColor" stroke-width="4"/><path d="M22 33l7 7 13-14" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>' },

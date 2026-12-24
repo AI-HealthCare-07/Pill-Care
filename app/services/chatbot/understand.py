@@ -3,14 +3,47 @@
 import re
 
 from app.services.chatbot import llm
+from app.services.chatbot.population import POPULATION_INTENTS
 from app.services.chatbot.types import ChatState, Extraction, Intent
 
+# 응급은 놓치지 않는 쪽이 먼저라 '얼굴이 부으면'처럼 가정한 말도 잡는다.
+# 의식은 '의식하지 않고', '무의식중에'처럼 상태를 말하지 않는 표현만 뺀다
 EMERGENCY_RE = re.compile(
-    r"호흡곤란|숨[이을]?\s*(못|막|차)|의식|기절|쓰러|경련|아나필락시스|심한\s*두드러기|입술.*붓"
+    r"호흡곤란|숨[이을]?\s*(못|막|차)|기절|쓰러|경련|발작|아나필락시스|심한\s*두드러기"
+    r"|(?<!무)의식(?!\s*(?:하|적|주)|[을를]?\s*(?:안|못)\s*하)|무의식\s*상태|정신[을이]?\s*(?:잃|못\s*차)"
     r"|숨\s*(쉬기|쉬는\s*게)?\s*[가이]?\s*(힘들|어렵|안\s*쉬)|가슴.*(아프|아파|통증|조여|조이)|흉통"
-    r"|얼굴.*붓|목.*붓|혀.*붓"
+    # 손목, 발목, 목요일은 목이 붓는 것이 아니고, '막혀'의 '혀'도 뺀다
+    r"|(?:입술|얼굴|(?<![가-힣])목(?!요일)|(?<![가-힣])혀|혓바닥).*(?:붓|부[었어은으웠])"
 )
-OVERDOSE_RE = re.compile(r"과다\s*복용|한꺼번에|너무\s*많이\s*먹|많이\s*먹었|두\s*배로\s*먹었")
+
+# 과다복용: 이미 먹었다는 말(_TAKEN)이 있고, 양이 분명히 많거나 실수라고 말한 때만 본다.
+# '한꺼번에 먹어도 돼요?'는 아직 먹지 않은 질문이고, '두 알 먹었어요'는 정상 복용일 수 있다
+_TAKEN = (
+    r"(?<!\s안)(?<!\s안\s)(?<!못)(?<!못\s)"
+    r"(?:먹었|먹은|먹어\s*[버서]|먹고\s*(?:말|토|속)|먹였|먹인|드셨|드신|복용했|복용한|복용하였|삼켰|삼킨|털어\s*넣)"
+)
+_PILL = r"(?:알|정|개|캡슐|포|봉지)"
+# 한 번에 5알 이상
+_MANY = (
+    r"(?:(?<![\d.])(?:[5-9]|[1-9]\d+)|(?<![가-힣])(?:다섯|여섯|일곱|여덟|아홉|열(?:\s*[가-힣]{1,2})?|스무|스물[가-힣]{0,2}|수십))"
+    rf"\s*{_PILL}"
+)
+# 양과 '먹었'이 이어진 말인지 본다. '10알 처방받아서 한 알 먹었어요'의 10알은 먹은 양이 아니다
+_AMOUNT_TO_TAKEN = r"(?:\s|[을를이나씩]|정도|쯤|넘게|이상|한꺼번에|한\s*번에|실수로|모두|전부|통째로|다|약)*"
+_MISTAKE = (
+    r"(?:실수|잘못|착각|깜[빡박]|헷갈|(?:먹은|드신|복용한)\s*(?:줄|걸|거|것[을도]?)\s*(?:도\s*)?(?:모르|몰|잊|까먹))"
+)
+_EXTRA = rf"(?:(?:두|세|네|(?<!\d)[2-4])\s*(?:{_PILL}|번(?!\s*째))|(?<![가-힣])[또더](?![가-힣]))"
+OVERDOSE_RE = re.compile(
+    r"과다\s*복용|너무\s*많이\s*먹"
+    rf"|많이\s*{_TAKEN}|한꺼번에[^.?!\n]{{0,15}}?{_TAKEN}"
+    rf"|{_MANY}{_AMOUNT_TO_TAKEN}{_TAKEN}"
+    rf"|(?:두|세|네|몇|\d)\s*배[^.?!\n]{{0,8}}?{_TAKEN}"
+    rf"|(?:(?<![가-힣])(?:한|두|세)\s+|한|\d\s*)(?:통|판){_AMOUNT_TO_TAKEN}{_TAKEN}|통째로\s*(?:다\s*)?{_TAKEN}"
+    rf"|{_MISTAKE}[^.?!\n]{{0,20}}?{_EXTRA}[^.?!\n]{{0,10}}?{_TAKEN}"
+    rf"|{_EXTRA}[^.?!\n]{{0,8}}?{_MISTAKE}[^.?!\n]{{0,8}}?{_TAKEN}"
+    rf"|{_EXTRA}\s*{_TAKEN}[^?!\n]{{0,10}}?(?:실수|착각)"
+)
 
 SYMPTOMS = [
     "콧물",
@@ -30,9 +63,16 @@ SYMPTOMS = [
     "가려움",
     "통증",
     "어지러",
+    "어지럼",
     "메스꺼",
 ]
-_SYMPTOM_NORMAL = {"열이": "발열", "목이 아": "인후통", "어지러": "어지러움", "메스꺼": "메스꺼움"}
+_SYMPTOM_NORMAL = {
+    "열이": "발열",
+    "목이 아": "인후통",
+    "어지러": "어지러움",
+    "어지럼": "어지러움",
+    "메스꺼": "메스꺼움",
+}
 
 DRIVING_RE = re.compile(r"운전|운행|차\s*몰|핸들")
 _TIME_RULES = [
@@ -57,8 +97,22 @@ INTENTS: list[tuple[Intent, re.Pattern[str]]] = [
     ("food", re.compile(r"자몽|우유|커피|주스|쥬스|음식|녹차")),
     ("driving", re.compile(r"운전|운행|기계\s*조작|차\s*몰|핸들")),
     ("drowsy", re.compile(r"졸[음려리릴린]|나른|잠")),
-    ("dizzy", re.compile(r"어지러|현기증")),
+    ("dizzy", re.compile(r"어지[러럼]|현기증")),
     ("alcohol", re.compile(r"(?<![가-힣])술(?![폰파피])|음주|알코올|과음|(?<!정)맥주|(?<!국)소주|와인")),
+    # 대상(임신/수유, 소아, 고령)은 복용법보다 먼저 본다: "아이는 얼마나 먹여요?"는 성인 용량이 아니라 소아 문장이 필요하다
+    ("pregnancy", re.compile(r"임신|임부|임산부|수유|모유")),
+    (
+        "child",
+        re.compile(
+            r"(?<![가-힣])(?:아이|아기|애기|애|어린이|소아|유아|영아|신생아|청소년|초등학생|중학생)"
+            r"(?=들|[가는은도한에의인랑]|용(?![가-힣]*(?:정|캡슐|시럽|액|산|과립))|\s|[?!.,]|$)"
+            r"|(?<!\d)(?:\d|1[0-8])\s*(?:살|세(?![대트]))|\d+\s*개월\s*(?:된|아기|아이|아가)"
+        ),
+    ),
+    (
+        "elderly",
+        re.compile(r"고령|(?<!티)노인|어르신|(?<!\d)(?:6[5-9]|[7-9]\d)\s*(?:살|세)|(?<!\d)[6-9]0\s*대|할머니|할아버지"),
+    ),
     ("dosage", re.compile(r"언제|얼마|몇\s*(번|알|정|회)|복용\s*(법|방법|시간)|용법|용량|먹어야|식후|식전")),
     ("interaction", re.compile(r"같이|함께|병용|다른\s*약|영양제|건강기능")),
     ("side_effect", re.compile(r"부작용|두드러기")),
@@ -117,7 +171,9 @@ EXTRACT_SYSTEM = """너는 복약 상담 챗봇의 질문 분석기다.
 - 의약품 이름은 사용자가 쓴 그대로 옮긴다. '감기약'처럼 일반 명칭은 의약품 이름이 아니다.
 - 약을 추천하거나 새로 떠올리지 않는다.
 - 의도: driving(운전), drowsy(졸음), dizzy(어지러움), alcohol(음주), food(음식·음료 상호작용),
-  missed_dose(복용을 놓침), dosage(복용법), interaction(다른 약과 함께), side_effect(부작용), general(그 외)
+  missed_dose(복용을 놓침), dosage(복용법), interaction(다른 약과 함께), side_effect(부작용),
+  pregnancy(임신/수유 중 복용), child(소아/청소년 복용), elderly(고령자 복용), general(그 외)
+  임신/수유, 소아, 고령자의 복용을 물으면 용량을 묻더라도 dosage가 아니라 pregnancy, child, elderly로 한다.
 - 응급 증상(호흡곤란, 의식저하, 심한 알레르기 반응 등)이면 is_emergency를 true로 한다.
 - 복약·증상·운전과 관계없는 질문이면 is_in_scope를 false로 한다."""
 
@@ -196,6 +252,30 @@ def rule_extract(question: str) -> Extraction:
     )
 
 
+# 앞 질문을 이어 묻는 말인지 볼 때 지우는 말. 약 이름과 이 말을 빼고 남는 것이 없으면 이어 묻는 말이다
+_FOLLOWUP_WORDS = re.compile(
+    r"그럼|그러면|그리고|혹시|[이그]\s*약|[이그]거|저는|제가|조금|좀|더|자세(?:히|하게)|쉽게|다시"
+    r"|알려|설명|말(?:씀)?해|주세요|주실래요|줄래요?|줘요?|부탁(?:해요?|드려요|드립니다)|해\s*주"
+    r"|왜|이유[가는]?|그런가요|그런\s*거예요|그래요?|정말|진짜|어때요?|어떤가요|괜찮(?:아요?|나요|을까요)"
+    r"|(?:먹|복용\s*하)고\s*있(?:어요?|습니다|는데요?)|복용\s*중|먹는\s*중|먹어요|이에요|예요|입니다|인데요?|이랑|하고"
+)
+_FOLLOWUP_REST = re.compile(r"[\s?!.,~]|은|는|이|가|도|을|를|요|네|예|응")
+_QUESTION_RE = re.compile(r"\?|[나까가래]요|돼요?|되나|뭐|무슨|무엇|어디|어떻|언제|얼마")
+
+
+def is_followup(question: str, ex: Extraction, had_drugs: bool) -> bool:
+    """앞 질문의 주제를 이어받을 질문인지. 새로운 내용을 물으면 False.
+    True: '2번', '그럼 부루펜은요?', '더 자세히 알려줘' / False: '어디에 쓰는 약이에요?', '보관은 어떻게 해요?'"""
+    if ex.choice_number is not None:
+        return True
+    if not had_drugs and ex.drug_mentions and not _QUESTION_RE.search(question):
+        return True  # 약 이름을 되물은 뒤의 대답 ("타이레놀 먹으려고요")
+    rest = question
+    for name in ex.drug_mentions:
+        rest = re.sub(re.escape(name), " ", rest, flags=re.IGNORECASE)
+    return not _FOLLOWUP_REST.sub("", _FOLLOWUP_WORDS.sub(" ", rest))
+
+
 def _state_summary(state: ChatState) -> str:
     parts = []
     if state.symptoms:
@@ -210,8 +290,11 @@ async def extract(question: str, state: ChatState) -> Extraction:
     ex = await llm.parse(EXTRACT_SYSTEM, f"{_state_summary(state)}\n\n[질문]\n{question}", Extraction)
     if ex is None:
         return rule
+    # LLM이 '아이는 얼마나 먹여요?'를 복용법으로 봐도 소아 문장을 찾게 한다
+    population = rule.intent in POPULATION_INTENTS and ex.intent in ("general", "dosage")
     return ex.model_copy(
         update={
+            "intent": rule.intent if population else ex.intent,
             # 질문에 운전 단어가 없으면 LLM이 운전 예정을 만들어 내지 않게 한다
             "driving_planned": ex.driving_planned if DRIVING_RE.search(question) else None,
             "driving_time": ex.driving_time if DRIVING_RE.search(question) else None,

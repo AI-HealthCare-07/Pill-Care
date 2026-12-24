@@ -5,22 +5,32 @@ import unicodedata
 
 TAG_PATTERNS: dict[str, re.Pattern[str]] = {
     "driving": re.compile(r"운전|기계조작|기계류"),
-    "drowsy": re.compile(r"졸음|졸리|진정"),
-    "dizzy": re.compile(r"어지러|현기증|시야|흐려"),
+    # 성분 이름('티아졸리딘디온', '리네졸리드')의 졸리, 약 종류('진정제')와 처치('디아제팜으로 진정시킨다')의 진정은 졸음이 아니다
+    "drowsy": re.compile(
+        r"졸음|졸림|(?<![가-힣])졸[리린립]|진정(?!제|약|수면제|시[키킨킬켜]|\s*목적|될\s*때까지|을\s*위)"
+    ),
+    "dizzy": re.compile(r"어지[러럼]|현기증|시야|흐려"),
     # '정맥주사', '국소주사'의 맥주, 소주는 술이 아니다
     "alcohol": re.compile(r"음주|알코올|과음|(?<!정)맥주|(?<!국)소주|와인|(?<![가-힣])술(?![폰파피])"),
     "food": re.compile(r"자몽|우유|커피|카페인|음식|식품|주스|쥬스|녹차"),
     "missed": re.compile(r"잊[은었]|놓[친쳤]|빠뜨|복용하지\s*못"),
     "interaction": re.compile(r"병용|함께\s*복용|다른\s*약"),
-    "pregnancy": re.compile(r"임부|임신|수유"),
-    "elderly": re.compile(r"고령|노인"),
-    "child": re.compile(r"소아|어린이|영아|유아"),
+    "pregnancy": re.compile(r"임부|임신|임산부|수유|모유"),
+    # 성분 이름 '트레티노인'의 노인은 고령자가 아니다
+    "elderly": re.compile(r"고령|(?<!티)노인(?!성)|노약자|(?:6[05]|7\d)세\s*이상"),
+    # '어린이의 손이 닿지 않는 곳에 보관', '어린이 안전용기'는 보관 방법이라 소아 복용 이야기가 아니다
+    "child": re.compile(
+        r"(?:소아|어린이|영아|(?<!수)유아|젖먹이|청소년)(?!(?:들)?의?\s*손[이에길]|\s*(?:안전|보호)\s*(?:용기|포장))"
+        r"|(?<!\d)(?:\d|1[0-8])\s*세\s*(?:미만|이하)"
+    ),
     "dose": re.compile(r"\d+\s*(mg|mL|정|캡슐|회|방울)"),
 }
 
 _PAREN = re.compile(r"\([^()]*\)")
 # 경계: 줄바꿈, "숫자)" 항목 앞, "다." / "요." / "오."(…하십시오.) 뒤
 _SPLIT = re.compile(r"\n+|(?<=[다요오]\.)\s+|\s+(?=\d+\)\s)")
+# 마침표 뒤에 띄어쓰기가 없는 원문("…나타날 수 있다.드물게 실신을…")의 문장 경계 ("가.나.다.라" 같은 항목 이름은 빼고)
+_GLUED = re.compile(r"(?<=[가-힣][다요오]\.)(?=[가-힣]|\d+\)\s)")
 
 
 def normalize_db_name(name: str) -> str:
@@ -50,6 +60,12 @@ def _force_split(sentence: str, max_len: int) -> list[str]:
     if rest:
         parts.append(rest)
     return parts
+
+
+def space_glued(text: str) -> str:
+    """붙어 있는 문장 사이에 띄어쓰기를 넣는다 ("…있다.드물게…" → "…있다. 드물게…"). 글자는 바꾸지 않는다.
+    고른 근거를 보여 줄 때만 쓴다: 나누는 경계(_SPLIT)를 바꾸면 고르는 근거가 달라져 중요한 문장이 빠질 수 있다."""
+    return _GLUED.sub(" ", text)
 
 
 def split_sentences(text: str) -> list[str]:

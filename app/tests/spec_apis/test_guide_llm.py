@@ -99,6 +99,24 @@ class TestLLMGuideGenerator(TestCase):
         assert {x["title"]: x["body"] for x in content["life_guides"]} == tpl_bodies
         assert content["generated_by"] == "llm"
 
+    async def test_permission_sentences_are_dropped(self):
+        first = self.contexts[0].medication.id
+        out = llm_out(
+            self.contexts,
+            overview="이 약을 드신 뒤 운전할 수 있습니다.",
+            medications=[
+                MedText(
+                    medication_id=first,
+                    easy_explanation="운전에 영향을 주지 않습니다.",
+                    key_points=["다른 약과 함께 복용해도 됩니다.", "운전할 수 있는지 의사에게 확인하세요."],
+                )
+            ],
+        )
+        result, _ = await self._run(out)
+        assert "overview" not in result.content
+        g = result.content["medication_guides"][0]
+        assert "ai_explanation" not in g and g["key_points"] == ["운전할 수 있는지 의사에게 확인하세요."]
+
     async def test_unknown_ids_and_titles_are_ignored(self):
         out = llm_out(
             self.contexts,
