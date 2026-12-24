@@ -101,6 +101,37 @@ def test_polite_forbidden_forms_detected(t):
     assert has_forbidden(t)
 
 
+@pytest.mark.parametrize(
+    "t",
+    [
+        "임의로 복용을 중단하지 마시고 의사와 상의하세요.",
+        "갑자기 약을 끊지 마세요.",
+        "복용을 멈추지 말고 의사에게 먼저 물어보세요.",
+        "복용을 중지하기 전에 의사와 상의하세요.",
+        "용량을 줄이거나 늘리지 마세요.",
+        "임의로 복용을 중단하거나 용량을 줄이지 마세요.",
+    ],
+)
+def test_advice_against_stopping_is_allowed(t):
+    # 마음대로 끊거나 용량을 바꾸지 말라는 안내는 안전한 말이라 거르지 않는다
+    assert not has_forbidden(t)
+
+
+@pytest.mark.parametrize(
+    "t",
+    [
+        "복용을 중단하거나 줄이세요",
+        "복용을 중단하고 운전하지 마세요",
+        "약을 끊고 술을 마시지 마세요",
+        "용량을 줄이거나 늘리세요",
+        "복용을 중단하지 않으면 위험합니다",
+        "걱정하지 말고 약을 끊으세요",
+    ],
+)
+def test_stop_advice_with_other_negation_still_detected(t):
+    assert has_forbidden(t)
+
+
 def test_unanalyzed_drug_gets_its_own_notice_not_no_caution():
     # 운전주의 분류 전 약(dw_code_broad NULL)은 '주의 없음'이 아니라 '분석 전' 고지 (결과 화면 #34와 같게)
     notices = required_notices([_drug(driving_class=NOT_ANALYZED)], "driving")

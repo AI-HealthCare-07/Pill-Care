@@ -49,6 +49,9 @@ _CAN = r"수[는도]?\s*있(?:습니다|어요|으며|으니|지만|고(?!\s*없
 _NONE = r"(?:없|(?:주|미치|되|끼치)지\s*않)(?:습니다|어요|아요|으며|으니|으므로|고|는\s*약(?!인지|이\s*아))"
 _DO = r"(?:(?:운전|운행|복용|투약|투여|병용|사용|섭취|음주)[을를은는도]?\s*(?:하셔|하여|해)|드셔|먹어|마셔|마시셔)도"
 
+# '임의로 복용을 중단하지 마세요', '용량을 줄이거나 늘리지 마세요'처럼 말리는 말과 '약을 끊기 전에 상의하세요'는 둔다
+_NOT_ADVISED = r"(?!(?:하|추)?(?:거나\s*[가-힣\s]{1,15}?)?(?:지\s*(?:마|말)|기\s*전))"
+
 FORBIDDEN_PATTERNS: list[re.Pattern[str]] = [
     re.compile(rf"{_DO}\s*{_ADVERB}{_OK}"),
     re.compile(rf"(?:운전|운행)[을은는도]?\s*(?:하실|할)\s*{_CAN}"),
@@ -65,11 +68,11 @@ FORBIDDEN_PATTERNS: list[re.Pattern[str]] = [
     re.compile(r"안전한\s*(?:약|의약품|편)(?:입니다|이에요|예요|이며|이고|이므로|이니)"),
     re.compile(r"운전[이은]?\s*가능"),
     re.compile(r"안전합니다|안전해요"),
-    re.compile(r"(복용|투약|약)[을를]?\s*(중단|중지|멈추|끊)"),
+    re.compile(rf"(복용|투약|약)[을를]?\s*(?:중단|중지|멈추|끊){_NOT_ADVISED}"),
     re.compile(r"끊으세요"),
     re.compile(r"(복용하지|드시지)\s*마세요"),
     re.compile(r"그만\s*(드세요|드셔)"),
-    re.compile(r"용량을\s*(늘리|줄이)"),
+    re.compile(rf"용량을\s*(?:늘리|줄이){_NOT_ADVISED}"),
 ]
 
 _DRIVING_INTENTS: set[str] = {"driving", "drowsy", "dizzy"}
