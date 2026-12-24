@@ -1,5 +1,5 @@
 import { auth, listGuides, listQuestionCards } from "./api.js";
-import { cardCount, resetCard, state } from "./state.js";
+import { cardCount, forgetScan, resetCard, state } from "./state.js";
 import { h, icon } from "./ui.js";
 import { world } from "./world.js";
 import { reveal } from "./reveal.js";
@@ -29,7 +29,7 @@ const NAV = [
   { href: "#/", key: "", label: "홈", icon: "home" },
   { href: "#/search", key: "search", label: "검색", icon: "search", sideOnly: true }, // 웹(사이드바)에만. 모바일은 홈 화면의 "약 검색" 타일로 들어갑니다
   { href: "#/chat", key: "chat", label: "상담", icon: "chat" },
-  { href: "#/", key: "result", label: "처방 결과", icon: "pill" }, // 모바일 하단 탭의 가운데(튀어나온 버튼). 주소는 renderNav에서 정합니다
+  { href: "#/", key: "result", label: "약조사", icon: "pill" }, // 모바일 하단 탭의 가운데(튀어나온 버튼). 주소는 renderNav에서 정합니다
   { href: "#/questions", key: "questions", label: "질문지", icon: "doc" },
   { href: "#/me", key: "me", label: "내 정보", icon: "user" },
 ];
@@ -120,6 +120,14 @@ function renderNav() {
     document.body.append(fab);
   }
   fab.hidden = name === "search" || name === "scan"; // 1차 확인 화면에서는 약 검색 대신 제출하기 버튼이 그 자리에 나옵니다
+  // 1차 확인을 제출하기 전에 다른 화면으로 가면, 약 검색 버튼 위에 돌아가기 버튼을 띄웁니다.
+  let resume = document.getElementById("fab-resume");
+  if (!resume) {
+    resume = h("a", { id: "fab-resume", class: "fab-resume", href: "#/scan" }, icon("pill"), h("span", null, "돌아가기"));
+    document.body.append(resume);
+  }
+  resume.hidden = !state.ocr || !!state.ocr.done || name === "scan";
+  resume.classList.toggle("solo", fab.hidden); // 약 검색 버튼이 없는 화면에서는 그 자리로 내려옵니다
   window.dispatchEvent(new Event("nav-rendered")); // 상담 화면이 음성 버튼 상태(듣는 중·읽는 중)를 다시 칠하도록
 }
 
@@ -230,8 +238,9 @@ async function syncLastGuide() {
   } catch { /* 무시: 탭은 홈으로 갑니다 */ }
 }
 // 사용자가 바뀌면(로그인·로그아웃·비회원 시작) 질문지부터 비우고 다시 그립니다. 토큰 만료만이면 작성 중인 질문지를 지키지 않습니다.
-auth.onChange((reason) => { if (reason !== "expired") resetCard(); render(); syncLastGuide(); });
+auth.onChange((reason) => { if (reason !== "expired") resetCard(); forgetScan(); render(); syncLastGuide(); });
 syncLastGuide();
+if (!auth.loggedIn) forgetScan(); // 로그인이 만료된 채 새로 열었으면 저장해 둔 1차 확인 내용을 보여 주지 않습니다
 render();
 // 3D 배경은 첫 화면을 그린 뒤에 불러옵니다 (초기 로딩 최적화). 실패해도 일반 화면으로 동작합니다.
 if (!fxOff()) (window.requestIdleCallback || ((f) => setTimeout(f, 200)))(boot3d, { timeout: 1500 });

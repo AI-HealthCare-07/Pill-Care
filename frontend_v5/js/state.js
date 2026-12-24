@@ -139,6 +139,14 @@ export function forgetResult() {
   c.meds = c.meds.filter((x) => !x.rx); c.candidates = c.candidates.filter((x) => !x.rx); c.removed = []; c.rxId = null;
   cardChanged();
 }
+// 목록에서 처방 결과 하나를 폐기했을 때: 지금 들고 있는 결과면 전부 비우고, 아니면 그 처방에서 담긴 약만 뺍니다.
+export function forgetGuide(id) {
+  id = String(id);
+  if (state.guide && String(state.guide.guide_id) === id) { forgetResult(); return; }
+  const c = state.card;
+  c.meds = c.meds.filter((x) => x.rx !== id); c.candidates = c.candidates.filter((x) => x.rx !== id);
+  cardChanged();
+}
 // 새로고침한 경우: 이 탭에서 받아 둔 결과를 되살립니다.
 {
   const r = read("sessionStorage", RESULT_KEY);
@@ -229,4 +237,66 @@ export function dosageRaw(it) {
   if (it.route) parts.push(it.route);
   if (it.condition_text) parts.push(it.condition_text);
   return parts.length ? parts.join(", ") : null;
+}
+
+/* ---- 1차 확인 화면: 새로고침해도 그대로 ----
+   건강 정보라 처방 결과와 같이 이 탭의 sessionStorage에만 둡니다(탭을 닫으면 사라짐).
+   사진은 줄여서 글자(data URL)로 담고, 용량이 넘치면 입력 내용만 남깁니다. */
+const SCAN_KEY = "pc-scan";
+const PHOTO_MAX_SIDE = 1600;
+
+const readDataUrl = (blob) => new Promise((ok, fail) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => fail(r.error); r.readAsDataURL(blob); });
+async function encodePhoto(file) {
+  if (file.type === "application/pdf") return readDataUrl(file);
+  const bmp = await createImageBitmap(file);
+  const scale = Math.min(1, PHOTO_MAX_SIDE / Math.max(bmp.width, bmp.height));
+  const c = document.createElement("canvas");
+  c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+  c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+  bmp.close();
+  return c.toDataURL("image/jpeg", 0.85);
+}
+function decodePhoto({ name, isPdf, data }) {
+  const [head, body] = data.split(",");
+  const type = head.slice(5, head.indexOf(";"));
+  const file = new File([Uint8Array.from(atob(body), (ch) => ch.charCodeAt(0))], name, { type });
+  return { name, isPdf, data, file, url: isPdf ? null : URL.createObjectURL(file) };
+}
+
+export function forgetScan() {
+  state.ocr = null;
+  try { sessionStorage.removeItem(SCAN_KEY); } catch { /* 무시 */ }
+}
+function writeScan() {
+  const o = state.ocr;
+  if (!o) return;
+  try {
+    if (o.done) { sessionStorage.removeItem(SCAN_KEY); return; } // 제출을 마친 내용은 남기지 않음
+    const nr = o.notReady && { reason: o.notReady.reason, what: o.notReady.what };
+    const json = (images) => JSON.stringify({ ...o, notReady: nr, images });
+    try {
+      sessionStorage.setItem(SCAN_KEY, json(o.images.filter((im) => im.data).map(({ name, isPdf, data }) => ({ name, isPdf, data }))));
+    } catch {
+      sessionStorage.setItem(SCAN_KEY, json([]));
+    }
+  } catch { /* 저장소를 못 쓰면 메모리에만 */ }
+}
+// 입력 내용은 바로, 사진은 변환이 끝나는 대로 저장합니다.
+export async function keepScan() {
+  const o = state.ocr;
+  if (!o) return;
+  writeScan();
+  for (const im of o.images) {
+    if (!im.data && im.file) { try { im.data = await encodePhoto(im.file); } catch { /* 못 읽는 사진은 건너뜀 */ } }
+  }
+  writeScan();
+}
+window.addEventListener("pagehide", writeScan); // 새로고침 직전에 고친 내용까지 저장
+{
+  const o = read("sessionStorage", SCAN_KEY);
+  if (o && Array.isArray(o.items)) {
+    o.images = (o.images || []).flatMap((im) => { try { return [decodePhoto(im)]; } catch { return []; } });
+    keySeq = o.items.reduce((n, it) => Math.max(n, Number(String(it.key).slice(1)) || 0), 0); // 새로 추가하는 약의 번호가 겹치지 않게
+    state.ocr = o;
+  }
 }
