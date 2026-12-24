@@ -93,7 +93,8 @@ jobs:
           docker compose pull fastapi
           docker compose up -d postgres redis
           # DB 구조 변경(migration) 먼저 반영
-          docker compose run --rm --no-deps fastapi uv run --no-sync aerich upgrade
+          # -T, </dev/null: 없으면 run이 이 heredoc의 남은 줄을 입력으로 읽어 뒤 명령이 실행되지 않는다
+          docker compose run --rm -T --no-deps fastapi uv run --no-sync aerich upgrade < /dev/null
           docker compose up -d --force-recreate fastapi
           sleep 20
           # fastapi가 새로 뜨면 nginx가 예전 주소를 들고 있으므로 같이 재생성
