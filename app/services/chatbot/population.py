@@ -32,8 +32,12 @@ _PREGNANT = re.compile(r"임신|임부|임산부|태아")
 _BREASTFED = re.compile(r"모유|수유")
 _CHILD_PATIENT = re.compile(r"소아|어린이|청소년|세\s*(?:미만|이하)")
 
-# 점수: 복용 금지 목록 > 상의, 신중 목록 > 제목 아래 글 > 용법 > 그 밖의 문장
+# 용법에 먹을 수 있는 나이만 적힌 줄 ("만 12세 이상 및 성인: 1회 1정"). '소아'라는 말이 없어도 아이 질문의 답이다
+_FROM_AGE = re.compile(r"(?<![\d.])(?:[1-9]|1\d)\s*세\s*(?:이상|부터|[~∼～〜])")
+
+# 점수: 복용 금지 목록 > 상의, 신중 목록 > 제목 아래 글 > 용법 > 나이만 적힌 용법 > 그 밖의 문장
 _SCORE_FORBID, _SCORE_CONSULT, _SCORE_TOPIC, _SCORE_DOSAGE, _SCORE_OTHER = 6.0, 5.0, 4.5, 4.0, 3.0
+_SCORE_FROM_AGE = 3.5
 _DOSE_BONUS = 3.0
 _MATCH_BONUS = 1.5
 
@@ -78,6 +82,11 @@ def _warning_rank(text: str, intent: Intent) -> int | None:
     return RANK_CONSULT if _CONSULT.search(text) else None
 
 
+def is_only_from_age(section: str, text: str) -> bool:
+    """용법에서 먹을 수 있는 나이만 보고 고른 줄인지 ('소아' 같은 말이 없음)."""
+    return section == "DOSAGE" and bool(_FROM_AGE.search(text)) and not _tagged(text, "child")
+
+
 def _is_about(text: str, intent: Intent) -> bool:
     """다른 항을 가리키는 괄호를 빼고도 이 대상 이야기인지."""
     return _tagged(_REFERENCE.sub("", text), intent)
@@ -108,6 +117,7 @@ class _LinePicker:
     def __init__(self, intent: Intent, base: float) -> None:
         self.intent = intent
         self.base = base
+        self.reads_from_age = intent == "child" and base == _SCORE_DOSAGE  # 다른 항목의 나이는 대개 임상시험 대상이다
         self.list_head = ""
         self.topic: list[str] = []
         self.out: list[tuple[str, float]] = []
@@ -139,7 +149,12 @@ class _LinePicker:
 
     def feed(self, line: str) -> None:
         numbered = bool(_NUMBERED.match(line))
-        if self._start(line, numbered):
+        started = self._start(line, numbered)
+        # "만 15세 이상 : 1회 2정"은 짧아서 제목으로 보이지만 내용이다
+        if self.reads_from_age and not self.topic and not _tagged(line, self.intent):
+            sentences = " ".join(s for s in split_sentences(line) if _FROM_AGE.search(s))
+            self.out.extend((c, _SCORE_FROM_AGE) for c in split_chunks(sentences, MAX_CHARS))
+        if started:
             return
         in_list = bool(self.list_head) and (numbered or _is_heading(line))
         self._add_warnings(line, in_list)
