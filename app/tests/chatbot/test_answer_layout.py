@@ -38,6 +38,25 @@ def test_mandatory_alcohol_warning_puts_prohibition_first():
     ]
 
 
+def test_mandatory_alcohol_warning_keeps_the_harm_in_next_sentence():
+    ask = "매일 세잔 이상 정기적으로 술을 마시는 사람은 의사와 상의해야 한다."
+    harm = "이러한 사람이 이 약을 복용하면 간손상이 유발될 수 있다."
+    got = mandatory_warnings(_bundle(WARNING=f"{ask} {harm} 이러한 증상은 드물다."), "alcohol")
+    assert [e.text for e in got] == [f"{ask} {harm}"]
+
+
+def test_mandatory_alcohol_warning_reads_other_source():
+    # 허가정보와 e약은요에 같은 섹션이 있으면 허가정보만 쓰는데, 음주 금지는 e약은요에만 있기도 하다
+    bundle = {
+        **_bundle(CAUTION="알코올을 복용한 사람은 의사와 상의할 것."),
+        "other_texts": [{"section": "CAUTION", "text_id": 7, "raw_text": "복용 중에 음주하지 마십시오."}],
+    }
+    got = mandatory_warnings(bundle, "alcohol")
+    assert [e.text for e in got] == ["복용 중에 음주하지 마십시오.", "알코올을 복용한 사람은 의사와 상의할 것."]
+    assert got[0].text_id == 7
+    assert mandatory_warnings(bundle, "interaction") == []
+
+
 def test_mandatory_interaction_warning_only_for_its_topic():
     bundle = _bundle(INTERACTION="MAO억제제를 복용하고 있는 사람은 이 약을 복용하지 마십시오.")
     assert [e.section for e in mandatory_warnings(bundle, "interaction")] == ["INTERACTION"]

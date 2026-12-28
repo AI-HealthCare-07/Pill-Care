@@ -326,30 +326,48 @@ MAX_MANDATORY = 2
 _MAX_MANDATORY_CHARS = 500
 
 
+def _with_follow(sentences: list[str], i: int) -> str:
+    """i번째 문장. 바로 뒤가 이어받는 문장("이러한 사람이 … 간손상이 유발될 수 있다")이면 함께 둔다."""
+    joined = " ".join(sentences[i : i + 2])
+    follows = i + 1 < len(sentences) and _follows(sentences[i + 1])
+    return joined if follows and len(joined) <= _MAX_MANDATORY_CHARS else sentences[i]
+
+
 def _topic_warnings(texts: dict[str, str], intent: Intent) -> list[tuple[str, str]]:
     """음주·상호작용 경고 문장. 하지 말라는 문장을 상의하라는 문장보다 먼저 쓴다."""
     pattern = _MANDATORY.get(intent)
     if pattern is None:
         return []
     found = [
-        (sec, sentence)
+        (sec, _with_follow(sentences, i))
         for sec in _MANDATORY_SECTIONS
-        for sentence in split_sentences(space_glued(texts.get(sec) or ""))
+        for sentences in [split_sentences(space_glued(texts.get(sec) or ""))]
+        for i, sentence in enumerate(sentences)
         if len(sentence) <= _MAX_MANDATORY_CHARS and pattern.search(sentence)
     ]
-    found.sort(key=lambda f: not re.search(_FORBID, f[1]))  # 안정 정렬: 섹션 순서는 유지
+    found.sort(key=lambda f: _not_forbidding(f[1]))  # 안정 정렬: 섹션 순서는 유지
     return found
+
+
+def _not_forbidding(text: str) -> bool:
+    return not re.search(_FORBID, text)
 
 
 def mandatory_warnings(bundle: dict[str, Any], intent: Intent, question: str = "") -> list[Evidence]:
     """질문 주제나 대상(임신/수유, 소아, 고령)의 경고 원문 문장 (약마다 최대 MAX_MANDATORY개)."""
     texts = raw_texts(bundle)
     if intent in POPULATION_INTENTS:
-        found = pick_population_warnings(texts, intent, question)
+        picked = pick_population_warnings(texts, intent, question)
     else:
-        found = _topic_warnings(texts, intent)
+        picked = _topic_warnings(texts, intent)
+    found = [(sec, s, (bundle.get("texts", {}).get(sec) or {}).get("text_id")) for sec, s in picked]
+    if intent == "alcohol":
+        # 허가정보에는 없고 e약은요에만 "음주하지 마십시오"가 있는 약이 있어 다른 출처도 본다
+        for t in bundle.get("other_texts", []):
+            found += [(sec, s, t["text_id"]) for sec, s in _topic_warnings({t["section"]: t["raw_text"]}, intent)]
+        found.sort(key=lambda f: _not_forbidding(f[1]))
     out: list[Evidence] = []
-    for sec, sentence in found:
+    for sec, sentence, text_id in found:
         if len(out) >= MAX_MANDATORY:
             break
         if any(_same(sentence, e.text) for e in out):
@@ -361,7 +379,7 @@ def mandatory_warnings(bundle: dict[str, Any], intent: Intent, question: str = "
                 section=sec,
                 text=sentence,
                 score=FACT_SCORE + 1,
-                text_id=(bundle.get("texts", {}).get(sec) or {}).get("text_id"),
+                text_id=text_id,
             )
         )
     return out
