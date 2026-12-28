@@ -22,7 +22,7 @@ from app.models.medications import Medication
 from app.models.users import AlcoholFrequency, DrivingFrequency, User, UserLifeProfile
 from app.services.chatbot.text_utils import TAG_PATTERNS
 from app.services.driving_warning import DW_LABEL, SAFETY_NOTICE, overall_code
-from app.services.drug_text import SECTION_INTERACTION, SECTION_WARNING, split_sentences
+from app.services.drug_text import SECTION_INTERACTION, SECTION_WARNING, split_sentences, treats_hypertension
 from app.services.med_context import DrugContext, build_contexts, dose_text, frequency_text, profile_snapshot
 from app.services.recovery import fail_stale_guides
 
@@ -61,7 +61,6 @@ class GuideGenerator(Protocol):
 def life_rules(contexts: list[DrugContext], profile: dict[str, Any] | None) -> list[tuple[str, str, str]]:
     """(제목, 내용, 근거) 목록."""
     all_text = " ".join(" ".join(c.sections.values()) for c in contexts)
-    classes = " ".join((c.drug.class_name or "") for c in contexts if c.drug)
     tips: list[tuple[str, str, str]] = []
     if "자몽" in all_text:
         names = [c.name for c in contexts if "자몽" in " ".join(c.sections.values())]
@@ -87,7 +86,7 @@ def life_rules(contexts: list[DrugContext], profile: dict[str, Any] | None) -> l
         if frequent or (profile and profile.get("occupation")):
             body += " 운전 일정이 잦다면 복용 시간을 의사·약사와 상의해 보세요."
         tips.append(("졸음과 운전", body, "운전 주의 분석 결과"))
-    if "혈압" in classes:
+    if any(treats_hypertension(c.efficacy) for c in contexts):
         tips.append(("혈압 관리와 나트륨", "국물 요리 등 짠 음식을 줄이면 혈압 관리에 도움이 돼요.", "건강정보"))
     if profile and profile.get("supplements"):
         others = ", ".join(profile["supplements"][:3])
@@ -148,7 +147,7 @@ async def document_notices(meds: list[Medication]) -> list[str]:
 
 class TemplateGuideGenerator:
     model = "rule-template"
-    prompt_version = "guide-rule-v2"  # v2: 의약품 DB 부작용 데이터로 증상 안전수칙 생성
+    prompt_version = "guide-rule-v3"  # v3: 혈압약을 효능 원문으로 판별 (v2: 부작용 데이터로 증상 안전수칙)
     temperature: float | None = None
 
     async def generate(self, contexts: list[DrugContext], profile: dict[str, Any] | None) -> GenerationResult:

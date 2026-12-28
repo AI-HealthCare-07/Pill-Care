@@ -44,6 +44,34 @@ async def load_sections(drug_id: int) -> dict[str, str]:
     return {section: row.raw_text for section, row in (await load_section_rows(drug_id)).items()}
 
 
+# 효능 원문에서 '고혈압을 치료하는 약'만 고른다. 단어만 찾으면 '위험인자(예, 고혈압)'가 적힌 고지혈증약·아스피린·비만약과
+# 폐동맥고혈압 약까지 혈압약이 되므로, 괄호를 지운 뒤 치료 대상 자리에 온 고혈압만 본다
+_PAREN = re.compile(r"\([^()]*\)|\[[^\[\]]*\]")
+_INDICATION_SPLIT = re.compile(r"\n|(?:^|(?<=\s))\d{1,2}[.)]\s*|[○◆◇▷▶♦◎●■□※*]")
+_BP_KIND = r"(?:(?:본태성?|경증|중등도|중등증|중증|심한|신성|악성|내지|또는|및|이나|[~∼～\-])\s*)*"
+_TREATS_BP = (
+    # '고혈압, 협심증'처럼 항목이 고혈압으로 시작 (위험군 목록의 '고혈압 환자', '고혈압의 보조요법'은 제외)
+    re.compile(
+        rf"^\s*{_BP_KIND}고혈압(?!\s*환자\s*(?:$|-)|의\s*(?:보조|동반)|에\s*(?:따|수반)|[을를]?\s*(?:동반|수반))"
+    ),
+    # '부정맥, 본태고혈압, 편두통'처럼 나열 중간에 있는 본태고혈압
+    re.compile(rf",\s*{_BP_KIND}본태성?\s*고혈압\s*(?:,|$)"),
+    # '단독요법으로 혈압이 조절되지 않는 본태성 고혈압'처럼 항목이 고혈압으로 끝남
+    re.compile(
+        r"(?:조절되지\s*(?:않는|않은)|충분치\s*않은|잘\s*되지\s*않는|의한|배뇨장애,)\s*(?:환자의\s*)?"
+        r"(?:본태성?\s*)?고혈압(?:의\s*치료)?\s*\.?\s*$"
+    ),
+)
+
+
+def treats_hypertension(efficacy: str | None) -> bool:
+    """효능·효과 원문을 보고 혈압약인지 판단한다 (약효 분류 class_name은 원천 데이터에 없어 비어 있다)."""
+    text = efficacy or ""
+    while (stripped := _PAREN.sub(" ", text)) != text:
+        text = stripped
+    return any(rx.search(item) for item in _INDICATION_SPLIT.split(text) for rx in _TREATS_BP)
+
+
 _UNIT_MAP = [
     (re.compile(r"밀리그(?:램|람)"), "mg"),
     (re.compile(r"마이크로그(?:램|람)"), "mcg"),
