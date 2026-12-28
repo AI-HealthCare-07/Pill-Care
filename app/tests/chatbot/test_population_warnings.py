@@ -136,6 +136,35 @@ def test_sentence_about_something_else_is_not_a_ban(intent: Intent, line: str):
     assert _found(intent, "먹어도 되나요?", _bundle(CAUTION=f"{line}\n{ban}"))[0] == ban
 
 
+@pytest.mark.parametrize(
+    ("intent", "line"),
+    [
+        ("elderly", "1) 성인(고령자 포함) 및 12세 이상의 청소년 : 1일 1회 투여한다."),
+        ("elderly", "65세 이상의 고령자에서 혈중 농도가 비슷하였다."),
+        ("elderly", "고령자와 젊은 환자 간에 안전성상의 차이는 관찰되지 않았다."),
+        ("child", "소아에서 우울증상의 악화가 보고되었다."),
+        ("child", "소아는 임상의가 성장 반응을 확인한다."),
+    ],
+)
+def test_word_containing_consult_letters_is_not_a_warning(intent: Intent, line: str):
+    # "이상의", "안전성상의", "증상의", "임상의"의 "상의"는 의사와 상의하라는 말이 아니다
+    consult = "고령자에게는 신중히 투여한다." if intent == "elderly" else "소아에게는 신중히 투여한다."
+    assert _found(intent, "먹어도 되나요?", _bundle(CAUTION=f"{line}\n{consult}"))[0] == consult
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "임부는 의사와 상의한다.",
+        "임부는 의사와상의하십시오.",  # 원문에 붙여 쓴 것이 많다
+        "임부에는 치료상의 유익성이 위험성을 상회한다고 판단되는 경우에만 투여한다.",
+    ],
+)
+def test_real_consult_warning_is_kept(line: str):
+    other = "임신한 랫트에서 태아 체중이 감소하였다."
+    assert _found("pregnancy", "임신 중인데 먹어도 되나요?", _bundle(CAUTION=f"{other}\n{line}"))[0] == line
+
+
 def test_list_item_only_mentioning_age_in_its_explanation_is_not_a_ban():
     caution = (
         "이 약은 다음의 환자에게는 투여하지 않는다.\n8) 말초 신경병증: 60세 이상, 당뇨병은 위험을 증가시킬 수 있다."
