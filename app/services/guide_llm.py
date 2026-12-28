@@ -18,7 +18,7 @@ from app.services.chatbot.validate import has_forbidden
 from app.services.guides import _FORBIDDEN, GenerationResult, TemplateGuideGenerator
 from app.services.med_context import DrugContext
 
-PROMPT_VERSION = "guide-llm-v2"
+PROMPT_VERSION = "guide-llm-v3"
 MAX_POINTS = 3
 MAX_CHARS = 300
 _CONTEXT_CHARS = 400
