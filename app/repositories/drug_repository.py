@@ -128,12 +128,16 @@ async def get_drug_bundles(item_seqs: list[str]) -> list[dict[str, Any]]:
 
     # 뒤 공백만 지운다: 앞을 지우면 문장 위치(offset)가 DB 원문과 어긋난다
     texts: dict[int, dict[str, dict[str, Any]]] = defaultdict(dict)
+    other_texts: dict[int, list[dict[str, Any]]] = defaultdict(list)
     # 한 섹션에 출처가 여러 개면 drug_text.SOURCE_PRIORITY의 앞 출처 (뒤 출처부터 넣어 앞 출처가 덮어쓰게)
     rows = (
         await DrugText.filter(drug_id__in=ids).order_by("id").values("id", "drug_id", "section", "source", "raw_text")
     )
     for t in sorted(rows, key=lambda t: -source_rank(t["source"])):
-        texts[t["drug_id"]][plain(t["section"])] = {"text_id": t["id"], "raw_text": t["raw_text"].rstrip()}
+        section = plain(t["section"])
+        if replaced := texts[t["drug_id"]].get(section):
+            other_texts[t["drug_id"]].append({"section": section, **replaced})
+        texts[t["drug_id"]][section] = {"text_id": t["id"], "raw_text": t["raw_text"].rstrip()}
 
     warnings: dict[int, list[dict[str, Any]]] = defaultdict(list)
     for w in (
@@ -174,6 +178,8 @@ async def get_drug_bundles(item_seqs: list[str]) -> list[dict[str, Any]]:
                 "symptom_tags": d["symptom_tags"] or [],
                 "pill_image_url": d["pill_image_url"],
                 "texts": {s: texts[i][s] for s in SECTION_ORDER if s in texts[i]},
+                # 같은 섹션의 다른 출처 원문. 한쪽에만 있는 음주 금지 문구를 놓치지 않으려고 둔다 (retrieve.mandatory_warnings)
+                "other_texts": other_texts[i],
                 "symptoms": [compact(r, ("drug_id", "seq")) for r in symptoms[i]],
                 # dosage_id는 출처(message_sources.dosage_id)를 남길 때 쓴다
                 "dosages": [{"dosage_id": r["id"], **compact(r, ("drug_id", "id"))} for r in dosages[i]],

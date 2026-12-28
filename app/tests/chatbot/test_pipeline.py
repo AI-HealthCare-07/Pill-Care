@@ -5,7 +5,7 @@ from tortoise.contrib.test import TestCase
 from app.models.chat import SafetyFlag
 from app.services.chatbot import llm
 from app.services.chatbot.pipeline import MAX_EVIDENCE, _keep_every_drug, _with_caution_evidence, answer_turn
-from app.services.chatbot.types import ChatState, DrivingCaution, Evidence
+from app.services.chatbot.types import ChatState, DrivingCaution, Evidence, Extraction
 from app.services.chatbot.validate import (
     ASK_DRUG_ANSWER,
     EMERGENCY_ANSWER,
@@ -70,13 +70,12 @@ class TestPipeline(TestCase):
         assert "졸음" in r2.summary and "야간 운전" in r2.summary
         assert r2.safety_flag == SafetyFlag.ESCALATED and r2.evidence
         assert r2.selected_drugs[0].item_seq == A
-        # 답변 맨 앞은 운전주의 원문 한 줄, 그 뒤에 요약
-        first, rest = r2.answer.split("\n", 1)
+        # 답변은 요약으로 시작하고 운전주의 원문은 마지막 줄
+        assert r2.answer.startswith(r2.summary)
         assert (
-            first
+            r2.answer.split("\n")[-1]
             == "[운전주의] 테스트코감정(클로르페니라민말레산염): 이 약은 졸음을 유발할 수 있으므로 자동차 운전 등 위험한 기계조작을 하지 마십시오."
         )
-        assert rest.startswith(r2.summary)
         assert [c.item_seq for c in r2.driving_cautions] == [A]
 
     async def test_multiple_candidates_then_choice(self):
@@ -130,6 +129,17 @@ class TestPipeline(TestCase):
     async def test_preset_overrides_intent(self):
         r = await answer_turn(ChatState(item_seqs=[A]), [], "이 약은 졸음을 유발하나요?", preset_id="Q3")
         assert r.evidence[0].section.startswith("DOSAGE")
+
+    async def test_button_question_skips_llm_extraction(self):
+        # 버튼은 문구와 의도가 정해져 있어 LLM 분석 없이 답만 만든다 (답이 약 1초 빨라진다)
+        r = await answer_turn(ChatState(item_seqs=[A]), [], "이 약은 졸음을 유발하나요?", preset_id="Q1")
+        assert Extraction not in [c.args[2] for c in llm.parse.call_args_list]
+        assert r.state.last_intent == "drowsy" and r.is_within_scope
+
+    async def test_changed_button_text_is_still_analyzed(self):
+        # 버튼 번호가 와도 문구가 다르면 응급 상황을 말했을 수 있어 LLM 분석을 생략하지 않는다
+        await answer_turn(ChatState(item_seqs=[A]), [], "이 약은 졸음을 유발하나요? 숨이 차요", preset_id="Q1")
+        assert Extraction in [c.args[2] for c in llm.parse.call_args_list]
 
     async def test_preset_is_not_users_driving_plan_or_symptom(self):
         # 추천 질문 버튼(Q2, Q4)의 '운전', '어지러움'을 사용자의 운전 예정이나 증상으로 저장하지 않는다

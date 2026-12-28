@@ -174,3 +174,40 @@ class TestTopicAcrossTurns(TestCase):
     async def test_pregnancy_question_after_driving(self):
         r = await answer_turn(ChatState(item_seqs=[A], last_intent="driving"), [], "임신 중인데 먹어도 되나요?")
         assert "임부" in r.evidence[0].text
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "만 12세 이상 및 성인: 1회 1~2정, 1일 3~4회 필요시 복용합니다.",
+        "만 15세 이상 : 1회 2정",  # 짧아서 제목처럼 보이는 줄
+        "성인(18세 이상): 1일 1회 1정",
+        "8세부터 1회 1정씩 복용한다.",
+    ],
+)
+def test_child_question_finds_lowest_age_in_dosage(line: str):
+    # "몇 세 미만 금지" 없이 먹을 수 있는 나이만 적힌 약도 많다
+    assert line in _texts("child", "아이가 먹어도 되나요?", caution="", dosage=line)
+
+
+def test_lowest_age_is_read_only_from_dosage():
+    trial = "이 약의 임상시험은 18세 이상의 환자를 대상으로 하였다."
+    assert _texts("child", "아이가 먹어도 되나요?", caution=trial, dosage="65세 이상은 1회 1정 복용한다.") == []
+
+
+def test_lowest_age_does_not_come_before_child_ban():
+    dosage = "만 12세 이상 및 성인: 1회 1정 복용한다."
+    got = _texts(
+        "child", "아이가 먹어도 되나요?", caution="다음 사람은 복용하지 말 것.\n1) 7세 미만의 소아", dosage=dosage
+    )
+    assert "7세 미만의 소아" in got[0]
+    assert dosage in got
+
+
+@pytest.mark.parametrize("question", ["아이가 먹어도 되나요?", "아이는 얼마나 먹여요?"])
+def test_lowest_age_does_not_push_out_child_cautions(question: str):
+    cautions = [f"소아에서 이상반응 {i}이 나타날 수 있다." for i in range(1, 5)]
+    ages = ["만 15세 이상 : 1회 2정", "만 8세 이상 : 1회 1정"]
+    got = _texts("child", question, caution="\n".join(cautions), dosage="\n".join(ages))
+    assert set(cautions) <= set(got)
+    assert [t for t in got if t in ages] == ages[:1]

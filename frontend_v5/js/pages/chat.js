@@ -149,7 +149,7 @@ export default async function chat({ args }) {
     "상담할 약을 고르고 궁금한 점을 물어보세요. 예: “자몽 주스 마셔도 돼요?” 진단이나 처방 변경, 운전 가능 여부 판단은 도와드릴 수 없어요."));
 
   /* ---- 답변 말풍선 (chatbot-ui AnswerCard와 같은 구성) ----
-     ① 운전주의 공식 원문(맨 위) ② 요약·항목 ③ 약 후보 버튼 ④ 출처·근거 원문. 원문은 서버가 준 글자 그대로 보여 줍니다(임의 생성 금지). */
+     ① 운전주의 분류 이름표 ② 요약·항목 ③ 약 후보 버튼 ④ 더보기(출처·근거 원문). 원문은 서버가 준 글자 그대로 보여 줍니다(임의 생성 금지). */
   function answerBubble(a) {
     (a.citations || []).forEach((c) => autoAddMed(c.item_name, "chat", state.chatGuideId));
     const fb = h("div", { class: "row small", style: "margin-top:8px" });
@@ -190,21 +190,23 @@ export default async function chat({ args }) {
     return h("div", { class: cls.join(" ") },
       // "AI 설명"은 LLM이 쓴 답에만 붙입니다. 규칙 기반 답(LLM 실패, 응급, 범위 밖 질문)은 서버가 ai_generated=false로 줍니다.
       h("div", { class: "by row", style: "justify-content:space-between" }, a.ai_generated ? srcLabel("ai") : h("span"), readBtn),
-      dc.length ? h("section", { class: "ac-dc", "aria-label": "운전주의" },
-        h("div", { class: "ac-dc-title" }, "운전주의 (공식 원문)"),
-        dc.map((c) => h("p", null, h("b", null, shortName(c.item_name)),
-          h("span", { class: `chip ac-dw ${tone(c.driving_class)}` }, c.driving_label), " ",
-          // 원문 문장이 여럿이면 한 문단으로 이어 붙이지 않고 문장마다 줄을 나눕니다.
-          (c.sentences || []).length ? c.sentences.map((s) => h("span", { class: "ac-dc-s" }, s)) : "운전 관련 주의 분류가 있어요. 의사·약사와 확인하세요."))) : null,
+      // ① 운전주의 분류 이름표 ② 결론·행동 안내. 원문과 출처는 아래 '더보기'에 접어 둡니다.
+      dc.length ? h("div", { class: "ac-flags", "aria-label": "운전주의" }, dc.map((c) =>
+        h("span", { class: `chip ac-dw ${tone(c.driving_class)}` }, `${shortName(c.item_name)} · ${c.driving_label}`))) : null,
       h("p", { class: "ac-summary" }, summary),
       points.length ? h("ul", { class: "ac-points" }, points.map((p) => h("li", null, p))) : null,
       cands.length ? h("div", { class: "ac-cands" }, cands.map((c) => h("button", { type: "button", onclick: () => ask(null, `${c.number}번`, "TEXT") },
         h("span", null, `${c.number}. ${shortName(c.item_name)}`), c.driving_label ? h("span", { class: `chip ac-dw ${tone(c.driving_class)}` }, c.driving_label) : null))) : null,
       a.safety_flag === "REFUSED" || a.is_within_scope === false
         ? h("div", { class: "srcline" }, "이 질문은 서비스 범위 밖이라 답변하지 않았어요.") : null,
-      cites.length ? h("div", { class: "ac-src" }, `출처 · ${cites[0].source_name} · ${shortName(cites[0].item_name)}`,
-        h("details", null, h("summary", null, "근거 원문 보기"),
-          h("ol", null, cites.map((c) => h("li", null, h("b", null, shortName(c.item_name)), " ", c.excerpt))))) : null,
+      cites.length || dc.length ? h("details", { class: "ac-src" },
+        h("summary", null, "더보기 · 공식 원문과 출처"),
+        // 근거 목록에는 운전주의 원문도 들어 있어, 목록이 있으면 같은 문장을 따로 다시 보여 주지 않습니다. ([n] 번호 = 목록 순서)
+        cites.length ? [
+          h("p", null, `출처 · ${cites[0].source_name}`),
+          h("ol", null, cites.map((c) => h("li", null, h("b", null, shortName(c.item_name)), " ", c.excerpt))),
+        ] : dc.map((c) => h("p", null, h("b", null, shortName(c.item_name)), " ",
+          (c.sentences || []).length ? c.sentences.map((s) => h("span", { class: "ac-dc-s" }, s)) : "운전 관련 주의 분류가 있어요. 의사·약사와 확인하세요."))) : null,
       fb);
   }
 
@@ -337,6 +339,12 @@ export default async function chat({ args }) {
       document.body.append(ind);
     } else if (!listening && ind) { ind.remove(); ind = null; }
   }
+  // 다른 화면으로 가면 듣기·읽기를 멈춥니다. (안 보이는 화면에서 질문이 보내지거나 답을 읽지 않게)
+  let left = false;
+  window.addEventListener("hashchange", () => {
+    left = true; cancelled = true; rec?.abort();
+    if (canSpeak) stopSpeaking();
+  }, { once: true });
   // 답변을 읽는 동안에는 마이크를 켜 두고, "정지·멈춰·그만·스톱"이라고 말하면 읽기를 멈춥니다.
   let stopRec = null, stopWatch = false;
   const STOP_WORDS = /정지|멈춰|멈춤|그만|스톱|중지|stop/i;
@@ -395,7 +403,7 @@ export default async function chat({ args }) {
         bubble.classList.add("enter");
         log.append(bubble);
         bubble.scrollIntoView({ block: "start", behavior: calm ? "auto" : "smooth" });
-        if (canSpeak) speak(r.answer.message_id, r.answer.answer); // 음성으로 물었으면 답도 읽어 줌
+        if (canSpeak && !left) speak(r.answer.message_id, r.answer.answer); // 음성으로 물었으면 답도 읽어 줌
       } else {
         log.append(h("div", { class: "bubble muted" }, r.guide_text || "다시 말씀해 주세요."));
       }

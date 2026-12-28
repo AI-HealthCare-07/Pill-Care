@@ -58,7 +58,12 @@ export default async function guide({ args }) {
       h("a", { class: "btn", href: "#/?shoot" }, "사진 올리러 가기"));
   }
   if (!g) {
-    try { g = await getGuide(id); state.guide = g; persistResult(); }
+    try {
+      g = await getGuide(id);
+      // 분석 요약은 방금 제출한 처방의 것입니다. 다른 처방을 불러오면 섞이지 않게 버립니다.
+      if (!state.guide || String(state.guide.guide_id) !== String(g.guide_id)) state.analysis = null;
+      state.guide = g; persistResult();
+    }
     catch (e) { return h("div", { class: "stack" }, back, e instanceof NotReadyError ? prepNotice(e) : errorNotice(e.message)); }
   }
   const sum = g.prescription_summary || {};
@@ -205,8 +210,7 @@ export default async function guide({ args }) {
 
     h("div", { class: "row" },
       h("a", { class: "btn", href: `#/chat/${encodeURIComponent(g.guide_id)}` }, icon("chat"), "AI 상담"),
-      h("a", { class: "btn secondary", href: `#/consult/${encodeURIComponent(g.guide_id)}` }, icon("doc"), "의료진 상담 질문지"),
-      h("a", { class: "btn secondary", href: "#/questions" }, icon("doc"), "진료 질문지 카드")),
+      h("a", { class: "btn secondary", href: "#/questions" }, icon("doc"), "진료 질문지")),
 
     discardBox(g.guide_id),
 

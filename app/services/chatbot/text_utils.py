@@ -108,3 +108,52 @@ def chunk_tags(text: str) -> list[str]:
     if not text:
         return []
     return [tag for tag, rx in TAG_PATTERNS.items() if rx.search(text)]
+
+
+_TABLE_RULE = re.compile(r"[\s|:\-]*\|[\s|:\-]*")  # 마크다운 표의 구분 줄 ("|---|---|")
+_LINE_MARK = re.compile(r"^\s*(?:#{1,6}|[-*•])\s+")
+_EMPHASIS = re.compile(r"\*\*|__|`")
+
+
+def plain_text(text: str) -> str:
+    """화면에 보일 글에서 마크다운·표 기호를 없앤다. 표의 칸 구분(|)은 '·'로 바꾼다. 글자와 숫자는 바꾸지 않는다."""
+    lines = []
+    for line in (text or "").split("\n"):
+        if _TABLE_RULE.fullmatch(line):
+            continue
+        line = _EMPHASIS.sub("", _LINE_MARK.sub("", line))
+        if "|" in line:
+            line = " · ".join(cell for c in line.split("|") if (cell := c.strip()))
+        if line.strip():
+            lines.append(line.strip())
+    return "\n".join(lines)
+
+
+def _sentence_key(text: str) -> str:
+    """근거 번호·띄어쓰기·마침표만 다른 문장은 같은 문장으로 본다."""
+    # 소수점은 남긴다: '1.5 mg'과 '15 mg'은 다른 말이다
+    return re.sub(r"\[\d+\]|[\s·…]", "", text).rstrip(".!?")
+
+
+# 근거 번호로 끝나는 문장("… [1].")도 나눈다. split_sentences는 '다.' 뒤에서만 나눈다
+_SENTENCE_GAP = re.compile(r"(?<=[.?!])\s+(?!\[)")
+
+
+def without_repeats(summary: str, points: list[str]) -> tuple[str, list[str]]:
+    """결론 안에서 되풀이되는 문장, 결론이나 앞 항목과 같은 행동 안내를 뺀다."""
+    seen: set[str] = set()
+    lines = []
+    for line in summary.split("\n"):
+        kept = []
+        for sentence in _SENTENCE_GAP.split(line.strip()):
+            if (key := _sentence_key(sentence)) not in seen:
+                seen.add(key)
+                kept.append(sentence)
+        if kept:
+            lines.append(" ".join(kept))
+    out = []
+    for point in points:
+        if (key := _sentence_key(point)) not in seen:
+            seen.add(key)
+            out.append(point)
+    return "\n".join(lines), out

@@ -4,7 +4,6 @@ import {
   SESSION_KEY,
   TOKEN_KEY,
   captureTokenFromUrl,
-  demoLogin,
   getHistory,
   getPresets,
   loadValue,
@@ -12,6 +11,7 @@ import {
   sendMessage,
 } from "./api.js";
 import AnswerCard from "./components/AnswerCard.jsx";
+import DemoStart from "./components/DemoStart.jsx";
 import DrivingExamples, { DRIVING_QUESTION } from "./components/DrivingExamples.jsx";
 import DrugPicker from "./components/DrugPicker.jsx";
 import TabBar from "./components/TabBar.jsx";
@@ -19,7 +19,6 @@ import Icon from "./icons.jsx";
 
 const ERROR_TEXT = "답변을 가져오지 못했어요. 잠시 후 다시 시도해 주세요.";
 const LOGIN_TEXT = "로그인이 필요해요. 회원으로 로그인하거나, 데모 계정으로 바로 둘러볼 수 있어요.";
-const DEMO_FAIL_TEXT = "데모 계정을 만들지 못했어요. 잠시 후 다시 시도해 주세요.";
 
 captureTokenFromUrl();
 
@@ -166,27 +165,17 @@ export default function ChatPage() {
               };
               return (
                 <div key={m.id} className="msg ai error">
-                  <p className="summary">{m.demoFailed ? DEMO_FAIL_TEXT : m.login ? LOGIN_TEXT : ERROR_TEXT}</p>
+                  <p className="summary">{m.login ? LOGIN_TEXT : ERROR_TEXT}</p>
                   {m.login ? (
-                    <button
-                      type="button"
-                      className="retry primary"
+                    <DemoStart
                       disabled={loading}
-                      onClick={async () => {
-                        try {
-                          await demoLogin();
-                        } catch {
-                          setMessages((ms) => ms.map((x) => (x.id === m.id ? { ...x, demoFailed: true } : x)));
-                          return;
-                        }
+                      onStarted={() => {
                         // 새 계정이므로 예전 대화 ID 없이 새 상담으로 보낸다
                         setSessionId(null);
                         setMessages((ms) => ms.filter((x) => x.id !== m.id && !(x.role === "user" && x.text === m.question)));
                         send(m.question, m.presetId, { itemSeqs: m.itemSeqs, fresh: true });
                       }}
-                    >
-                      데모 계정으로 시작
-                    </button>
+                    />
                   ) : (
                     <button type="button" className="retry" onClick={resend}>
                       다시 보내기

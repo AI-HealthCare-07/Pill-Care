@@ -144,7 +144,8 @@ export default function scan() {
         it.candidates.length ? h("legend", { style: "font-weight:700;margin-bottom:6px" }, "맞는 제품을 골라 주세요") : null,
         ...it.candidates.map((c) => h("label", { class: "cand" },
           h("input", { type: "radio", name: `${it.key}-c`, value: c.item_seq, checked: it.selected === c.item_seq, onchange: () => applyCandidate(c) }),
-          h("span", null, c.item_name, h("span", { class: "muted small" }, ` · ${c.entp_name || ""} ${c.strength || ""}`.trimEnd())))),
+          h("span", null, c.item_name, h("span", { class: "muted small" }, ` · ${c.entp_name || ""} ${c.strength || ""}`.trimEnd()),
+            c.source === "user_correction" ? h("span", { class: "chip check", style: "margin-left:6px" }, "이전 수정 이력 · 맞는지 확인해 주세요") : null))),
       );
       cands.hidden = it.candidates.length === 0;
     };
@@ -263,7 +264,13 @@ export default function scan() {
       pg.set(0);
       // 사진 없이 직접 입력한 약도 여기서 저장해야 가이드에 쓸 수 있습니다.
       pg.set(1);
-      const saved = await confirmOcrItems(o.sessionId, { confirmed_items: o.items.map(toConfirmedItem) });
+      const confirmed = o.items.map(toConfirmedItem);
+      let saved;
+      try { saved = await confirmOcrItems(o.sessionId, { confirmed_items: confirmed }); }
+      finally {
+        confirmed.forEach((c, i) => { if (c.medication_id) o.items[i].medication_id = c.medication_id; });
+        keepScan();
+      }
       pg.set(2);
       const analysis = await analyzeDriving(o.items.map((it) => it.selected));
       pg.set(3);

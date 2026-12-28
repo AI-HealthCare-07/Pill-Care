@@ -36,13 +36,13 @@ class TestDrivingQuestions(TestCase):
         await super().asyncTearDown()
 
     async def test_q1_cold_medicine_then_drive(self):
-        """Q1. 이 감기약 먹고 운전해도 돼요? → 졸음 주의 원문을 맨 앞에."""
+        """Q1. 이 감기약 먹고 운전해도 돼요? → 결론을 먼저, 졸음 주의 원문은 뒤에."""
         r = await answer_turn(ChatState(), [], "테스트코감정 먹고 운전해도 돼요?")
         assert r.state.item_seqs == [A]
         assert [(c.item_seq, c.driving_class, c.driving_label) for c in r.driving_cautions] == [
             (A, "DW-02", "졸음 주의")
         ]
-        assert r.answer.split("\n", 1)[0] == f"[운전주의] 테스트코감정(클로르페니라민말레산염): {DROWSY_SENTENCE}"
+        assert r.answer.split("\n")[-1] == f"[운전주의] 테스트코감정(클로르페니라민말레산염): {DROWSY_SENTENCE}"
         assert r.caution_card is not None  # 운전 질문이므로 강조 카드
         assert not has_forbidden(r.summary)  # "운전해도 됩니다" 같은 단정 금지
 
@@ -55,7 +55,7 @@ class TestDrivingQuestions(TestCase):
         assert set(by_seq) == {A, F}  # 운전주의 미확인(DW-04) 소화정은 빠진다
         assert by_seq[F].driving_label == "운전 삼가" and by_seq[F].sentences == [AVOID_SENTENCE]
         assert by_seq[F].evidence[0].section == "WARNING"
-        assert f"[운전주의] 검증용무용법정: {AVOID_SENTENCE}" in r.answer.split("\n")[:2]
+        assert f"[운전주의] 검증용무용법정: {AVOID_SENTENCE}" in r.answer.split("\n")[-2:]
         assert r.caution_card is not None
 
     async def test_q3_no_driving_info_is_not_called_safe(self):
@@ -65,7 +65,7 @@ class TestDrivingQuestions(TestCase):
         assert r.driving_cautions == []
         assert NO_DRIVING_TEXT_NOTICE in r.summary
         assert not has_forbidden(r.summary)
-        assert not r.answer.startswith("[운전주의]")
+        assert "[운전주의]" not in r.answer
 
     async def test_q4_dizziness_side_effect_for_commute(self):
         """Q4. 먹으면 어지럽다던데 출퇴근 운전 괜찮나요? → 부작용 문장(DW-03)을 근거로."""
@@ -74,7 +74,7 @@ class TestDrivingQuestions(TestCase):
         (c,) = r.driving_cautions
         assert c.driving_class == "DW-03" and c.sentences == [DIZZY_SENTENCE]
         assert c.evidence[0].section == "SIDE_EFFECT"
-        assert r.answer.split("\n", 1)[0] == f"[운전주의] 테스트두통캡슐: {DIZZY_SENTENCE}"
+        assert r.answer.split("\n")[-1] == f"[운전주의] 테스트두통캡슐: {DIZZY_SENTENCE}"
         assert NO_DRIVING_TEXT_NOTICE not in r.summary  # 운전 관련 문구가 있는 약
         assert not has_forbidden(r.summary)
 
@@ -85,8 +85,8 @@ class TestDrivingQuestions(TestCase):
         )
         assert set(r.state.item_seqs) == {A, C}
         assert {c.item_seq for c in r.driving_cautions} == {A, C}
-        head = r.answer.split("\n")[:2]
-        assert all(line.startswith("[운전주의]") for line in head)
+        tail = r.answer.split("\n")[-2:]
+        assert all(line.startswith("[운전주의]") for line in tail)
         assert r.summary.count(NO_DRIVING_TEXT_NOTICE) <= 1  # '주의 없음' 고지가 두 번 붙지 않는다
         assert not has_forbidden(r.summary)
         assert r.caution_card is not None

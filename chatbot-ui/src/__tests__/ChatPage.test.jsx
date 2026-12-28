@@ -10,6 +10,7 @@ const PRESETS = {
     { button_number: 2, preset_id: "Q2", question_text: "운전할 때 주의할 사항이 있나요?", voice_trigger_phrases: [] },
   ],
 };
+const REQUIRED = ["TERMS", "PRIVACY", "SENSITIVE_HEALTH_INFO", "AI_NOTICE", "AGE_14_PLUS"];
 const DRUG = { item_seq: "1", item_name: "페니라민정", driving_class: "DW-03", driving_label: "집중 주의" };
 const ANSWER = {
   chat_session_id: 1,
@@ -99,6 +100,9 @@ test("ChatPage demo login gets a token and resends the example question with its
     if (url.includes("/presets")) return json(PRESETS);
     if (url.includes("/sessions/9/messages")) return json({}, 401);
     if (url === "/api/v1/auth/demo") {
+      // 서버와 같은 기준: 필수 동의 5개가 모두 있어야 계정을 만든다
+      const agreed = JSON.parse(opts.body || "{}").consents?.filter((c) => c.agreed).map((c) => c.consent_type) || [];
+      if (!REQUIRED.every((c) => agreed.includes(c))) return json({}, 422);
       loggedIn = true;
       return json({ access_token: "demo-token", is_demo: true }, 201);
     }
@@ -112,6 +116,8 @@ test("ChatPage demo login gets a token and resends the example question with its
   fireEvent.click(within(examples).getByRole("button", { name: /키미테패취/ }));
 
   fireEvent.click(await screen.findByRole("button", { name: "데모 계정으로 시작" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "모두 동의해요" }));
+  fireEvent.click(screen.getByRole("button", { name: "동의하고 시작" }));
 
   expect(await screen.findByText("자몽 주스는 피하는 편이 좋아요.")).toBeInTheDocument();
   expect(localStorage.getItem("pillcare.accessToken")).toBe("demo-token");
@@ -121,6 +127,38 @@ test("ChatPage demo login gets a token and resends the example question with its
   expect(last).toMatchObject({ question: "이 약 먹고 운전해도 돼요?", item_seqs: ["198501415"] });
   expect(last.chat_session_id).toBeUndefined();
   expect(screen.queryByText(/로그인이 필요해요/)).not.toBeInTheDocument();
+});
+
+async function openConsent() {
+  fetch.mockImplementation((url) => (url.includes("/presets") ? json(PRESETS) : json({}, 401)));
+  render(<ChatPage />);
+  fireEvent.change(screen.getByLabelText("질문 입력"), { target: { value: "졸려요?" } });
+  fireEvent.click(screen.getByRole("button", { name: "보내기" }));
+  fireEvent.click(await screen.findByRole("button", { name: "데모 계정으로 시작" }));
+}
+const demoCalls = () => fetch.mock.calls.filter(([u]) => u.includes("/auth/demo"));
+
+test("ChatPage does not create a demo account until every required consent is checked", async () => {
+  await openConsent();
+  const boxes = screen.getAllByRole("checkbox", { name: /\(필수\)$/ });
+  expect(boxes).toHaveLength(REQUIRED.length);
+  boxes.forEach((b) => expect(b).not.toBeChecked()); // 미리 체크해 두지 않는다
+  const start = screen.getByRole("button", { name: "동의하고 시작" });
+  boxes.slice(1).forEach((b) => fireEvent.click(b));
+  expect(start).toBeDisabled();
+  fireEvent.click(start);
+  expect(demoCalls()).toHaveLength(0);
+  fireEvent.click(boxes[0]);
+  expect(start).toBeEnabled();
+});
+
+test("ChatPage keeps the checked consents when creating the demo account fails", async () => {
+  await openConsent();
+  fireEvent.click(screen.getByRole("checkbox", { name: "모두 동의해요" }));
+  fireEvent.click(screen.getByRole("button", { name: "동의하고 시작" }));
+  expect(await screen.findByText(/데모 계정을 만들지 못했어요/)).toBeInTheDocument();
+  expect(screen.getByRole("checkbox", { name: "모두 동의해요" })).toBeChecked();
+  await waitFor(() => expect(screen.getByRole("button", { name: "동의하고 시작" })).toBeEnabled());
 });
 
 test("ChatPage retry after a server error keeps the example drug", async () => {

@@ -20,8 +20,9 @@ from app.models.enums import JobStatus
 from app.models.guides import FeedbackReason, Guide, GuideFeedback, GuideSource, HealthContent, RatingType, SourceType
 from app.models.medications import Medication
 from app.models.users import AlcoholFrequency, DrivingFrequency, User, UserLifeProfile
+from app.services.chatbot.text_utils import TAG_PATTERNS
 from app.services.driving_warning import DW_LABEL, SAFETY_NOTICE, overall_code
-from app.services.drug_text import SECTION_INTERACTION, SECTION_WARNING, split_sentences
+from app.services.drug_text import SECTION_INTERACTION, SECTION_WARNING, split_sentences, treats_hypertension
 from app.services.med_context import DrugContext, build_contexts, dose_text, frequency_text, profile_snapshot
 from app.services.recovery import fail_stale_guides
 
@@ -60,7 +61,6 @@ class GuideGenerator(Protocol):
 def life_rules(contexts: list[DrugContext], profile: dict[str, Any] | None) -> list[tuple[str, str, str]]:
     """(제목, 내용, 근거) 목록."""
     all_text = " ".join(" ".join(c.sections.values()) for c in contexts)
-    classes = " ".join((c.drug.class_name or "") for c in contexts if c.drug)
     tips: list[tuple[str, str, str]] = []
     if "자몽" in all_text:
         names = [c.name for c in contexts if "자몽" in " ".join(c.sections.values())]
@@ -71,7 +71,7 @@ def life_rules(contexts: list[DrugContext], profile: dict[str, Any] | None) -> l
                 "공식 상호작용 문구",
             )
         )
-    if re.search(r"술|음주|알코올", all_text):
+    if TAG_PATTERNS["alcohol"].search(all_text):  # '수술', '기술'의 술은 술이 아니다
         body = "복용하는 동안에는 음주를 피하는 것이 좋아요."
         if profile and profile.get("alcohol_frequency") not in (None, AlcoholFrequency.NONE):
             body += " 평소 음주를 하신다면 복용 기간에는 특히 주의하세요."
@@ -86,7 +86,7 @@ def life_rules(contexts: list[DrugContext], profile: dict[str, Any] | None) -> l
         if frequent or (profile and profile.get("occupation")):
             body += " 운전 일정이 잦다면 복용 시간을 의사·약사와 상의해 보세요."
         tips.append(("졸음과 운전", body, "운전 주의 분석 결과"))
-    if "혈압" in classes:
+    if any(treats_hypertension(c.efficacy) for c in contexts):
         tips.append(("혈압 관리와 나트륨", "국물 요리 등 짠 음식을 줄이면 혈압 관리에 도움이 돼요.", "건강정보"))
     if profile and profile.get("supplements"):
         others = ", ".join(profile["supplements"][:3])
@@ -147,7 +147,7 @@ async def document_notices(meds: list[Medication]) -> list[str]:
 
 class TemplateGuideGenerator:
     model = "rule-template"
-    prompt_version = "guide-rule-v2"  # v2: 의약품 DB 부작용 데이터로 증상 안전수칙 생성
+    prompt_version = "guide-rule-v3"  # v3: 혈압약을 효능 원문으로 판별 (v2: 부작용 데이터로 증상 안전수칙)
     temperature: float | None = None
 
     async def generate(self, contexts: list[DrugContext], profile: dict[str, Any] | None) -> GenerationResult:
@@ -323,10 +323,11 @@ class GuideService:
                 guide.status = JobStatus.DONE
                 guide.latency_ms = int((time.perf_counter() - started) * 1000)
                 await guide.save()
-        except Exception as exc:
+        except Exception:
             default_logger.exception("가이드 생성 실패 (guide_id=%s)", guide_id)
             guide.status = JobStatus.FAILED
-            guide.error_message = f"{type(exc).__name__}: {exc}"
+            # 화면에 그대로 보이는 값이라 내부 예외 내용은 넣지 않는다 (원인은 위 로그에 남는다)
+            guide.error_message = "안내를 만들지 못했어요. 잠시 후 다시 시도해 주세요."
             guide.latency_ms = int((time.perf_counter() - started) * 1000)
             await guide.save()
 

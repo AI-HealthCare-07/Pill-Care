@@ -10,7 +10,12 @@ import re
 from typing import Any
 
 from app.models.drugs import DrivingWarningType
-from app.services.chatbot.population import POPULATION_INTENTS, pick_population_lines
+from app.services.chatbot.population import (
+    POPULATION_INTENTS,
+    is_only_from_age,
+    pick_population_lines,
+    pick_population_warnings,
+)
 from app.services.chatbot.text_utils import TAG_PATTERNS, chunk_tags, space_glued, split_chunks, split_sentences
 from app.services.chatbot.types import DrivingCaution, DrugInfo, Evidence, Intent
 from app.services.chatbot.validate import DRIVING_LABELS, NOT_ANALYZED, SOURCE_NAME
@@ -284,7 +289,13 @@ def select_evidence(bundle: dict[str, Any], intent: Intent, question: str, k: in
     """정형 데이터 + 원문 문장을 점수 순으로 k개.
     RAW_TEXT_INTENTS는 정형 데이터를 절반까지만 쓰고 나머지는 원문 문장(INTERACTION 우선)으로 채운다."""
     if intent in POPULATION_INTENTS:
-        return sorted(population_evidence(bundle, intent, question), key=lambda e: e.score, reverse=True)[:k]
+        found = sorted(population_evidence(bundle, intent, question), key=lambda e: e.score, reverse=True)
+        if intent != "child":
+            return found[:k]
+        # 먹을 수 있는 나이만 적힌 줄은 남는 자리에 넣는다. 소아 주의 문장을 밀어내지 않되 한 줄은 꼭 남긴다
+        ages = [e for e in found if is_only_from_age(e.section, e.text)]
+        others = [e for e in found if e not in ages][:k]
+        return sorted(others + ages[: max(1, k - len(others))], key=lambda e: e.score, reverse=True)
     facts = sorted(structured_facts(bundle, intent), key=lambda e: e.score, reverse=True)
     raws = sorted(text_sentences(bundle, intent, question), key=lambda e: e.score, reverse=True)
     if intent not in RAW_TEXT_INTENTS:
@@ -293,6 +304,84 @@ def select_evidence(bundle: dict[str, Any], intent: Intent, question: str, k: in
     n_fact = min(len(facts), k // 2)
     out = facts[:n_fact] + raws[: k - n_fact]
     out += facts[n_fact : n_fact + k - len(out)]  # 원문이 모자라면 남은 정형 데이터로 채운다
+    return out
+
+
+# 필수 경고(음주·상호작용, 임신·소아·고령은 population.py): 검색 점수와 상관없이 근거 자리를 먼저 차지한다
+# '영향을 미치지 않는다', '위장장애를 피할 수 있다'는 하지 말라는 말이 아니라서, 먹고 마시는 동사에 붙은 것만 본다
+_FORBID = (
+    r"(?:(?:투여|복용|사용|섭취|음주|병용|마시|드시)\s*(?:를|을)?\s*(?:하)?지\s*(?:말|마|않)"
+    r"|금기|금지|[금피]한다|안\s*(?:된|됩|되|됨)|아니\s*(?:된|됩|되)"
+    r"|피(?:해야|해\s*야|하여야|하십|하세|할\s*것)|삼[가간갈])"
+)
+_ADVISE = r"(?:상의|상담)(?!\S{0,3}\s*필요(?:가|는)?\s*없)"
+_MANDATORY: dict[Intent, re.Pattern[str]] = {
+    "alcohol": re.compile(rf"(?=.*(?:{TAG_PATTERNS['alcohol'].pattern})).*(?:{_FORBID}|{_ADVISE})"),
+    "interaction": re.compile(
+        rf"(?:함께|같이|병용|동시|(?:억제제|저해제|약물?)[을를]?\s*(?:복용|투여)(?:하고|\s*중)).{{0,60}}?{_FORBID}"
+    ),
+}
+_MANDATORY_SECTIONS = ["WARNING", "INTERACTION", "CAUTION"]
+MAX_MANDATORY = 2
+_MAX_MANDATORY_CHARS = 500
+
+
+def _with_follow(sentences: list[str], i: int) -> str:
+    """i번째 문장. 바로 뒤가 이어받는 문장("이러한 사람이 … 간손상이 유발될 수 있다")이면 함께 둔다."""
+    joined = " ".join(sentences[i : i + 2])
+    follows = i + 1 < len(sentences) and _follows(sentences[i + 1])
+    return joined if follows and len(joined) <= _MAX_MANDATORY_CHARS else sentences[i]
+
+
+def _topic_warnings(texts: dict[str, str], intent: Intent) -> list[tuple[str, str]]:
+    """음주·상호작용 경고 문장. 하지 말라는 문장을 상의하라는 문장보다 먼저 쓴다."""
+    pattern = _MANDATORY.get(intent)
+    if pattern is None:
+        return []
+    found = [
+        (sec, _with_follow(sentences, i))
+        for sec in _MANDATORY_SECTIONS
+        for sentences in [split_sentences(space_glued(texts.get(sec) or ""))]
+        for i, sentence in enumerate(sentences)
+        if len(sentence) <= _MAX_MANDATORY_CHARS and pattern.search(sentence)
+    ]
+    found.sort(key=lambda f: _not_forbidding(f[1]))  # 안정 정렬: 섹션 순서는 유지
+    return found
+
+
+def _not_forbidding(text: str) -> bool:
+    return not re.search(_FORBID, text)
+
+
+def mandatory_warnings(bundle: dict[str, Any], intent: Intent, question: str = "") -> list[Evidence]:
+    """질문 주제나 대상(임신/수유, 소아, 고령)의 경고 원문 문장 (약마다 최대 MAX_MANDATORY개)."""
+    texts = raw_texts(bundle)
+    if intent in POPULATION_INTENTS:
+        picked = pick_population_warnings(texts, intent, question)
+    else:
+        picked = _topic_warnings(texts, intent)
+    found = [(sec, s, (bundle.get("texts", {}).get(sec) or {}).get("text_id")) for sec, s in picked]
+    if intent == "alcohol":
+        # 허가정보에는 없고 e약은요에만 "음주하지 마십시오"가 있는 약이 있어 다른 출처도 본다
+        for t in bundle.get("other_texts", []):
+            found += [(sec, s, t["text_id"]) for sec, s in _topic_warnings({t["section"]: t["raw_text"]}, intent)]
+        found.sort(key=lambda f: _not_forbidding(f[1]))
+    out: list[Evidence] = []
+    for sec, sentence, text_id in found:
+        if len(out) >= MAX_MANDATORY:
+            break
+        if any(_same(sentence, e.text) for e in out):
+            continue
+        out.append(
+            Evidence(
+                item_seq=bundle["item_seq"],
+                item_name=bundle["item_name"],
+                section=sec,
+                text=sentence,
+                score=FACT_SCORE + 1,
+                text_id=text_id,
+            )
+        )
     return out
 
 
@@ -583,5 +672,5 @@ def caution_card(cautions: list[DrivingCaution], guide: str) -> dict[str, Any] |
 
 
 def driving_caution_lines(cautions: list[DrivingCaution]) -> list[str]:
-    """답변 맨 앞에 둘 줄: '[운전주의] 약 이름: 원문 문장' (문장이 없으면 분류 이름)."""
+    """답변의 결론·행동 안내 뒤에 둘 줄: '[운전주의] 약 이름: 원문 문장' (문장이 없으면 분류 이름)."""
     return [f"[운전주의] {c.item_name}: {' '.join(c.sentences) or c.driving_label}" for c in cautions]
