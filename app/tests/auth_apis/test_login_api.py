@@ -4,8 +4,8 @@ from tortoise.contrib.test import TestCase
 
 from app.core.utils.security import hash_token
 from app.main import app
-from app.models.users import RefreshToken
-from app.tests.helpers import extract_refresh_token, signup_and_login
+from app.models.users import RefreshToken, User
+from app.tests.helpers import DEMO_BODY, extract_refresh_token, signup_and_login
 
 
 class TestLoginAPI(TestCase):
@@ -39,7 +39,7 @@ class TestLoginAPI(TestCase):
 
     async def test_demo_login(self):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-            response = await client.post("/api/v1/auth/demo")
+            response = await client.post("/api/v1/auth/demo", json=DEMO_BODY)
             assert response.status_code == status.HTTP_201_CREATED
             assert response.json()["is_demo"] is True
             me = await client.get(
@@ -48,3 +48,12 @@ class TestLoginAPI(TestCase):
         assert me.status_code == status.HTTP_200_OK
         assert me.json()["is_demo"] is True
         assert me.json()["email"] is None
+
+    async def test_demo_login_without_required_consents_is_rejected(self):
+        one_missing = {"consents": DEMO_BODY["consents"][1:]}
+        refused = {"consents": [{**DEMO_BODY["consents"][0], "agreed": False}, *DEMO_BODY["consents"][1:]]}
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            for body in (None, {}, {"consents": []}, one_missing, refused):
+                response = await client.post("/api/v1/auth/demo", json=body)
+                assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT, body
+        assert await User.filter(is_demo=True).count() == 0

@@ -52,8 +52,11 @@ async def wait_document_done(client: AsyncClient, headers: dict[str, str], docum
 PNG_BYTES = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
 
 
+DEMO_BODY = {"consents": [{"consent_type": c, "agreed": True} for c in REQUIRED_CONSENTS]}
+
+
 async def demo_headers(client: AsyncClient) -> dict[str, str]:
-    response = await client.post("/api/v1/auth/demo")
+    response = await client.post("/api/v1/auth/demo", json=DEMO_BODY)
     return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
 

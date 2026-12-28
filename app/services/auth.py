@@ -59,8 +59,8 @@ class AuthService:
         return user
 
     async def create_demo_user(self, consents: list[ConsentItem]) -> User:
-        user = await self.user_repo.create_demo_user()
-        if consents:  # 화면에서 받은 동의를 남긴다
+        async with in_transaction():  # 동의 기록이 없는 계정이 남지 않게 함께 저장한다
+            user = await self.user_repo.create_demo_user()
             await self.user_repo.create_consents(user, [(c.consent_type, c.agreed) for c in consents])
         return user
 

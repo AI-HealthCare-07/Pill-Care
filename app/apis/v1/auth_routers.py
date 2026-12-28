@@ -56,10 +56,10 @@ async def login(
 @auth_router.post("/demo", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
 async def demo_login(
     auth_service: Annotated[AuthService, Depends(AuthService)],
-    request: DemoRequest | None = None,
+    request: DemoRequest,
 ) -> JSONResponse:
     """'데모 계정으로 둘러보기': 임시 사용자(is_demo=True)를 만들고 토큰을 발급한다."""
-    user = await auth_service.create_demo_user(request.consents if request else [])
+    user = await auth_service.create_demo_user(request.consents)
     tokens = await auth_service.issue_tokens(user)
     return _token_response(tokens, is_demo=True, status_code=status.HTTP_201_CREATED)
 
