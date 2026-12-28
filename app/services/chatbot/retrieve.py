@@ -10,7 +10,12 @@ import re
 from typing import Any
 
 from app.models.drugs import DrivingWarningType
-from app.services.chatbot.population import POPULATION_INTENTS, pick_population_lines, pick_population_warnings
+from app.services.chatbot.population import (
+    POPULATION_INTENTS,
+    is_only_from_age,
+    pick_population_lines,
+    pick_population_warnings,
+)
 from app.services.chatbot.text_utils import TAG_PATTERNS, chunk_tags, space_glued, split_chunks, split_sentences
 from app.services.chatbot.types import DrivingCaution, DrugInfo, Evidence, Intent
 from app.services.chatbot.validate import DRIVING_LABELS, NOT_ANALYZED, SOURCE_NAME
@@ -284,7 +289,13 @@ def select_evidence(bundle: dict[str, Any], intent: Intent, question: str, k: in
     """정형 데이터 + 원문 문장을 점수 순으로 k개.
     RAW_TEXT_INTENTS는 정형 데이터를 절반까지만 쓰고 나머지는 원문 문장(INTERACTION 우선)으로 채운다."""
     if intent in POPULATION_INTENTS:
-        return sorted(population_evidence(bundle, intent, question), key=lambda e: e.score, reverse=True)[:k]
+        found = sorted(population_evidence(bundle, intent, question), key=lambda e: e.score, reverse=True)
+        if intent != "child":
+            return found[:k]
+        # 먹을 수 있는 나이만 적힌 줄은 남는 자리에 넣는다. 소아 주의 문장을 밀어내지 않되 한 줄은 꼭 남긴다
+        ages = [e for e in found if is_only_from_age(e.section, e.text)]
+        others = [e for e in found if e not in ages][:k]
+        return sorted(others + ages[: max(1, k - len(others))], key=lambda e: e.score, reverse=True)
     facts = sorted(structured_facts(bundle, intent), key=lambda e: e.score, reverse=True)
     raws = sorted(text_sentences(bundle, intent, question), key=lambda e: e.score, reverse=True)
     if intent not in RAW_TEXT_INTENTS:
