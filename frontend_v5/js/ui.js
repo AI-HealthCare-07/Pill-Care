@@ -185,7 +185,7 @@ export function selectField({ id, label, options, value, required, placeholder }
 // 운전 주의 분류(DW-01~04). 색만으로 구분하지 않도록 아이콘과 글자를 함께 씁니다.
 // 이름은 12/17 팀 확정안: 운전 삼가(빨강) / 졸음 주의, 집중 주의(노랑, 같은 등급) / 주의 없음(녹색)
 export const DW = {
-  "DW-01": { cls: "dw1", icon: "stop", label: "운전 삼가", short: "운전 삼가" },
+  "DW-01": { cls: "dw1", icon: "ban", label: "운전 삼가", short: "운전 삼가" },
   "DW-02": { cls: "dw2", icon: "moon", label: "졸음 주의", short: "졸음 주의" },
   "DW-03": { cls: "dw3", icon: "eye", label: "집중 주의", short: "집중 주의" },
   "DW-04": { cls: "dw4", icon: "check", label: "주의 없음", short: "주의 없음" },

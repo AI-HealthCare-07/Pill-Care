@@ -15,7 +15,7 @@ uv run uvicorn app.main:app --reload   # http://localhost:8000/api/docs 에서 �
 uv run pytest app                      # 테스트
 ```
 
-- 로그인 없이 확인: `POST /api/v1/auth/demo` → `access_token`을 Swagger 우측 상단 Authorize에 입력
+- 로그인 없이 확인: `POST /api/v1/auth/demo`(본문에 필수 동의 `consents` 필요) → `access_token`을 Swagger 우측 상단 Authorize에 입력
 - `uv sync`는 `--all-groups`를 붙여 실행 (안 붙이면 앱 패키지가 지워짐)
 - 건강정보(health_contents)는 seed로만 들어가므로 실제 의약품을 적재한 경우에도 seed를 한 번 실행하면 생활 가이드 근거가 채워짐. 이때 샘플 의약품은 넣지 않음
 - 예전 seed로 샘플 의약품(업체 "샘플제약", item_seq SAMPLE0001~0005)이 실제 의약품과 섞인 DB는 아래 한 줄로 정리 (본문, 별칭 등은 함께 지워지고, 이 약을 가리키던 복약 기록은 연결만 끊김)

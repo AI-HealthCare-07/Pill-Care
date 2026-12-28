@@ -296,6 +296,57 @@ def select_evidence(bundle: dict[str, Any], intent: Intent, question: str, k: in
     return out
 
 
+# 음주·상호작용 질문의 필수 경고: 검색 점수와 상관없이 근거 자리를 먼저 차지한다
+# '영향을 미치지 않는다', '위장장애를 피할 수 있다'는 하지 말라는 말이 아니라서, 먹고 마시는 동사에 붙은 것만 본다
+_FORBID = (
+    r"(?:(?:투여|복용|사용|섭취|음주|병용|마시|드시)\s*(?:를|을)?\s*(?:하)?지\s*(?:말|마|않)"
+    r"|금기|금지|[금피]한다|안\s*(?:된|됩|되|됨)|아니\s*(?:된|됩|되)"
+    r"|피(?:해야|해\s*야|하여야|하십|하세|할\s*것)|삼[가간갈])"
+)
+_ADVISE = r"(?:상의|상담)(?!\S{0,3}\s*필요(?:가|는)?\s*없)"
+_MANDATORY: dict[Intent, re.Pattern[str]] = {
+    "alcohol": re.compile(rf"(?=.*(?:{TAG_PATTERNS['alcohol'].pattern})).*(?:{_FORBID}|{_ADVISE})"),
+    "interaction": re.compile(
+        rf"(?:함께|같이|병용|동시|(?:억제제|저해제|약물?)[을를]?\s*(?:복용|투여)(?:하고|\s*중)).{{0,60}}?{_FORBID}"
+    ),
+}
+_MANDATORY_SECTIONS = ["WARNING", "INTERACTION", "CAUTION"]
+MAX_MANDATORY = 2
+_MAX_MANDATORY_CHARS = 500
+
+
+def mandatory_warnings(bundle: dict[str, Any], intent: Intent) -> list[Evidence]:
+    """질문 주제의 경고 원문 문장 (약마다 최대 MAX_MANDATORY개). 하지 말라는 문장을 상의하라는 문장보다 먼저 쓴다."""
+    pattern = _MANDATORY.get(intent)
+    if pattern is None:
+        return []
+    texts = raw_texts(bundle)
+    found = [
+        (sec, sentence)
+        for sec in _MANDATORY_SECTIONS
+        for sentence in split_sentences(space_glued(texts.get(sec) or ""))
+        if len(sentence) <= _MAX_MANDATORY_CHARS and pattern.search(sentence)
+    ]
+    found.sort(key=lambda f: not re.search(_FORBID, f[1]))  # 안정 정렬: 섹션 순서는 유지
+    out: list[Evidence] = []
+    for sec, sentence in found:
+        if len(out) >= MAX_MANDATORY:
+            break
+        if any(_same(sentence, e.text) for e in out):
+            continue
+        out.append(
+            Evidence(
+                item_seq=bundle["item_seq"],
+                item_name=bundle["item_name"],
+                section=sec,
+                text=sentence,
+                score=FACT_SCORE + 1,
+                text_id=(bundle.get("texts", {}).get(sec) or {}).get("text_id"),
+            )
+        )
+    return out
+
+
 # 운전주의 문구 부각
 DRIVING_SECTIONS = ["WARNING", "CAUTION", "SIDE_EFFECT"]
 # 화면 부각용 문장 판별: 운전·기계 조작 문장은 운전주의 API와 같은 기준(classify_driving_sentence, 12/17 회의:
@@ -583,5 +634,5 @@ def caution_card(cautions: list[DrivingCaution], guide: str) -> dict[str, Any] |
 
 
 def driving_caution_lines(cautions: list[DrivingCaution]) -> list[str]:
-    """답변 맨 앞에 둘 줄: '[운전주의] 약 이름: 원문 문장' (문장이 없으면 분류 이름)."""
+    """답변의 결론·행동 안내 뒤에 둘 줄: '[운전주의] 약 이름: 원문 문장' (문장이 없으면 분류 이름)."""
     return [f"[운전주의] {c.item_name}: {' '.join(c.sentences) or c.driving_label}" for c in cautions]

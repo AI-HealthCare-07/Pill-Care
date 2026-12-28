@@ -7,7 +7,7 @@ from tortoise.transactions import in_transaction
 
 from app.core import config
 from app.core.utils.security import hash_password, hash_token, verify_password
-from app.dtos.auth import LoginRequest, SignUpRequest
+from app.dtos.auth import ConsentItem, LoginRequest, SignUpRequest
 from app.models.users import User
 from app.repositories.refresh_token_repository import RefreshTokenRepository
 from app.repositories.user_repository import UserRepository
@@ -58,8 +58,11 @@ class AuthService:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=INVALID_CREDENTIALS)
         return user
 
-    async def create_demo_user(self) -> User:
-        return await self.user_repo.create_demo_user()
+    async def create_demo_user(self, consents: list[ConsentItem]) -> User:
+        async with in_transaction():  # 동의 기록이 없는 계정이 남지 않게 함께 저장한다
+            user = await self.user_repo.create_demo_user()
+            await self.user_repo.create_consents(user, [(c.consent_type, c.agreed) for c in consents])
+        return user
 
     async def issue_tokens(self, user: User) -> TokenPair:
         pair = self.jwt_service.issue_jwt_pair(user)

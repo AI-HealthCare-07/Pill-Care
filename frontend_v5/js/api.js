@@ -62,7 +62,13 @@ function setToken(token, isDemo) {
   if (isDemo) store.set("sessionStorage", "pc-guest", "1"); else store.del("sessionStorage", "pc-guest");
 }
 // 쿠키의 refresh token으로 새 access token을 받습니다. 실패하면 false.
-async function refreshToken() {
+// 동시에 여러 요청이 만료를 만나도 갱신은 한 번만 보냅니다. (같은 refresh token을 두 번 보내면 서버가 재사용으로 보고 로그아웃시킵니다)
+let refreshing = null;
+function refreshToken() {
+  refreshing ||= doRefresh().finally(() => { refreshing = null; });
+  return refreshing;
+}
+async function doRefresh() {
   try {
     const res = await fetch(BASE + "/auth/token/refresh", { method: "POST", credentials: "same-origin" });
     if (!res.ok) return false;
@@ -237,7 +243,7 @@ async function pollUntilDone(path, what, { tries = 40, ms = 1500 } = {}) {
 // 화면이 기대하던 한 덩어리({ session_id, extracted_items, ... })로 합쳐 돌려줍니다.
 const orEmpty = (v) => (v == null ? null : v);
 function toOcrItem(m, i) {
-  const cands = (m.match_candidates || []).map((c) => ({ drug_id: c.drug_id, item_seq: c.item_seq, item_name: c.item_name, entp_name: c.entp_name }));
+  const cands = (m.match_candidates || []).map((c) => ({ drug_id: c.drug_id, item_seq: c.item_seq, item_name: c.item_name, entp_name: c.entp_name, source: c.source }));
   if (m.drug && !cands.some((c) => c.item_seq === m.drug.item_seq)) {
     cands.unshift({ drug_id: m.drug.drug_id, item_seq: m.drug.item_seq, item_name: m.drug.item_name, entp_name: m.drug.entp_name });
   }
@@ -293,6 +299,7 @@ export const confirmOcrItems = (sessionId, body) => run("confirmOcrItems", [sess
     } else {
       // 사진 없이 직접 입력한 약
       const m = await request("/medications", { method: "POST", body: { ...fields, raw_name: it.drug_name }, what: "약 추가" });
+      it.medication_id = m.id; // 뒤 단계가 실패해 다시 제출해도 같은 약을 또 만들지 않게 기억
       ids.push(m.id);
       freshIds.push(m.id);
     }
@@ -385,20 +392,26 @@ export const sendMessageFeedback = (messageId, body) => run("sendMessageFeedback
 
 /* ================= 상담 질문지 =================
    백엔드: POST /consultations → { questionnaire_id, questions[], card_content }. 화면이 쓰는 모양으로 바꿔 돌려줍니다. */
-export const generateQuestions = (body) => run("generateQuestions", [body], async () => {
-  const q = await request("/consultations", {
-    method: "POST", what: "상담 질문지 생성(AI)",
-    body: { discomfort_text: body.discomfort_text || undefined, other_medications_text: body.other_medications_text || undefined },
-  });
+const toQuestions = (q) => {
   const questions = q.questions || [];
   const card = q.card_content || {};
   return {
+    created_at: q.created_at,
     question_id: q.questionnaire_id, safety_verified: !!q.safety_passed,
     card_news_slides: questions.map((t, i) => ({ slide_no: i + 1, title: `질문 ${i + 1}`, body: t })),
     full_question_text: questions.map((t, i) => `${i + 1}. ${t}`).join("\n"),
     privacy_notice: card.notice || null,
   };
+};
+export const generateQuestions = (body) => run("generateQuestions", [body], async () => {
+  const q = await request("/consultations", {
+    method: "POST", what: "상담 질문지 생성(AI)",
+    body: { discomfort_text: body.discomfort_text || undefined, other_medications_text: body.other_medications_text || undefined },
+  });
+  return toQuestions(q);
 });
+export const getQuestions = (id) => run("getQuestions", [id], async () =>
+  toQuestions(await request(`/consultations/${encodeURIComponent(id)}`, { what: "만든 질문" })));
 // 인쇄용 HTML. 새 창에서 열어 "인쇄 → PDF로 저장"으로 저장합니다(서버 PNG·PDF 변환은 없음).
 export const exportQuestions = (id) => run("exportQuestions", [id], () =>
   request(`/consultations/${encodeURIComponent(id)}/export`, { blob: true, what: "질문지 저장" }));

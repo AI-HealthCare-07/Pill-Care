@@ -22,6 +22,7 @@ from app.models.users import User
 from app.repositories.chat_repository import ChatRepository
 from app.repositories.drug_repository import drug_summaries
 from app.services.chatbot.pipeline import answer_turn
+from app.services.chatbot.text_utils import plain_text
 from app.services.chatbot.types import ChatState, Evidence
 from app.services.chatbot.validate import DRIVING_SAFETY_NOTICE, SOURCE_NAME
 from app.services.prescription_context import prescribed_dosages
@@ -149,7 +150,8 @@ class ChatbotService:
             is_within_scope=result.is_within_scope,
             safety_flag=result.safety_flag,
             citations=[
-                Citation(item_name=e.item_name, source_name=SOURCE_NAME, excerpt=e.text) for e in result.evidence
+                Citation(item_name=e.item_name, source_name=SOURCE_NAME, excerpt=plain_text(e.text))
+                for e in result.evidence
             ],
             suggested_followups=result.suggested_followups,
             medical_consult_recommended=result.medical_consult_recommended,
@@ -193,7 +195,11 @@ class ChatbotService:
             points=extra.get("points") or [],
             safety_flag=m.safety_flag,
             citations=[
-                Citation(item_name=s.drug.item_name if s.drug else "", source_name=SOURCE_NAME, excerpt=s.excerpt or "")
+                Citation(
+                    item_name=s.drug.item_name if s.drug else "",
+                    source_name=SOURCE_NAME,
+                    excerpt=plain_text(s.excerpt or ""),
+                )
                 for s in m.source_links  # type: ignore[attr-defined]
             ],
             created_at=m.created_at,

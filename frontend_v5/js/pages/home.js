@@ -1,4 +1,4 @@
-import { ApiError, NotReadyError, uploadOcr } from "../api.js";
+import { ApiError, NotReadyError, auth, listGuides, uploadOcr } from "../api.js";
 import { MAX_FILES, manualOcr, ocrFromResponse, state } from "../state.js";
 import { DISCLAIMER, h, icon, toast } from "../ui.js";
 import { openProgress, settleRoute } from "../progress.js";
@@ -166,7 +166,19 @@ export default function home() {
       else goShoot("album");
     }, 400);
   }
-  const idx = (n, title, desc, href, locked) => h("a", { class: locked ? "idx locked" : "idx", href },
+  // 지난 처방 결과 바로가기: 저장된 결과가 있을 때만 보입니다. 첫 화면 위와 사진 올리기 칸("처방 결과" 탭이 내려오는 곳) 두 곳에 둡니다.
+  const recent = [h("div", { class: "recent-result", hidden: true }), h("div", { class: "recent-result", hidden: true })];
+  if (auth.entered) listGuides().then((list) => {
+    const done = (list || []).find((g) => g.status === "DONE");
+    if (!done) return;
+    recent.forEach((box) => {
+      box.replaceChildren(
+        h("a", { class: "btn secondary", href: `#/guide/${encodeURIComponent(done.guide_id)}` }, icon("doc"), `최근 처방 결과 보기`),
+        h("a", { class: "btn ghost", href: "#/mymeds" }, "지난 결과 전체"));
+      box.hidden = false;
+    });
+  }).catch(() => { /* 못 불러오면 바로가기 없이 그대로 */ });
+  const idx = (n, title, desc, href) => h("a", { class: "idx", href },
     h("span", { class: "idx-n" }, n), h("span", { class: "idx-t" }, h("b", null, title), h("small", null, desc)), icon("chevron"));
   return h("div", { class: "stack home" },
     h("header", { class: "mast" },
@@ -175,11 +187,12 @@ export default function home() {
       h("p", { class: "lede" }, "처방전이나 약봉투를 올리면 공식 자료에서 운전 관련 주의사항을 찾아 드려요."),
       h("div", { class: "row mast-cta" },
         h("button", { class: "btn lg", type: "button", onclick: () => goShoot() }, icon("camera"), "처방전 촬영하기"),
-        h("a", { class: "btn secondary lg", href: "#/search" }, icon("search"), "약 이름으로 찾기"))),
+        h("a", { class: "btn secondary lg", href: "#/search" }, icon("search"), "약 이름으로 찾기")),
+      recent[0]),
     h("nav", { class: "index", "aria-label": "바로가기" },
       idx("01", "약 검색", "약 이름·성분으로 공식 정보를 바로 확인", "#/search"),
-      idx("02", "AI에게 물어보기", hasGuide ? "확인한 약 정보를 바탕으로 답해 드려요" : "처방전 확인 후 이용할 수 있어요", "#/chat", !hasGuide),
-      idx("03", "의료진 질문지", "진료 때 물어볼 내용을 미리 정리", "#/questions")),
+      idx("02", "AI 상담", hasGuide ? "확인한 약 정보를 바탕으로 답해 드려요" : "약을 골라 바로 물어볼 수 있어요", "#/chat"),
+      idx("03", "진료 질문지", "진료 때 물어볼 내용을 미리 정리", "#/questions")),
     h("figure", { class: "photo" },
       h("img", { class: "photo-img", src: "img/photo-trust.webp", alt: "", width: "1600", height: "1067", loading: "lazy", decoding: "async" }),
       h("figcaption", null, h("b", null, "근거 없는 판단은 하지 않아요."), "공식 자료에 있는 운전 관련 주의사항만 원문과 함께 보여드려요.")),
@@ -191,6 +204,7 @@ export default function home() {
         h("li", null, "공식 자료에서 찾은 운전 관련 주의사항을 원문과 함께 확인해요"))),
     h("section", { class: "card stack", id: "upload", "aria-labelledby": "up-h" },
       h("h2", { id: "up-h" }, "사진 올리기"),
+      recent[1],
       camera, album, drop, thumbs, next, status),
     h("div", { class: "notice drive", role: "note" }, icon("car"),
       h("div", null, h("b", null, "운전 중에는 사용하지 마세요"), "안전한 곳에 정차한 뒤 사진을 올리고 결과를 확인해 주세요.")),

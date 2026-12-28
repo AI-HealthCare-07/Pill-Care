@@ -20,6 +20,7 @@ from app.models.enums import JobStatus
 from app.models.guides import FeedbackReason, Guide, GuideFeedback, GuideSource, HealthContent, RatingType, SourceType
 from app.models.medications import Medication
 from app.models.users import AlcoholFrequency, DrivingFrequency, User, UserLifeProfile
+from app.services.chatbot.text_utils import TAG_PATTERNS
 from app.services.driving_warning import DW_LABEL, SAFETY_NOTICE, overall_code
 from app.services.drug_text import SECTION_INTERACTION, SECTION_WARNING, split_sentences
 from app.services.med_context import DrugContext, build_contexts, dose_text, frequency_text, profile_snapshot
@@ -71,7 +72,7 @@ def life_rules(contexts: list[DrugContext], profile: dict[str, Any] | None) -> l
                 "공식 상호작용 문구",
             )
         )
-    if re.search(r"술|음주|알코올", all_text):
+    if TAG_PATTERNS["alcohol"].search(all_text):  # '수술', '기술'의 술은 술이 아니다
         body = "복용하는 동안에는 음주를 피하는 것이 좋아요."
         if profile and profile.get("alcohol_frequency") not in (None, AlcoholFrequency.NONE):
             body += " 평소 음주를 하신다면 복용 기간에는 특히 주의하세요."
@@ -323,10 +324,11 @@ class GuideService:
                 guide.status = JobStatus.DONE
                 guide.latency_ms = int((time.perf_counter() - started) * 1000)
                 await guide.save()
-        except Exception as exc:
+        except Exception:
             default_logger.exception("가이드 생성 실패 (guide_id=%s)", guide_id)
             guide.status = JobStatus.FAILED
-            guide.error_message = f"{type(exc).__name__}: {exc}"
+            # 화면에 그대로 보이는 값이라 내부 예외 내용은 넣지 않는다 (원인은 위 로그에 남는다)
+            guide.error_message = "안내를 만들지 못했어요. 잠시 후 다시 시도해 주세요."
             guide.latency_ms = int((time.perf_counter() - started) * 1000)
             await guide.save()
 
