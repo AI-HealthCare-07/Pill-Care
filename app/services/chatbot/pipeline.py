@@ -69,6 +69,7 @@ PRESETS: list[dict[str, Any]] = [
     },
 ]
 _PRESET_INTENT: dict[str, Intent] = {p["preset_id"]: p["intent"] for p in PRESETS}
+_PRESET_TEXT: dict[str, str] = {p["preset_id"]: p["question_text"] for p in PRESETS}
 
 Q_DROWSY, Q_DRIVING, Q_DOSAGE, Q_DIZZY = (p["question_text"] for p in PRESETS)
 Q_INTERACTION = "같이 먹으면 안 되는 약"
@@ -266,7 +267,10 @@ async def answer_turn(
         state = state.model_copy(update={"item_seqs": list(dict.fromkeys(selected_item_seqs))})
 
     # 1. 추출 → 상태 누적
-    ex = await _with_dictionary_names(question, await extract(question, state))
+    # 추천 질문 버튼은 문구와 의도가 정해져 있어 LLM 분석을 생략한다 (답이 약 1초 빨라진다).
+    # 문구가 조금이라도 다르면 증상이나 응급 상황을 말했을 수 있으므로 반드시 LLM으로 분석한다
+    is_button = preset_id is not None and question.strip() == _PRESET_TEXT.get(preset_id)
+    ex = await _with_dictionary_names(question, rule_extract(question) if is_button else await extract(question, state))
     if preset_id in _PRESET_INTENT:
         # 추천 질문 버튼은 정해진 문구라 사용자의 운전 예정이나 증상을 말한 것이 아니다
         ex = ex.model_copy(
