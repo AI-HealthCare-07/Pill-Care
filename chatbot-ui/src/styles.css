@@ -72,6 +72,15 @@
 .retry.primary { background: var(--ink); color: var(--bg); }
 .retry:disabled { opacity: .5; }
 
+/* 데모 계정 시작 전 필수 동의 */
+.demo-consent { margin-top: 12px; }
+.demo-consent fieldset { margin: 0; padding: 0; border: 0; }
+.demo-consent legend { padding: 0; margin-bottom: 6px; font-weight: 700; }
+.demo-consent label { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding: 10px 0; cursor: pointer; }
+.demo-consent label.all { padding: 10px 12px; background: var(--surface-2); border-radius: 4px; }
+.demo-consent input { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--brand); }
+.demo-consent .demo-fail { margin: 8px 0 0; color: var(--dw1); }
+
 /* ---- 추천 질문(v5 질문 버튼) ---- */
 .quick.qbtns { display: grid; gap: 8px; }
 .quick .qbtn { width: 100%; color: var(--ink); }

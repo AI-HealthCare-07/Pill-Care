@@ -75,9 +75,13 @@ export async function sendMessage({ question, chatSessionId, itemSeqs, presetId 
   return data;
 }
 
-// 데모 계정 토큰을 받아 저장한다. 다른 사용자의 대화 ID가 남아 있으면 쓸 수 없으므로 지운다
-export async function demoLogin() {
-  const res = await fetch("/api/v1/auth/demo", { method: "POST", headers: { Accept: "application/json" } });
+// 필수 동의(consents)를 보내고 데모 계정 토큰을 받아 저장한다. 동의가 빠지면 서버가 422로 거절한다. 다른 사용자의 대화 ID가 남아 있으면 쓸 수 없으므로 지운다
+export async function demoLogin(consents) {
+  const res = await fetch("/api/v1/auth/demo", {
+    method: "POST",
+    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify({ consents }),
+  });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.access_token) {
     const err = new Error(data.error_detail || `HTTP ${res.status}`);
