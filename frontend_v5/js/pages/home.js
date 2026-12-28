@@ -166,7 +166,7 @@ export default function home() {
       else goShoot("album");
     }, 400);
   }
-  // 지난 처방 결과 바로가기: 저장된 결과가 있을 때만 보입니다. 첫 화면 위와 사진 올리기 칸(약조사 탭이 내려오는 곳) 두 곳에 둡니다.
+  // 지난 처방 결과 바로가기: 저장된 결과가 있을 때만 보입니다. 첫 화면 위와 사진 올리기 칸("처방 결과" 탭이 내려오는 곳) 두 곳에 둡니다.
   const recent = [h("div", { class: "recent-result", hidden: true }), h("div", { class: "recent-result", hidden: true })];
   if (auth.entered) listGuides().then((list) => {
     const done = (list || []).find((g) => g.status === "DONE");

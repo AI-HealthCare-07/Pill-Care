@@ -29,7 +29,7 @@ const NAV = [
   { href: "#/", key: "", label: "홈", icon: "home" },
   { href: "#/search", key: "search", label: "검색", icon: "search", sideOnly: true }, // 웹(사이드바)에만. 모바일은 홈 화면의 "약 검색" 타일로 들어갑니다
   { href: "#/chat", key: "chat", label: "상담", icon: "chat" },
-  { href: "#/", key: "result", label: "약조사", icon: "pill" }, // 모바일 하단 탭의 가운데(튀어나온 버튼). 주소는 renderNav에서 정합니다
+  { href: "#/", key: "result", label: "처방 결과", icon: "pill" }, // 모바일 하단 탭의 가운데(튀어나온 버튼). 주소는 renderNav에서 정합니다
   { href: "#/questions", key: "questions", label: "질문지", icon: "doc" },
   { href: "#/me", key: "me", label: "내 정보", icon: "user" },
 ];
