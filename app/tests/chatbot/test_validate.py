@@ -232,3 +232,23 @@ def test_permission_words_detected(t):
 )
 def test_asking_denying_and_facts_are_not_forbidden(t):
     assert not has_forbidden(t)
+
+
+@pytest.mark.parametrize(
+    "t",
+    [
+        "이 약을 드시는 동안 술을 마시지 마세요 [1].",
+        "이 약을 드시는 동안 술을 드시지 마세요 [1].",
+        "복용 중에는 알코올을 드시지 마세요.",
+    ],
+)
+def test_telling_not_to_drink_is_allowed(t):
+    """원문의 음주 금지를 옮긴 말은 약을 끊으라는 말이 아니다."""
+    assert not has_forbidden(t)
+
+
+@pytest.mark.parametrize(
+    "t", ["술을 마셨다면 이 약을 드시지 마세요", "술과 함께 복용하지 마세요", "약을 드시지 마세요"]
+)
+def test_telling_not_to_take_the_drug_is_still_detected(t):
+    assert has_forbidden(t)
