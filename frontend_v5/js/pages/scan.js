@@ -263,7 +263,13 @@ export default function scan() {
       pg.set(0);
       // 사진 없이 직접 입력한 약도 여기서 저장해야 가이드에 쓸 수 있습니다.
       pg.set(1);
-      const saved = await confirmOcrItems(o.sessionId, { confirmed_items: o.items.map(toConfirmedItem) });
+      const confirmed = o.items.map(toConfirmedItem);
+      let saved;
+      try { saved = await confirmOcrItems(o.sessionId, { confirmed_items: confirmed }); }
+      finally {
+        confirmed.forEach((c, i) => { if (c.medication_id) o.items[i].medication_id = c.medication_id; });
+        keepScan();
+      }
       pg.set(2);
       const analysis = await analyzeDriving(o.items.map((it) => it.selected));
       pg.set(3);

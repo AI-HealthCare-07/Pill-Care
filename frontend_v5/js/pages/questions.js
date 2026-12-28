@@ -37,7 +37,7 @@ function recommend(card, p) {
   if (meds.length && p && p.alcohol_frequency && p.alcohol_frequency !== "NONE") list.push("술을 마시는 편인데, 먹는 약과 함께 마셔도 되나요?");
   return [...new Set(list)].slice(0, 3);
 }
-const today = () => new Date().toISOString().slice(0, 10).replaceAll("-", ".");
+const today = () => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("."); };
 
 // 질문지에서 새로 적은 알러지·증상을 내 정보(생활정보)에도 더합니다. 내 정보에서 지우지는 않습니다.
 // 서버 제한(알러지 20개, 증상 10개)을 넘으면 기존 내용을 먼저 두고 나머지는 담지 않습니다. 더한 개수를 돌려줍니다.
@@ -71,24 +71,27 @@ export default async function questions() {
   // 저장한 질문지를 보고 있으면 그때 저장한 생활 습관을, 아니면 지금 내 정보를 보여 줍니다.
   const shownLife = () => (card.savedId && card.savedLife && card.savedLife.length ? card.savedLife : life);
 
-  // 처방 결과의 약은 열 때마다 "복용 중인 약"에 자동으로 담습니다. (이미 있거나 사용자가 뺀 약은 건너뜀)
-  ((state.guide && state.guide.medication_guides) || []).forEach((m) => autoAddMed(m.item_name, "guide", state.guide.guide_id));
+  // 저장한 질문지를 보는 중에는 담긴 내용을 바꾸지 않습니다. (섞인 채 '고친 내용 저장'을 누르면 옛 질문지를 덮어씁니다)
+  if (!card.savedId) {
+    // 처방 결과의 약은 열 때마다 "복용 중인 약"에 자동으로 담습니다. (이미 있거나 사용자가 뺀 약은 건너뜀)
+    ((state.guide && state.guide.medication_guides) || []).forEach((m) => autoAddMed(m.item_name, "guide", state.guide.guide_id));
 
-  // 열 때마다 내 정보·복약 기록을 질문지에 자동으로 담습니다. (이미 있거나 사용자가 뺀 항목은 건너뜀)
-  //  - 내 정보: 알러지·불편한 증상·함께 먹는 약
-  //  - 복약 기록: 처방 확인을 마친 복용 중인 약
-  card.prefilled = true;
-  const p = profile || {};
-  (p.allergies || []).forEach((t) => autoAddInfo("allergies", t, "me"));
-  (p.discomfort_symptoms || []).forEach((t) => autoAddInfo("symptoms", t, "me"));
-  (p.supplements || []).forEach((t) => autoAddMed(t, "me"));
-  // 방금 본 처방 결과가 있으면 그 처방의 약만 담습니다. (복약 기록 전체를 매번 합치면 지난 처방 약이 계속 쌓여서, 처방 결과가 없을 때만 기록을 씁니다)
-  try {
-    if (!(state.guide && state.guide.guide_id)) {
-      ((await listMyMedications()) || []).filter((m) => m.is_active !== false)
-        .forEach((m) => autoAddMed((m.drug && m.drug.item_name) || m.raw_name, "record"));
-    }
-  } catch { /* 복약 기록을 못 불러와도 직접 입력할 수 있습니다 */ }
+    // 열 때마다 내 정보·복약 기록을 질문지에 자동으로 담습니다. (이미 있거나 사용자가 뺀 항목은 건너뜀)
+    //  - 내 정보: 알러지·불편한 증상·함께 먹는 약
+    //  - 복약 기록: 처방 확인을 마친 복용 중인 약
+    card.prefilled = true;
+    const p = profile || {};
+    (p.allergies || []).forEach((t) => autoAddInfo("allergies", t, "me"));
+    (p.discomfort_symptoms || []).forEach((t) => autoAddInfo("symptoms", t, "me"));
+    (p.supplements || []).forEach((t) => autoAddMed(t, "me"));
+    // 방금 본 처방 결과가 있으면 그 처방의 약만 담습니다. (복약 기록 전체를 매번 합치면 지난 처방 약이 계속 쌓여서, 처방 결과가 없을 때만 기록을 씁니다)
+    try {
+      if (!(state.guide && state.guide.guide_id)) {
+        ((await listMyMedications()) || []).filter((m) => m.is_active !== false)
+          .forEach((m) => autoAddMed((m.drug && m.drug.item_name) || m.raw_name, "record"));
+      }
+    } catch { /* 복약 기록을 못 불러와도 직접 입력할 수 있습니다 */ }
+  }
 
   const preview = h("div", { class: "qpreview" });
   const editor = h("div", { class: "stack qedit" });
@@ -324,7 +327,7 @@ export default async function questions() {
       loaded ? h("button", { class: "btn secondary", type: "button", onclick: (e) => saveCurrent(e, true) }, icon("doc"), "새 질문지로 저장") : null,
       h("button", { class: "btn secondary", type: "button", onclick: () => go("edit") }, "수정하기"),
       h("button", { class: "btn secondary", type: "button", onclick: () => window.print() }, icon("upload"), "인쇄·PDF로 저장"),
-      h("a", { class: "btn secondary", href: state.guide ? `#/chat/${encodeURIComponent(state.guide.guide_id)}` : "#/chat" }, icon("chat"), "AI 상담에서 더 담기")]);
+      h("a", { class: "btn secondary", href: state.guide ? `#/chat/${encodeURIComponent(state.guide.guide_id)}` : "#/chat" }, icon("chat"), "AI 상담에서 약 추가하기")]);
   }
 
   paintHist();
@@ -334,7 +337,10 @@ export default async function questions() {
   grid.append(
     h("section", { class: "qpane qpane-edit" }, h("h2", { class: "qpane-h" }, "질문지 만들기"),
       savedNotes[0],
-      h("p", { class: "qflow" }, "① 작성하면 \"질문지 보기\"에서 바로 확인할 수 있어요."), editor,
+      h("p", { class: "qflow" }, "① 작성하면 \"질문지 보기\"에서 바로 확인할 수 있어요."),
+      // 처방 결과가 있으면 질문 문장을 자동으로 만드는 화면으로 갈 수 있습니다.
+      state.guide ? h("a", { class: "btn secondary block", href: `#/consult/${encodeURIComponent(state.guide.guide_id)}` }, icon("help"), "자동 질문 만들기") : null,
+      editor,
       h("button", { class: "btn lg block qmake", type: "button", onclick: () => go("cards") }, icon("doc"), "질문지로 만들기")),
     h("div", { class: "qpane qpane-cards stack" },
       savedNotes[1],

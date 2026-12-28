@@ -11,6 +11,7 @@ from app.services.chatbot.retrieve import (
     driving_caution_lines,
     driving_cautions,
     drug_info,
+    mandatory_warnings,
     select_evidence,
 )
 from app.services.chatbot.state import merge
@@ -208,6 +209,23 @@ def _with_caution_evidence(
     return _keep_every_drug(first + rest)
 
 
+def _with_mandatory(mandatory: list[Evidence], evidence: list[Evidence]) -> list[Evidence]:
+    """필수 경고를 먼저 두고 남은 자리를 검색 근거로 채운다."""
+    rest = [e for e in evidence if not any(e.text in m.text or m.text in e.text for m in mandatory)]
+    return _keep_every_drug(mandatory + rest)
+
+
+def _final_evidence(
+    bundles: list[dict[str, Any]], cautions: list[DrivingCaution], targets: list[str], intent: Intent, asked: str
+) -> list[Evidence]:
+    """검색 근거에 운전주의 문장(운전 질문)이나 음주·상호작용 필수 경고를 앞세운다."""
+    evidence = _gather_evidence(bundles, intent, asked)
+    if intent in DRIVING_INTENTS:
+        return _with_caution_evidence(cautions, evidence, targets)
+    mandatory = [e for b in bundles for e in mandatory_warnings(b, intent)]
+    return _with_mandatory(mandatory, evidence) if mandatory else evidence
+
+
 def _with_prescribed(
     summary: str, intent: Intent, targets: list[str], prescribed: dict[str, tuple[str, str]] | None
 ) -> str:
@@ -282,13 +300,12 @@ async def answer_turn(
     bundles = await get_drug_bundles(targets)
     all_bundles = bundles if set(targets) == set(state.item_seqs) else await get_drug_bundles(state.item_seqs)
     cautions = [c for b in all_bundles if (c := driving_cautions(b)) is not None]
-    evidence = _gather_evidence(bundles, intent, asked)
-    if intent in DRIVING_INTENTS:
-        evidence = _with_caution_evidence(cautions, evidence, targets)
+    evidence = _final_evidence(bundles, cautions, targets, intent, asked)
 
     # 8. 생성 → 안전 고지
     infos = [drug_info(b) for b in bundles]
-    gen = await generate(state, infos, evidence, asked, history, intent=intent)
+    shown = tuple(e.text for c in cautions for e in c.evidence)
+    gen = await generate(state, infos, evidence, asked, history, intent=intent, shown=shown)
     notices = required_notices(infos, intent) + no_evidence_notices(infos, intent, {e.item_seq for e in evidence})
     if not_found:
         names = ", ".join(f"'{n}'" for n in not_found)
@@ -298,7 +315,8 @@ async def answer_turn(
 
     # 9. 안전 플래그
     alert = any(TAG_PATTERNS[t].search(e.text) for e in evidence for t in _ALERT_TAGS)
-    answer = "\n".join([*driving_caution_lines(cautions), to_answer_text(summary, gen.points)])
+    # 결론·행동 안내를 먼저, 운전주의 원문은 뒤에 (화면은 분류 이름표를 위에 두고 원문은 '더보기'로 접는다)
+    answer = "\n".join([to_answer_text(summary, gen.points), *driving_caution_lines(cautions)])
     return TurnResult(
         answer=answer,
         summary=summary,
@@ -306,7 +324,7 @@ async def answer_turn(
         selected_drugs=await _selected(state.item_seqs),
         state=state,
         extracted=ex,
-        # 답변 속 [n] 번호가 어긋나지 않게 운전주의 근거는 뒤에 붙인다 (답변에서는 맨 앞 줄로 부각)
+        # 답변 속 [n] 번호가 어긋나지 않게 운전주의 근거는 뒤에 붙인다 (답변에서는 끝에 원문 줄로)
         evidence=evidence + [e for c in cautions for e in c.evidence if e.text not in {x.text for x in evidence}],
         safety_flag=SafetyFlag.ESCALATED if alert else None,
         is_within_scope=True,

@@ -5,7 +5,7 @@ import re
 from typing import Any
 
 from app.services.chatbot import llm
-from app.services.chatbot.text_utils import split_sentences
+from app.services.chatbot.text_utils import plain_text, split_sentences, without_repeats
 from app.services.chatbot.types import AnswerOut, ChatState, DrugInfo, Evidence, GeneratedAnswer, Intent
 from app.services.chatbot.validate import DRIVING_LABELS, DRIVING_TYPES, forbidden_match
 
@@ -148,7 +148,10 @@ def build_user_prompt(state: ChatState, drugs: list[DrugInfo], evidence: list[Ev
     )
 
 
-def rule_answer(state: ChatState, drugs: list[DrugInfo], evidence: list[Evidence], intent: Intent) -> AnswerOut:
+def rule_answer(
+    state: ChatState, drugs: list[DrugInfo], evidence: list[Evidence], intent: Intent, shown: tuple[str, ...] = ()
+) -> AnswerOut:
+    """shown은 화면이 운전주의 원문으로 따로 보여 주는 문장이다. 행동 안내에서 되풀이하지 않는다."""
     names = ", ".join(d.item_name for d in drugs) or "이 약"
     # 운전주의 분류(DW-01~03)가 있는 약만 분류 이름을 붙인다. DW-04(주의 없음)인데 원문에 졸음 단어만 있는 약은
     # '주의 없음' 이름표와 "주의사항이 있습니다"가 한 문장에 같이 나오지 않게 따로 말한다
@@ -163,6 +166,8 @@ def rule_answer(state: ChatState, drugs: list[DrugInfo], evidence: list[Evidence
             parts.append(
                 f"{', '.join(d.item_name for d in drowsy_only)}: 운전 주의 문구는 없지만 공식 문서에 졸음 관련 내용이 있습니다."
             )
+        if any(d.driving_class == "DW-01" for d in warned):
+            parts.append("공식 자료에 운전을 피하라는 경고가 있으니 운전하지 마세요.")
         summary = " ".join(parts)
         if state.driving_planned:
             summary += (
@@ -173,8 +178,18 @@ def rule_answer(state: ChatState, drugs: list[DrugInfo], evidence: list[Evidence
         summary = f"{names}의 공식 자료에서 관련 내용이 확인되지 않습니다."
     else:
         summary = f"{names}의 공식 문서에서 찾은 내용이에요."
-    points = [f"[{i}] {clip(e.text)}" for i, e in enumerate(evidence[:2], 1)]
+    driving = intent in ("driving", "drowsy", "dizzy")
+    # 운전 질문만 원문 블록과 겹치는 문장을 뺀다. 음주·음식 질문에서는 같은 문장이 그 질문의 답일 수 있다
+    hidden = shown if driving else ()
+    fresh = [(i, e) for i, e in enumerate(evidence, 1) if not any(e.text in s or s in e.text for s in hidden)]
+    points = [f"[{i}] {clip(plain_text(e.text))}" for i, e in fresh[:2]]
     points.append("정확한 판단은 의사·약사와 상담하세요.")
+    if shown and driving and (warned or drowsy_only):
+        # 경고 원문은 '더보기'에 있으므로, 행동 안내에는 부작용 나열 대신 할 일을 적는다
+        points = [
+            "졸리거나 어지러우면 운전과 기계 조작을 하지 마세요.",
+            "운전해야 한다면 먼저 의사·약사에게 확인하세요.",
+        ]
     return AnswerOut(summary=summary, points=points[:MAX_POINTS])
 
 
@@ -185,6 +200,7 @@ async def generate(
     question: str,
     history: list[dict[str, Any]],
     intent: Intent = "general",
+    shown: tuple[str, ...] = (),
 ) -> GeneratedAnswer:
     prompt = build_user_prompt(state, drugs, evidence, question)
     messages = [*history[-12:], {"role": "user", "content": prompt}]
@@ -192,15 +208,17 @@ async def generate(
     if out is not None:
         # 행동 안내(points)에 금지 표현이 있으면 그 문장만 빼고 LLM 답을 쓴다. 결론(summary)이 걸리면 규칙 기반으로 바꾼다
         points = []
-        for p in out.points[:MAX_POINTS]:
+        summary = plain_text(out.summary)
+        for p in map(plain_text, out.points[:MAX_POINTS]):
             if hit := forbidden_match(p):
                 log.warning("챗봇 답의 행동 안내 한 줄을 금지 표현으로 뺌 (%s): %s", hit, p)
             else:
                 points.append(p)
-        if hit := forbidden_match(out.summary):
-            log.warning("챗봇 답의 결론이 금지 표현에 걸려 규칙 기반으로 바꿈 (%s): %s", hit, out.summary)
+        if hit := forbidden_match(summary):
+            log.warning("챗봇 답의 결론이 금지 표현에 걸려 규칙 기반으로 바꿈 (%s): %s", hit, summary)
         else:
-            points = with_stop_original(out.summary, points, evidence)
-            return GeneratedAnswer(summary=out.summary, points=points, engine=llm.last_model or "llm")
-    fallback = rule_answer(state, drugs, evidence, intent)
+            summary, points = without_repeats(summary, points)
+            points = [plain_text(p) for p in with_stop_original(summary, points, evidence)]
+            return GeneratedAnswer(summary=summary, points=points, engine=llm.last_model or "llm")
+    fallback = rule_answer(state, drugs, evidence, intent, shown)
     return GeneratedAnswer(summary=fallback.summary, points=fallback.points, engine="rule")

@@ -1,5 +1,5 @@
 import { auth, listGuides, listQuestionCards } from "./api.js";
-import { cardCount, forgetScan, resetCard, state } from "./state.js";
+import { cardCount, forgetResult, forgetScan, resetCard, state } from "./state.js";
 import { h, icon } from "./ui.js";
 import { world } from "./world.js";
 import { reveal } from "./reveal.js";
@@ -33,8 +33,8 @@ const NAV = [
   { href: "#/questions", key: "questions", label: "질문지", icon: "doc" },
   { href: "#/me", key: "me", label: "내 정보", icon: "user" },
 ];
-const TITLES = { "": "필케어", scan: "1차 확인", guide: "운전 주의정보", drug: "약 상세", search: "약 검색", chat: "AI 상담", consult: "의료진 상담 질문지", questions: "진료 질문지", me: "내 정보", mymeds: "내 약", login: "로그인", signup: "회원가입" };
-const SECTION = { scan: "", guide: "result", drug: "result", consult: "chat", mymeds: "me", login: "me", signup: "me" }; // 하위 화면이 속한 메뉴
+const TITLES = { "": "필케어", scan: "1차 확인", guide: "운전 주의정보", drug: "약 상세", search: "약 검색", chat: "AI 상담", consult: "자동 질문 만들기", questions: "진료 질문지", me: "내 정보", mymeds: "내 약", login: "로그인", signup: "회원가입" };
+const SECTION = { scan: "", guide: "result", drug: "result", consult: "questions", mymeds: "me", login: "me", signup: "me" }; // 하위 화면이 속한 메뉴
 
 const view = document.getElementById("view");
 
@@ -238,7 +238,11 @@ async function syncLastGuide() {
   } catch { /* 무시: 탭은 홈으로 갑니다 */ }
 }
 // 사용자가 바뀌면(로그인·로그아웃·비회원 시작) 질문지부터 비우고 다시 그립니다. 토큰 만료만이면 작성 중인 질문지를 지키지 않습니다.
-auth.onChange((reason) => { if (reason !== "expired") resetCard(); forgetScan(); render(); syncLastGuide(); });
+auth.onChange((reason) => {
+  // 사용자가 바뀌면 앞 사람의 처방 결과·질문지가 남지 않게 비웁니다
+  if (reason !== "expired") { resetCard(); forgetResult(); sheetsAsked = false; }
+  forgetScan(); render(); syncLastGuide();
+});
 syncLastGuide();
 if (!auth.loggedIn) forgetScan(); // 로그인이 만료된 채 새로 열었으면 저장해 둔 1차 확인 내용을 보여 주지 않습니다
 render();

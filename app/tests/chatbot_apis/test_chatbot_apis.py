@@ -67,14 +67,15 @@ class TestChatbotApis(TestCase):
         assert any("자몽" in c["excerpt"] for c in body["citations"])
         assert body["suggested_followups"] == ["같이 먹으면 안 되는 약", "복용 시간을 놓쳤어요"]
 
-    async def test_driving_caution_leads_every_answer(self):
-        # 운전과 상관없는 질문이어도 운전주의 약이면 답변 맨 앞에 원문 운전주의 문장을 둔다
+    async def test_driving_caution_follows_every_answer(self):
+        # 운전과 상관없는 질문이어도 운전주의 약이면 결론 뒤에 원문 운전주의 문장을 붙인다
         body = (
             await self.client.post(f"{URL}/messages", json={"question": "자몽 주스 마셔도 돼요?", "item_seqs": [A, B]})
         ).json()
-        first = body["answer"].split("\n")[0]
-        assert first.startswith("[운전주의] 테스트코감정") and "자동차 운전 등 위험한 기계조작" in first
-        assert "테스트소화정" not in body["answer"].split("\n")[0]
+        assert body["answer"].startswith(body["summary"])
+        last = body["answer"].split("\n")[-1]
+        assert last.startswith("[운전주의] 테스트코감정") and "자동차 운전 등 위험한 기계조작" in last
+        assert "테스트소화정" not in last
         assert body["driving_cautions"] == [
             {
                 "item_seq": A,
@@ -106,13 +107,13 @@ class TestChatbotApis(TestCase):
         body = (
             await self.client.post(f"{URL}/messages", json={"question": "자몽 주스 마셔도 돼요?", "item_seqs": [A]})
         ).json()
-        assert body["caution_card"] is None and body["answer"].startswith("[운전주의]")
+        assert body["caution_card"] is None and "[운전주의]" in body["answer"]
 
     async def test_no_driving_caution_for_unconfirmed_drug(self):
         body = (
             await self.client.post(f"{URL}/messages", json={"question": "하루 몇 번 먹어요?", "item_seqs": [B]})
         ).json()
-        assert body["driving_cautions"] == [] and not body["answer"].startswith("[운전주의]")
+        assert body["driving_cautions"] == [] and "[운전주의]" not in body["answer"]
 
     async def test_caution_follows_driving_class_not_flags(self):
         # 전처리 플래그가 Y여도 운전주의 분류가 주의 없음(DW-04)이면 부각하지 않는다 (결과 화면과 같은 등급)
@@ -121,7 +122,7 @@ class TestChatbotApis(TestCase):
             await self.client.post(f"{URL}/messages", json={"question": "하루 몇 번 먹어요?", "item_seqs": [B]})
         ).json()
         assert body["driving_cautions"] == []
-        assert not body["answer"].startswith("[운전주의]")
+        assert "[운전주의]" not in body["answer"]
 
     async def test_drug_candidates_numbered(self):
         body = (await self.client.post(f"{URL}/messages", json={"question": "테스트코감 먹으면 졸려요?"})).json()

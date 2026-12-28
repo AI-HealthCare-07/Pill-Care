@@ -70,13 +70,12 @@ class TestPipeline(TestCase):
         assert "졸음" in r2.summary and "야간 운전" in r2.summary
         assert r2.safety_flag == SafetyFlag.ESCALATED and r2.evidence
         assert r2.selected_drugs[0].item_seq == A
-        # 답변 맨 앞은 운전주의 원문 한 줄, 그 뒤에 요약
-        first, rest = r2.answer.split("\n", 1)
+        # 답변은 요약으로 시작하고 운전주의 원문은 마지막 줄
+        assert r2.answer.startswith(r2.summary)
         assert (
-            first
+            r2.answer.split("\n")[-1]
             == "[운전주의] 테스트코감정(클로르페니라민말레산염): 이 약은 졸음을 유발할 수 있으므로 자동차 운전 등 위험한 기계조작을 하지 마십시오."
         )
-        assert rest.startswith(r2.summary)
         assert [c.item_seq for c in r2.driving_cautions] == [A]
 
     async def test_multiple_candidates_then_choice(self):

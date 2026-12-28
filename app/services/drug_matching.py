@@ -17,7 +17,7 @@ from difflib import SequenceMatcher
 
 from tortoise.expressions import Q
 
-from app.models.drugs import Drug, DrugAlias
+from app.models.drugs import AliasType, Drug, DrugAlias
 from app.models.medications import MatchStatus
 from app.services.drug_text import _UNIT_MAP, normalize_name, strip_strength
 
@@ -136,11 +136,11 @@ async def match_drug_name(raw_name: str) -> MatchResult:
         return MatchResult(MatchStatus.UNMATCHED, None, None, [], "후보 없음")
 
     # 1단계: 이름+함량 정확 일치 (제품명 또는 별칭)
-    alias_hits = set(
-        await DrugAlias.filter(alias_normalized=normalized, drug_id__in=[d.id for d in drugs]).values_list(
-            "drug_id", flat=True
-        )
-    )
+    # 사용자가 고쳐 생긴 별칭(USER_CORRECTED)은 모든 사용자가 함께 쓰므로 자동 연결에는 쓰지 않고 후보로만 보여 준다.
+    # 한 사람의 잘못 고른 약이 다른 사람의 처방에 그대로 연결되지 않게
+    aliases = await DrugAlias.filter(alias_normalized=normalized, drug_id__in=[d.id for d in drugs])
+    alias_hits = {a.drug_id for a in aliases if a.alias_type != AliasType.USER_CORRECTED}  # type: ignore[attr-defined]
+    learned = {a.drug_id for a in aliases} - alias_hits  # type: ignore[attr-defined]
     # 별칭이 일치해도 함량이 제품과 다르면(예: 별칭 '아모디핀' → 5mg 제품) 자동 연결하지 않음
     exact = [
         d
@@ -158,6 +158,11 @@ async def match_drug_name(raw_name: str) -> MatchResult:
             [_candidate(d, 1.0) for d in exact][:MAX_CANDIDATES],
             "동일 이름 여러 개",
         )
+
+    suggested = [d for d in drugs if d.id in learned and raw_strength == strength_of(d.item_name)]
+    if suggested:
+        cands = [_candidate(d, 1.0) for d in suggested][:MAX_CANDIDATES]
+        return MatchResult(MatchStatus.NEEDS_CONFIRM, None, None, cands, "사용자 수정 이력")
 
     # 2단계: 이름은 같고 함량이 다르거나 OCR에 함량이 없음 → 자동 연결 금지
     same_base = [d for d in drugs if strip_strength(d.item_name) == base]

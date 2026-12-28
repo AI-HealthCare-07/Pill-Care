@@ -202,7 +202,7 @@ export default async function me() {
         chipRow("함께 먹는 약·건강기능식품", cur.supplements),
         chipRow("알러지", cur.allergies, true),
         chipRow("불편한 증상", cur.discomfort_symptoms)),
-      h("p", { class: "muted small" }, "여기에 적은 알러지·약·증상은 진료 질문지와 의료진 상담 질문지에 자동으로 담겨요. 고치려면 위의 ‘수정하기’를 눌러 주세요."));
+      h("p", { class: "muted small" }, "여기에 적은 알러지·약·증상은 진료 질문지에 자동으로 담겨요. 고치려면 위의 ‘수정하기’를 눌러 주세요."));
   }
 
   /* ---- 수정 화면 ---- */

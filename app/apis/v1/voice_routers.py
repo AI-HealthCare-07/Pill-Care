@@ -35,13 +35,19 @@ class VoiceCommandRequest(BaseModel):
     guide_id: int | None = Field(None, description='가이드 화면에서 연 상담이면 가이드 id ("12" 같은 문자열도 허용)')
 
 
+# 번호를 고르는 말만 있는 문장 ("2번", "세 번째 질문 알려줘"). "하루에 3번 먹어야 해"의 3번은 고른 번호가 아니다
+_PICK_TAIL = r"(?:질문)?(?:이요|요|으로)?(?:선택|해줘|해주세요|알려줘|알려주세요|읽어줘|읽어주세요|할게요?)?"
+
+
 def parse_number(text: str) -> int | None:
-    if m := re.search(r"(\d+)\s*(번|번째)?", text):
+    compact = re.sub(r"[\s.,!?]", "", text)
+    if m := re.fullmatch(rf"(\d+)(?:번째|번)?{_PICK_TAIL}", compact):
         return int(m.group(1))
-    if m := re.search(r"(하나|다섯|여섯|첫|둘|두|셋|세|넷|네|일|이|삼|사|오|육)\s*(번|번째)", text):
+    words = "하나|다섯|여섯|첫|둘|두|셋|세|넷|네|일|이|삼|사|오|육"
+    if m := re.fullmatch(rf"({words})(?:번째|번){_PICK_TAIL}", compact):
         return _KOREAN_NUMBERS[m.group(1)]
     # "하나", "둘"처럼 숫자 말만 한 경우 (문장 전체가 그 낱말일 때만)
-    word = re.sub(r"[\s.!?요]", "", text)
+    word = compact.replace("요", "")
     if word in ("하나", "둘", "셋", "넷", "다섯", "여섯"):
         return _KOREAN_NUMBERS[word]
     return None

@@ -32,6 +32,10 @@ class SignUpRequest(BaseModel):
         return consents
 
 
+class DemoRequest(BaseModel):
+    consents: list[ConsentItem] = []
+
+
 class SignUpResponse(BaseModel):
     user_id: int
     detail: str

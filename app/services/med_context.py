@@ -77,7 +77,10 @@ class DrugContext:
     def snapshot(self) -> dict[str, Any]:
         """가이드 캐시 키(input_hash)에 들어갈 값: 이 값이 같으면 같은 가이드."""
         m = self.medication
+        # 최대값이 있을 때만 넣는다 (없는 약의 기존 가이드는 그대로 다시 쓴다)
+        maximums = {"dose_per_time_max": _num(m.dose_per_time_max), "times_per_day_max": m.times_per_day_max}
         return {
+            **{k: v for k, v in maximums.items() if v is not None},
             "medication_id": m.id,
             "drug_id": self.drug.id if self.drug else None,
             "source_updated_at": self.drug.source_updated_at.isoformat()
