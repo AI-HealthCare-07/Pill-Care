@@ -211,11 +211,11 @@ async def generate(
         summary = plain_text(out.summary)
         for p in map(plain_text, out.points[:MAX_POINTS]):
             if hit := forbidden_match(p):
-                log.warning("챗봇 답의 행동 안내 한 줄을 금지 표현으로 뺌 (%s): %s", hit, p)
+                log.warning("챗봇 답의 행동 안내 한 줄을 금지 표현으로 뺌 (%s)", hit)
             else:
                 points.append(p)
         if hit := forbidden_match(summary):
-            log.warning("챗봇 답의 결론이 금지 표현에 걸려 규칙 기반으로 바꿈 (%s): %s", hit, summary)
+            log.warning("챗봇 답의 결론이 금지 표현에 걸려 규칙 기반으로 바꿈 (%s)", hit)
         else:
             summary, points = without_repeats(summary, points)
             points = [plain_text(p) for p in with_stop_original(summary, points, evidence)]

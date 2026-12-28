@@ -8,7 +8,7 @@ import logging
 from typing import Any
 
 from anthropic import AsyncAnthropic
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from app.core import config
 
@@ -51,7 +51,10 @@ async def parse[T: BaseModel](
             output_format=schema,
         )
     except Exception as e:  # noqa: BLE001 - 어떤 오류든 규칙 기반으로 대체
-        log.warning("Claude 호출 실패, 규칙 기반으로 대체: %s", e)
+        # 형식 검증 오류 메시지에는 답변 원문이 들어 있어 종류만 남긴다
+        log.warning(
+            "Claude 호출 실패, 규칙 기반으로 대체: %s", type(e).__name__ if isinstance(e, ValidationError) else e
+        )
         return None
     if response.stop_reason == "refusal" or response.parsed_output is None:
         log.warning("Claude 응답 사용 불가 (stop_reason=%s)", response.stop_reason)

@@ -144,7 +144,8 @@ export default function scan() {
         it.candidates.length ? h("legend", { style: "font-weight:700;margin-bottom:6px" }, "맞는 제품을 골라 주세요") : null,
         ...it.candidates.map((c) => h("label", { class: "cand" },
           h("input", { type: "radio", name: `${it.key}-c`, value: c.item_seq, checked: it.selected === c.item_seq, onchange: () => applyCandidate(c) }),
-          h("span", null, c.item_name, h("span", { class: "muted small" }, ` · ${c.entp_name || ""} ${c.strength || ""}`.trimEnd())))),
+          h("span", null, c.item_name, h("span", { class: "muted small" }, ` · ${c.entp_name || ""} ${c.strength || ""}`.trimEnd()),
+            c.source === "user_correction" ? h("span", { class: "chip check", style: "margin-left:6px" }, "이전 수정 이력 · 맞는지 확인해 주세요") : null))),
       );
       cands.hidden = it.candidates.length === 0;
     };

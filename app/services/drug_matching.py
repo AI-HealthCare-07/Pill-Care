@@ -129,18 +129,43 @@ async def find_candidates(raw_name: str, limit: int = 200) -> list[Drug]:
 
 async def match_drug_name(raw_name: str) -> MatchResult:
     normalized = normalize_name(raw_name)
-    base = strip_strength(raw_name)
-    raw_strength = strength_of(raw_name)
     drugs = await find_candidates(raw_name)
-    if not base or not drugs:
+    if not strip_strength(raw_name) or not drugs:
         return MatchResult(MatchStatus.UNMATCHED, None, None, [], "후보 없음")
 
-    # 1단계: 이름+함량 정확 일치 (제품명 또는 별칭)
-    # 사용자가 고쳐 생긴 별칭(USER_CORRECTED)은 모든 사용자가 함께 쓰므로 자동 연결에는 쓰지 않고 후보로만 보여 준다.
-    # 한 사람의 잘못 고른 약이 다른 사람의 처방에 그대로 연결되지 않게
+    # 사용자가 고쳐 생긴 별칭(USER_CORRECTED)은 모든 사용자가 함께 쓰므로, 한 사람의 잘못 고른 약이
+    # 다른 사람의 처방에 연결되지 않게 자동 연결에 쓰지 않고 이름 매칭 결과 뒤에 후보로만 붙인다
     aliases = await DrugAlias.filter(alias_normalized=normalized, drug_id__in=[d.id for d in drugs])
     alias_hits = {a.drug_id for a in aliases if a.alias_type != AliasType.USER_CORRECTED}  # type: ignore[attr-defined]
     learned = {a.drug_id for a in aliases} - alias_hits  # type: ignore[attr-defined]
+    result = _match_by_name(raw_name, drugs, alias_hits)
+    if result.status == MatchStatus.AUTO_MATCHED:
+        return result
+    return _with_learned(result, raw_name, [d for d in drugs if d.id in learned])
+
+
+def _with_learned(result: MatchResult, raw_name: str, learned: list[Drug]) -> MatchResult:
+    """수정 이력 약을 후보에 넣고 출처(source)를 표시한다. 화면은 이 표시를 보고 확인을 부탁한다."""
+    learned = [d for d in learned if strength_of(raw_name) == strength_of(d.item_name)]
+    if not learned:
+        return result
+    ids = {d.id for d in learned}
+    mark = {"source": "user_correction"}
+    listed = [{**c, **mark} if c["drug_id"] in ids else c for c in result.candidates]
+    known = {c["drug_id"] for c in listed}
+    extra = [{**_candidate(d, _name_similarity(raw_name, d.item_name)), **mark} for d in learned if d.id not in known]
+    if extra:
+        listed = listed[: MAX_CANDIDATES - 1]  # 수정 이력 후보가 들어갈 자리를 하나 남긴다
+    candidates = [*listed, *extra][:MAX_CANDIDATES]
+    return MatchResult(MatchStatus.NEEDS_CONFIRM, result.score, None, candidates, result.reason or "사용자 수정 이력")
+
+
+def _match_by_name(raw_name: str, drugs: list[Drug], alias_hits: set[int]) -> MatchResult:
+    normalized = normalize_name(raw_name)
+    base = strip_strength(raw_name)
+    raw_strength = strength_of(raw_name)
+
+    # 1단계: 이름+함량 정확 일치 (제품명 또는 별칭)
     # 별칭이 일치해도 함량이 제품과 다르면(예: 별칭 '아모디핀' → 5mg 제품) 자동 연결하지 않음
     exact = [
         d
@@ -158,11 +183,6 @@ async def match_drug_name(raw_name: str) -> MatchResult:
             [_candidate(d, 1.0) for d in exact][:MAX_CANDIDATES],
             "동일 이름 여러 개",
         )
-
-    suggested = [d for d in drugs if d.id in learned and raw_strength == strength_of(d.item_name)]
-    if suggested:
-        cands = [_candidate(d, 1.0) for d in suggested][:MAX_CANDIDATES]
-        return MatchResult(MatchStatus.NEEDS_CONFIRM, None, None, cands, "사용자 수정 이력")
 
     # 2단계: 이름은 같고 함량이 다르거나 OCR에 함량이 없음 → 자동 연결 금지
     same_base = [d for d in drugs if strip_strength(d.item_name) == base]

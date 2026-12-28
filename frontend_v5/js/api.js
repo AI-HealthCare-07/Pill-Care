@@ -243,7 +243,7 @@ async function pollUntilDone(path, what, { tries = 40, ms = 1500 } = {}) {
 // 화면이 기대하던 한 덩어리({ session_id, extracted_items, ... })로 합쳐 돌려줍니다.
 const orEmpty = (v) => (v == null ? null : v);
 function toOcrItem(m, i) {
-  const cands = (m.match_candidates || []).map((c) => ({ drug_id: c.drug_id, item_seq: c.item_seq, item_name: c.item_name, entp_name: c.entp_name }));
+  const cands = (m.match_candidates || []).map((c) => ({ drug_id: c.drug_id, item_seq: c.item_seq, item_name: c.item_name, entp_name: c.entp_name, source: c.source }));
   if (m.drug && !cands.some((c) => c.item_seq === m.drug.item_seq)) {
     cands.unshift({ drug_id: m.drug.drug_id, item_seq: m.drug.item_seq, item_name: m.drug.item_name, entp_name: m.drug.entp_name });
   }
