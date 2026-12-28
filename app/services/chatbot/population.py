@@ -35,6 +35,12 @@ _CHILD_PATIENT = re.compile(r"소아|어린이|청소년|세\s*(?:미만|이하)
 # 용법에 먹을 수 있는 나이만 적힌 줄 ("만 12세 이상 및 성인: 1회 1정"). '소아'라는 말이 없어도 아이 질문의 답이다
 _FROM_AGE = re.compile(r"(?<![\d.])(?:[1-9]|1\d)\s*세\s*(?:이상|부터|[~∼～〜])")
 
+# 용량이 적힌 줄. 짧고 마침표가 없어도("1회 1정, 1일 3회") 제목이 아니다
+_DOSE = re.compile(r"\d\s*(?:회|정|캡슐|포|방울|매|병|m[gL]|㎎|㎖|밀리|그램|g(?![a-z]))", re.IGNORECASE)
+_OTHER_GROUP = re.compile(r"^\W*(?:\d+\W+)?(?:성인|어른|노인|고령)|^[^:：]{0,40}(?:성인|어른)[^:：]{0,20}[:：]")
+# 줄 앞의 항목 번호. 종류("1.", "1)", "(1)", "가.", "①", "○")와 순서로 다음 항목이 시작됐는지 안다
+_MARKER = re.compile(r"^\s*(?:(\(?)(\d+|[가-하])([.)])(?!\d)|([①-⑳])|([○●◦•∙·ㆍ▪*\-]|o(?=\s*[가-힣])))")
+
 # 점수: 복용 금지 목록 > 상의, 신중 목록 > 제목 아래 글 > 용법 > 나이만 적힌 용법 > 그 밖의 문장
 _SCORE_FORBID, _SCORE_CONSULT, _SCORE_TOPIC, _SCORE_DOSAGE, _SCORE_OTHER = 6.0, 5.0, 4.5, 4.0, 3.0
 _SCORE_FROM_AGE = 3.5
@@ -107,6 +113,32 @@ def _is_heading(line: str) -> bool:
     return len(line) <= _HEADING_CHARS and not line.endswith((".", ","))
 
 
+def _is_age_heading(line: str) -> bool:
+    """나이만 적히고 용량은 다음 줄에 있는 용법 제목인지 ("만 12세 이상 소아 및 성인:")."""
+    return _is_heading(line) and "|" not in line and not _DOSE.search(line)
+
+
+def _continues_dose(line: str) -> bool:
+    """나이 제목 아래에 이어지는 용량 설명인지. 다른 대상, 다음 제목, 표의 줄이 나오면 끝난다."""
+    if "|" in line or _OTHER_GROUP.search(line) or _FROM_AGE.search(line):
+        return False
+    if any(_tagged(line, intent) for intent in POPULATION_INTENTS):
+        return False
+    return bool(_DOSE.search(line)) or not _is_heading(line)
+
+
+def _marker(line: str) -> tuple[str, bool] | None:
+    """(번호 종류, 첫 항목인지). 번호가 없으면 None."""
+    m = _MARKER.match(line)
+    if m is None:
+        return None
+    if m[5]:
+        return "bullet", True
+    if m[4]:
+        return "circled", m[4] == "①"
+    return f"{m[1]}{'1' if m[2].isdigit() else '가'}{m[3]}", m[2] in ("1", "가")
+
+
 def _tagged_sentences(line: str, intent: Intent) -> str:
     return " ".join(s for s in split_sentences(line) if _tagged(s, intent))
 
@@ -120,6 +152,9 @@ class _LinePicker:
         self.reads_from_age = intent == "child" and base == _SCORE_DOSAGE  # 다른 항목의 나이는 대개 임상시험 대상이다
         self.list_head = ""
         self.topic: list[str] = []
+        self.age_head: int | None = None  # 용량을 이어 붙일 나이 제목의 out 위치
+        self.age_mark = ""  # 그 제목의 항목 번호 종류
+        self.age_marks: set[str] = set()  # 그 제목 아래에서 시작한 항목 번호의 종류
         self.out: list[tuple[str, float]] = []
         self.warnings: list[tuple[str, int]] = []
 
@@ -148,6 +183,41 @@ class _LinePicker:
         return True
 
     def feed(self, line: str) -> None:
+        self._extend_age_heading(line)
+        self._pick(line)
+        if self.reads_from_age and _is_age_heading(line) and self.out and self.out[-1][0] == line:
+            self.age_head = len(self.out) - 1
+            self.age_marks = set()
+            mark = _marker(line)
+            self.age_mark = mark[0] if mark else ""
+
+    def _is_next_section(self, line: str) -> bool:
+        """ "2. 소아" 다음의 "3. 분만시 통증"처럼 나이 제목이 끝나고 다른 항목이 시작됐는지."""
+        mark = _marker(line)
+        if mark is None:
+            return False
+        kind, first = mark
+        if kind == self.age_mark or (kind not in self.age_marks and not first):
+            return True
+        self.age_marks.add(kind)
+        return False
+
+    def _extend_age_heading(self, line: str) -> None:
+        """용량 줄에는 '소아'라는 말이 없어 따로 뽑히지 않으므로, 앞의 나이 제목에 붙인다."""
+        if self.age_head is None:
+            return
+        text, score = self.out[self.age_head]
+        added = 0
+        sentences = split_sentences(line) if _continues_dose(line) and not self._is_next_section(line) else []
+        for s in sentences:
+            if len(text) + 1 + len(s) > MAX_CHARS:
+                break
+            text, added = f"{text} {s}", added + 1
+        self.out[self.age_head] = (text, score)
+        if not sentences or added < len(sentences):
+            self.age_head = None
+
+    def _pick(self, line: str) -> None:
         numbered = bool(_NUMBERED.match(line))
         started = self._start(line, numbered)
         # "만 15세 이상 : 1회 2정"은 짧아서 제목으로 보이지만 내용이다
