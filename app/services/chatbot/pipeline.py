@@ -6,6 +6,7 @@ from app.models.chat import SafetyFlag
 from app.repositories.drug_repository import drug_summaries, get_drug_bundles
 from app.services.chatbot.drug_lookup import find_candidates, guess_mentions
 from app.services.chatbot.generate import generate, to_answer_text
+from app.services.chatbot.population import POPULATION_INTENTS
 from app.services.chatbot.retrieve import (
     caution_card,
     driving_caution_lines,
@@ -209,21 +210,25 @@ def _with_caution_evidence(
     return _keep_every_drug(first + rest)
 
 
-def _with_mandatory(mandatory: list[Evidence], evidence: list[Evidence]) -> list[Evidence]:
-    """필수 경고를 먼저 두고 남은 자리를 검색 근거로 채운다."""
-    rest = [e for e in evidence if not any(e.text in m.text or m.text in e.text for m in mandatory)]
+def _with_mandatory(mandatory: list[Evidence], evidence: list[Evidence], intent: Intent) -> list[Evidence]:
+    """필수 경고를 먼저 두고 남은 자리를 검색 근거로 채운다.
+    임신·소아·고령 근거는 여러 문장을 묶은 글이라, 경고가 들어 있어도 나머지 설명이 사라지지 않게 남긴다."""
+    keep_longer = intent in POPULATION_INTENTS
+    rest = [
+        e for e in evidence if not any(e.text in m.text or (not keep_longer and m.text in e.text) for m in mandatory)
+    ]
     return _keep_every_drug(mandatory + rest)
 
 
 def _final_evidence(
     bundles: list[dict[str, Any]], cautions: list[DrivingCaution], targets: list[str], intent: Intent, asked: str
 ) -> list[Evidence]:
-    """검색 근거에 운전주의 문장(운전 질문)이나 음주·상호작용 필수 경고를 앞세운다."""
+    """검색 근거에 운전주의 문장(운전 질문)이나 음주·상호작용·임신·소아·고령 필수 경고를 앞세운다."""
     evidence = _gather_evidence(bundles, intent, asked)
     if intent in DRIVING_INTENTS:
         return _with_caution_evidence(cautions, evidence, targets)
-    mandatory = [e for b in bundles for e in mandatory_warnings(b, intent)]
-    return _with_mandatory(mandatory, evidence) if mandatory else evidence
+    mandatory = [e for b in bundles for e in mandatory_warnings(b, intent, asked)]
+    return _with_mandatory(mandatory, evidence, intent) if mandatory else evidence
 
 
 def _with_prescribed(

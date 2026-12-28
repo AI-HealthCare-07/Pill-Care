@@ -10,7 +10,7 @@ import re
 from typing import Any
 
 from app.models.drugs import DrivingWarningType
-from app.services.chatbot.population import POPULATION_INTENTS, pick_population_lines
+from app.services.chatbot.population import POPULATION_INTENTS, pick_population_lines, pick_population_warnings
 from app.services.chatbot.text_utils import TAG_PATTERNS, chunk_tags, space_glued, split_chunks, split_sentences
 from app.services.chatbot.types import DrivingCaution, DrugInfo, Evidence, Intent
 from app.services.chatbot.validate import DRIVING_LABELS, NOT_ANALYZED, SOURCE_NAME
@@ -296,7 +296,7 @@ def select_evidence(bundle: dict[str, Any], intent: Intent, question: str, k: in
     return out
 
 
-# 음주·상호작용 질문의 필수 경고: 검색 점수와 상관없이 근거 자리를 먼저 차지한다
+# 필수 경고(음주·상호작용, 임신·소아·고령은 population.py): 검색 점수와 상관없이 근거 자리를 먼저 차지한다
 # '영향을 미치지 않는다', '위장장애를 피할 수 있다'는 하지 말라는 말이 아니라서, 먹고 마시는 동사에 붙은 것만 본다
 _FORBID = (
     r"(?:(?:투여|복용|사용|섭취|음주|병용|마시|드시)\s*(?:를|을)?\s*(?:하)?지\s*(?:말|마|않)"
@@ -315,12 +315,11 @@ MAX_MANDATORY = 2
 _MAX_MANDATORY_CHARS = 500
 
 
-def mandatory_warnings(bundle: dict[str, Any], intent: Intent) -> list[Evidence]:
-    """질문 주제의 경고 원문 문장 (약마다 최대 MAX_MANDATORY개). 하지 말라는 문장을 상의하라는 문장보다 먼저 쓴다."""
+def _topic_warnings(texts: dict[str, str], intent: Intent) -> list[tuple[str, str]]:
+    """음주·상호작용 경고 문장. 하지 말라는 문장을 상의하라는 문장보다 먼저 쓴다."""
     pattern = _MANDATORY.get(intent)
     if pattern is None:
         return []
-    texts = raw_texts(bundle)
     found = [
         (sec, sentence)
         for sec in _MANDATORY_SECTIONS
@@ -328,6 +327,16 @@ def mandatory_warnings(bundle: dict[str, Any], intent: Intent) -> list[Evidence]
         if len(sentence) <= _MAX_MANDATORY_CHARS and pattern.search(sentence)
     ]
     found.sort(key=lambda f: not re.search(_FORBID, f[1]))  # 안정 정렬: 섹션 순서는 유지
+    return found
+
+
+def mandatory_warnings(bundle: dict[str, Any], intent: Intent, question: str = "") -> list[Evidence]:
+    """질문 주제나 대상(임신/수유, 소아, 고령)의 경고 원문 문장 (약마다 최대 MAX_MANDATORY개)."""
+    texts = raw_texts(bundle)
+    if intent in POPULATION_INTENTS:
+        found = pick_population_warnings(texts, intent, question)
+    else:
+        found = _topic_warnings(texts, intent)
     out: list[Evidence] = []
     for sec, sentence in found:
         if len(out) >= MAX_MANDATORY:
