@@ -229,6 +229,20 @@ def test_adult_only_dose_is_left_out_when_child_text_exists(adult: str, question
     assert _texts("child", question, caution="", dosage=f"{adult}\n{child}") == [child]
 
 
+@pytest.mark.parametrize("question", ["아이가 먹어도 되나요?", "아이는 얼마나 먹여요?"])
+@pytest.mark.parametrize(
+    "caution",
+    [
+        "신장질환 환자, 만 3개월 미만의 젖먹이는 이 약을 복용하지 마십시오.",
+        "어린이에게 복용시킬 경우에는 보호자의 지도·감독하에 복용시킬 것.",
+    ],
+)
+def test_adult_only_dose_is_kept_when_no_child_dose_exists(caution: str, question: str):
+    # 젖먹이 금지만 남으면 5살은 먹어도 되는 것처럼 읽힌다. "19세 이상"이 아이용이 아니라는 단서다
+    adult = "만 19세 이상 성인은 1회 1정씩, 1일 1회 복용합니다."
+    assert set(_texts("child", question, caution=caution, dosage=adult)) == {adult, caution}
+
+
 def test_adult_only_dose_is_left_out_when_lower_age_exists():
     dosage = "만 18세 이상 : 1회 2정\n만 15세 이상 : 1회 1정"
     assert _texts("child", "아이는 얼마나 먹여요?", caution="", dosage=dosage) == ["만 15세 이상 : 1회 1정"]
