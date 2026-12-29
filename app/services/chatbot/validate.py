@@ -73,7 +73,8 @@ FORBIDDEN_PATTERNS: list[re.Pattern[str]] = [
     re.compile(r"안전합니다|안전해요"),
     re.compile(rf"(복용|투약|약)[을를]?\s*(?:중단|중지|멈추|끊){_NOT_ADVISED}"),
     re.compile(r"끊으세요"),
-    re.compile(r"(복용하지|드시지)\s*마세요"),
+    # '술을 드시지 마세요'는 약을 끊으라는 말이 아니라 원문의 음주 금지를 옮긴 말이라 둔다
+    re.compile(r"(?:복용하지|(?<!술을\s)(?<!술은\s)(?<!알코올을\s)(?<!알코올은\s)드시지)\s*마세요"),
     re.compile(r"그만\s*(드세요|드셔)"),
     re.compile(rf"용량을\s*(?:늘리|줄이){_NOT_ADVISED}"),
 ]

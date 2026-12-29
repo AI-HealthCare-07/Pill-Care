@@ -211,3 +211,104 @@ def test_lowest_age_does_not_push_out_child_cautions(question: str):
     got = _texts("child", question, caution="\n".join(cautions), dosage="\n".join(ages))
     assert set(cautions) <= set(got)
     assert [t for t in got if t in ages] == ages[:1]
+
+
+@pytest.mark.parametrize("question", ["아이가 먹어도 되나요?", "아이는 얼마나 먹여요?"])
+@pytest.mark.parametrize(
+    "adult",
+    [
+        "성인 (17세 이상) : 처음 1주일 동안 저녁에 25㎎씩 투여를 시작한다.",
+        "19세 이상의 성인 : 1회 1.0 g씩 1일 2회 복용할 것.",
+        "(1) 18세 이상 환자 : 1일 1회 10mg을 복용한다.",
+        "성인(18세 이상):\n1회 2정씩 1일 3회 복용한다.",
+    ],
+)
+def test_adult_only_dose_is_left_out_when_child_text_exists(adult: str, question: str):
+    # 어른 용량이 아이 질문의 근거에 섞이면 아이 용량으로 읽힐 수 있다
+    child = "소아(6-16세) : 1일 0.5mg/kg으로 시작한다."
+    assert _texts("child", question, caution="", dosage=f"{adult}\n{child}") == [child]
+
+
+@pytest.mark.parametrize("question", ["아이가 먹어도 되나요?", "아이는 얼마나 먹여요?"])
+@pytest.mark.parametrize(
+    "caution",
+    [
+        "신장질환 환자, 만 3개월 미만의 젖먹이는 이 약을 복용하지 마십시오.",
+        "어린이에게 복용시킬 경우에는 보호자의 지도·감독하에 복용시킬 것.",
+    ],
+)
+def test_adult_only_dose_is_kept_when_no_child_dose_exists(caution: str, question: str):
+    # 젖먹이 금지만 남으면 5살은 먹어도 되는 것처럼 읽힌다. "19세 이상"이 아이용이 아니라는 단서다
+    adult = "만 19세 이상 성인은 1회 1정씩, 1일 1회 복용합니다."
+    assert set(_texts("child", question, caution=caution, dosage=adult)) == {adult, caution}
+
+
+def test_adult_only_dose_is_left_out_when_lower_age_exists():
+    dosage = "만 18세 이상 : 1회 2정\n만 15세 이상 : 1회 1정"
+    assert _texts("child", "아이는 얼마나 먹여요?", caution="", dosage=dosage) == ["만 15세 이상 : 1회 1정"]
+
+
+def test_teenager_dose_is_kept_with_child_text():
+    dosage = "16세 이상 1회 1정(10mg)까지 복용할 수 있다."
+    got = _texts("child", "아이는 얼마나 먹여요?", caution="소아에 대한 안전성은 확립되지 않았다.", dosage=dosage)
+    assert dosage in got
+
+
+TYLENOL_DOSAGE = """만 12세 이상 소아 및 성인:
+1회 1~2정씩 1일 3-4회 (4-6시간 마다) 필요시 복용한다.
+1일 최대 4그램 (8정)을 초과하여 복용하지 않는다."""
+
+
+@pytest.mark.parametrize("question", ["아이가 먹어도 되나요?", "아이는 얼마나 먹여요?"])
+@pytest.mark.parametrize("head", ["만 12세 이상 소아 및 성인:", "만 12세 이상 및 성인", "2) 12세 이상의 소아 :"])
+def test_age_heading_brings_dose_from_next_lines(head: str, question: str):
+    # 나이 제목만 근거로 주면 원문에 있는 용량을 "확인되지 않습니다"라고 답한다
+    dosage = TYLENOL_DOSAGE.replace("만 12세 이상 소아 및 성인:", head)
+    assert _texts("child", question, caution="", dosage=dosage) == [" ".join(dosage.split("\n"))]
+
+
+@pytest.mark.parametrize(
+    "next_line",
+    [
+        "성인 : 1회 2정 복용한다.",
+        "2. 성인: 1회 2정 복용한다.",
+        "고령자는 1회 1정으로 시작한다.",
+        "2. 비용종",
+        "체중 | 1회 용량 | 1일 횟수",
+    ],
+)
+def test_age_heading_does_not_take_other_groups_dose(next_line: str):
+    # 다른 대상의 용량이 아이 용량처럼 이어 붙으면 위험하다
+    got = _texts(
+        "child", "아이는 얼마나 먹여요?", caution="", dosage=f"12세 미만의 소아\n{next_line}\n1회 2정 복용한다."
+    )
+    assert got == ["12세 미만의 소아"]
+
+
+def test_age_heading_keeps_whole_sentences_within_limit():
+    long_line = "1회 1정 복용한다. " + "증상에 따라 의사의 지시를 받아 조절한다. " * 12
+    got = _texts("child", "아이는 얼마나 먹여요?", caution="", dosage=f"12세 이상의 소아:\n{long_line}")
+    assert got[0].startswith("12세 이상의 소아: 1회 1정 복용한다.")
+    assert got[0].endswith("조절한다.") and len(got[0]) <= 250
+
+
+@pytest.mark.parametrize(
+    ("head", "next_line"),
+    [
+        ("2. 소아", "3. 분만시 통증 완화 : 일반적으로 이 약으로서 10 mg을 근육주사한다."),
+        ("2) 소아", "3) 분만시 통증 완화 : 이 약으로서 10 mg을 근육주사한다."),
+        ("○ 소아", "○ 분만시 통증 완화 : 이 약으로서 10 mg을 근육주사한다."),
+        ("소아", "2. 분만시 통증 완화 : 이 약으로서 10 mg을 근육주사한다."),
+        ("소아", "수술 후 성인 환자 : 이 약으로서 10 mg을 근육주사한다."),
+    ],
+)
+def test_age_heading_stops_at_next_section(head: str, next_line: str):
+    dose = "이 약으로서 0.1 mg/kg을 피하주사한다."
+    got = _texts("child", "아이는 얼마나 먹여요?", caution="", dosage=f"{head}\n{dose}\n{next_line}")
+    assert got == [f"{head} {dose}"]
+
+
+def test_age_heading_keeps_its_own_numbered_items():
+    dosage = "2. 소아\n1) 요로감염증 : 1일 30mg을 투여한다.\n2) 인두염 : 1일 20mg을 투여한다.\n3. 신부전 : 1일 5mg을 투여한다."
+    got = _texts("child", "아이는 얼마나 먹여요?", caution="", dosage=dosage)
+    assert got == ["2. 소아 1) 요로감염증 : 1일 30mg을 투여한다. 2) 인두염 : 1일 20mg을 투여한다."]
