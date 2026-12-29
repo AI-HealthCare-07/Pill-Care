@@ -135,3 +135,27 @@ class TestCoreFlow(TestCase):
             assert again.json()["occupation"] == "택배"
             got = await client.get("/api/v1/users/me/profile", headers=headers)
             assert got.json()["work_start_time"] == "22:00:00"
+
+
+class TestDrugSearchRanking(TestCase):
+    async def test_product_name_before_ingredient_only(self):
+        # 시연 점검: '페니라민' 검색 시 클로르페니라민 함유 감기약이 가나다순으로 먼저 나와
+        # 정작 페니라민정이 첫 페이지에 없던 문제. 제품명 일치를 성분 일치보다 앞에 둔다
+        from app.models.drugs import Drug
+
+        rows = [
+            ("T_COLD1", "감기약가과립", "클로르페니라민말레산염"),
+            ("T_COLD2", "나감기캡슐", "클로르페니라민말레산염"),
+            ("T_PHEN", "페니라민정(클로르페니라민말레산염)", "클로르페니라민말레산염"),
+            ("T_PHEN2", "유한페니라민정", "클로르페니라민말레산염"),
+        ]
+        for seq, name, ing in rows:
+            await Drug.create(item_seq=seq, item_name=name, item_name_normalized=name, ingredient_name=ing)
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            headers = await demo_headers(client)
+            r = await client.get("/api/v1/drugs/search", headers=headers, params={"keyword": "페니라민", "size": 10})
+        body = r.json()
+        names = [d["item_name"] for d in (body.get("items") or body.get("results") or body.get("drugs"))]
+        assert names[:2] == ["페니라민정(클로르페니라민말레산염)", "유한페니라민정"]  # 시작 일치 → 포함 일치
+        assert set(names[2:4]) == {"감기약가과립", "나감기캡슐"}  # 성분만 일치는 뒤로
+        assert body.get("total", len(names)) == 4
