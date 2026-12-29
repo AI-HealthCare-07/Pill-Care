@@ -12,6 +12,7 @@ from typing import Any
 from app.models.drugs import DrivingWarningType
 from app.services.chatbot.population import (
     POPULATION_INTENTS,
+    is_adult_only,
     is_only_from_age,
     pick_population_lines,
     pick_population_warnings,
@@ -295,6 +296,10 @@ def select_evidence(bundle: dict[str, Any], intent: Intent, question: str, k: in
         # 먹을 수 있는 나이만 적힌 줄은 남는 자리에 넣는다. 소아 주의 문장을 밀어내지 않되 한 줄은 꼭 남긴다
         ages = [e for e in found if is_only_from_age(e.section, e.text)]
         others = [e for e in found if e not in ages][:k]
+        # 어른 용량은 아이 용량으로 읽힐 수 있어 뺀다. 다른 근거가 없으면 어른용이라는 단서라서 남긴다
+        for_young = [e for e in ages if not is_adult_only(e.text)]
+        if others or for_young:
+            ages = for_young
         return sorted(others + ages[: max(1, k - len(others))], key=lambda e: e.score, reverse=True)
     facts = sorted(structured_facts(bundle, intent), key=lambda e: e.score, reverse=True)
     raws = sorted(text_sentences(bundle, intent, question), key=lambda e: e.score, reverse=True)

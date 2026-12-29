@@ -33,7 +33,8 @@ _BREASTFED = re.compile(r"모유|수유")
 _CHILD_PATIENT = re.compile(r"소아|어린이|청소년|세\s*(?:미만|이하)")
 
 # 용법에 먹을 수 있는 나이만 적힌 줄 ("만 12세 이상 및 성인: 1회 1정"). '소아'라는 말이 없어도 아이 질문의 답이다
-_FROM_AGE = re.compile(r"(?<![\d.])(?:[1-9]|1\d)\s*세\s*(?:이상|부터|[~∼～〜])")
+_FROM_AGE = re.compile(r"(?<![\d.])([1-9]|1\d)\s*세\s*(?:이상|부터|[~∼～〜])")
+_ADULT = re.compile(r"성인|어른")
 
 # 용량이 적힌 줄. 짧고 마침표가 없어도("1회 1정, 1일 3회") 제목이 아니다
 _DOSE = re.compile(r"\d\s*(?:회|정|캡슐|포|방울|매|병|m[gL]|㎎|㎖|밀리|그램|g(?![a-z]))", re.IGNORECASE)
@@ -91,6 +92,12 @@ def _warning_rank(text: str, intent: Intent) -> int | None:
 def is_only_from_age(section: str, text: str) -> bool:
     """용법에서 먹을 수 있는 나이만 보고 고른 줄인지 ('소아' 같은 말이 없음)."""
     return section == "DOSAGE" and bool(_FROM_AGE.search(text)) and not _tagged(text, "child")
+
+
+def is_adult_only(text: str) -> bool:
+    """어른에게만 해당하는 용법인지 ("18세 이상", "성인 (17세 이상)"). 나이가 여럿이면 가장 낮은 나이로 본다."""
+    ages = [int(age) for age in _FROM_AGE.findall(text)]
+    return bool(ages) and min(ages) >= (17 if _ADULT.search(text) else 18)
 
 
 def _is_about(text: str, intent: Intent) -> bool:
