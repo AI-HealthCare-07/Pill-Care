@@ -211,3 +211,63 @@ def test_lowest_age_does_not_push_out_child_cautions(question: str):
     got = _texts("child", question, caution="\n".join(cautions), dosage="\n".join(ages))
     assert set(cautions) <= set(got)
     assert [t for t in got if t in ages] == ages[:1]
+
+
+TYLENOL_DOSAGE = """만 12세 이상 소아 및 성인:
+1회 1~2정씩 1일 3-4회 (4-6시간 마다) 필요시 복용한다.
+1일 최대 4그램 (8정)을 초과하여 복용하지 않는다."""
+
+
+@pytest.mark.parametrize("question", ["아이가 먹어도 되나요?", "아이는 얼마나 먹여요?"])
+@pytest.mark.parametrize("head", ["만 12세 이상 소아 및 성인:", "만 12세 이상 및 성인", "2) 12세 이상의 소아 :"])
+def test_age_heading_brings_dose_from_next_lines(head: str, question: str):
+    # 나이 제목만 근거로 주면 원문에 있는 용량을 "확인되지 않습니다"라고 답한다
+    dosage = TYLENOL_DOSAGE.replace("만 12세 이상 소아 및 성인:", head)
+    assert _texts("child", question, caution="", dosage=dosage) == [" ".join(dosage.split("\n"))]
+
+
+@pytest.mark.parametrize(
+    "next_line",
+    [
+        "성인 : 1회 2정 복용한다.",
+        "2. 성인: 1회 2정 복용한다.",
+        "고령자는 1회 1정으로 시작한다.",
+        "2. 비용종",
+        "체중 | 1회 용량 | 1일 횟수",
+    ],
+)
+def test_age_heading_does_not_take_other_groups_dose(next_line: str):
+    # 다른 대상의 용량이 아이 용량처럼 이어 붙으면 위험하다
+    got = _texts(
+        "child", "아이는 얼마나 먹여요?", caution="", dosage=f"12세 미만의 소아\n{next_line}\n1회 2정 복용한다."
+    )
+    assert got == ["12세 미만의 소아"]
+
+
+def test_age_heading_keeps_whole_sentences_within_limit():
+    long_line = "1회 1정 복용한다. " + "증상에 따라 의사의 지시를 받아 조절한다. " * 12
+    got = _texts("child", "아이는 얼마나 먹여요?", caution="", dosage=f"12세 이상의 소아:\n{long_line}")
+    assert got[0].startswith("12세 이상의 소아: 1회 1정 복용한다.")
+    assert got[0].endswith("조절한다.") and len(got[0]) <= 250
+
+
+@pytest.mark.parametrize(
+    ("head", "next_line"),
+    [
+        ("2. 소아", "3. 분만시 통증 완화 : 일반적으로 이 약으로서 10 mg을 근육주사한다."),
+        ("2) 소아", "3) 분만시 통증 완화 : 이 약으로서 10 mg을 근육주사한다."),
+        ("○ 소아", "○ 분만시 통증 완화 : 이 약으로서 10 mg을 근육주사한다."),
+        ("소아", "2. 분만시 통증 완화 : 이 약으로서 10 mg을 근육주사한다."),
+        ("소아", "수술 후 성인 환자 : 이 약으로서 10 mg을 근육주사한다."),
+    ],
+)
+def test_age_heading_stops_at_next_section(head: str, next_line: str):
+    dose = "이 약으로서 0.1 mg/kg을 피하주사한다."
+    got = _texts("child", "아이는 얼마나 먹여요?", caution="", dosage=f"{head}\n{dose}\n{next_line}")
+    assert got == [f"{head} {dose}"]
+
+
+def test_age_heading_keeps_its_own_numbered_items():
+    dosage = "2. 소아\n1) 요로감염증 : 1일 30mg을 투여한다.\n2) 인두염 : 1일 20mg을 투여한다.\n3. 신부전 : 1일 5mg을 투여한다."
+    got = _texts("child", "아이는 얼마나 먹여요?", caution="", dosage=dosage)
+    assert got == ["2. 소아 1) 요로감염증 : 1일 30mg을 투여한다. 2) 인두염 : 1일 20mg을 투여한다."]
