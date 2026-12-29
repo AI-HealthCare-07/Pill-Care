@@ -1,0 +1,770 @@
+// 필케어 ERD, 2026-12-28, main 9e8818d 기준
+// dbdiagram.io 편집 칸에 그대로 붙여 넣어 사용
+
+Project pillcare {
+  database_type: 'PostgreSQL'
+}
+
+Table users [headercolor: #2F5D8C] {
+  id bigint [pk, increment, note: '고유 번호']
+  email varchar(255) [null, unique, note: '로그인 이메일. 비회원 임시 계정은 비어 있을 수 있음']
+  password_hash varchar(255) [null, note: '비밀번호 해시. 원문은 저장하지 않음']
+  name varchar(50) [null, note: '이름']
+  birth_year smallint [null, note: '출생 연도']
+  gender varchar(10) [null, note: '성별. 값: MALE, FEMALE']
+  role varchar(10) [not null, note: '권한 (일반, 관리자). 값: USER, ADMIN']
+  voice_input_enabled boolean [not null, note: '음성 입력 사용 여부']
+  tts_enabled boolean [not null, note: '음성 읽기 사용 여부']
+  is_demo boolean [not null, note: '비회원 임시 사용자 여부']
+  deleted_at timestamptz [null, note: '탈퇴 시각. 행은 바로 지우지 않음']
+  created_at timestamptz [not null, note: '만든 시각']
+  updated_at timestamptz [not null, note: '고친 시각']
+
+  Note: '회원. 비회원도 임시 사용자 한 행으로 저장'
+}
+
+Table refresh_tokens [headercolor: #2F5D8C] {
+  id bigint [pk, increment, note: '고유 번호']
+  user_id bigint [not null, note: '회원']
+  token_hash varchar(255) [not null, unique, note: '토큰의 SHA-256 해시. 원문은 저장하지 않음']
+  expires_at timestamptz [not null, note: '만료 시각']
+  revoked_at timestamptz [null, note: '폐기 시각 (로그아웃, 탈퇴)']
+  created_at timestamptz [not null, note: '만든 시각']
+
+  indexes {
+    user_id
+  }
+
+  Note: '로그인 유지용 토큰'
+}
+
+Table user_consents [headercolor: #2F5D8C] {
+  id bigint [pk, increment, note: '고유 번호']
+  user_id bigint [not null, note: '회원']
+  consent_type varchar(30) [not null, note: '동의 항목 (필수 5개, 선택 2개). 값: TERMS, PRIVACY, SENSITIVE_HEALTH_INFO, AI_NOTICE, AGE_14_PLUS, LIFE_INFO_USE, MARKETING']
+  agreed boolean [not null, note: '동의 여부']
+  agreed_at timestamptz [not null, note: '동의 시각']
+
+  indexes {
+    user_id
+  }
+
+  Note: '약관과 개인정보 동의 기록'
+}
+
+Table user_life_profiles [headercolor: #2F5D8C] {
+  id bigint [pk, increment, note: '고유 번호']
+  user_id bigint [not null, unique, note: '회원 (1:1)']
+  occupation varchar(50) [null, note: '직업']
+  work_start_time time [null, note: '근무 시작 시각']
+  work_end_time time [null, note: '근무 종료 시각']
+  driving_hours_per_day numeric(4,1) [null, note: '하루 운전 시간']
+  driving_frequency varchar(20) [null, note: '운전 빈도. 값: RARELY, SOMETIMES, WEEKLY_3_PLUS, DAILY']
+  alcohol_frequency varchar(20) [null, note: '음주 빈도. 값: NONE, MONTHLY_1_2, WEEKLY_1_2, WEEKLY_3_PLUS']
+  discomfort_symptoms jsonb [not null, note: '불편한 증상 목록']
+  supplements jsonb [not null, note: '건강기능식품 목록']
+  allergies jsonb [not null, note: '약과 음식 알레르기 목록']
+  updated_at timestamptz [not null, note: '고친 시각']
+
+  Note: '생활정보. 회원 한 명에 한 행'
+}
+
+Table documents [headercolor: #1F7A6B] {
+  id bigint [pk, increment, note: '고유 번호']
+  user_id bigint [not null, note: '회원']
+  upload_group_id uuid [not null, note: '한 번에 올린 여러 장을 묶는 ID']
+  doc_type varchar(20) [not null, note: '문서 종류 (처방전, 약봉투, 약 포장, 기타). 값: PRESCRIPTION, PILL_ENVELOPE, DRUG_PACKAGE, OTHER']
+  mime_type varchar(50) [not null, note: '파일 형식']
+  file_size int [not null, note: '파일 크기 (바이트)']
+  institution_name varchar(100) [null, note: '처방 의료기관명']
+  issued_date date [null, note: '처방일']
+  status varchar(20) [not null, note: '처리 상태. 값: PENDING, PROCESSING, DONE, FAILED']
+  quality_status varchar(20) [null, note: '사진 품질. OCR 전에는 비어 있음. 값: OK, LOW_QUALITY']
+  deleted_at timestamptz [null, note: '삭제 시각']
+  created_at timestamptz [not null, note: '만든 시각']
+
+  indexes {
+    user_id
+    upload_group_id
+  }
+
+  Note: '올린 문서. 원본 이미지는 저장하지 않음'
+}
+
+Table ocr_results [headercolor: #1F7A6B] {
+  id bigint [pk, increment, note: '고유 번호']
+  document_id bigint [not null, note: '문서']
+  engine varchar(30) [not null, note: 'OCR 엔진 이름']
+  raw_response jsonb [null, note: '원본 응답. 개인정보 때문에 저장하지 않아 항상 비어 있음']
+  full_text text [null, note: '개인정보를 가린 인식 글자']
+  avg_confidence numeric(4,3) [null, note: '평균 인식 신뢰도 (0~1)']
+  parsed_json jsonb [null, note: '약 이름과 용법으로 정리한 결과']
+  parse_model varchar(50) [null, note: '정리에 쓴 모델 이름']
+  prompt_version varchar(20) [null, note: '프롬프트 버전']
+  ocr_ms int [null, note: 'OCR 처리 시간 (밀리초)']
+  parse_ms int [null, note: '정리 처리 시간 (밀리초)']
+  error_message text [null, note: '실패 이유']
+  created_at timestamptz [not null, note: '만든 시각']
+
+  indexes {
+    document_id
+  }
+
+  Note: 'OCR 인식 결과'
+}
+
+Table medications [headercolor: #1F7A6B] {
+  id bigint [pk, increment, note: '고유 번호']
+  user_id bigint [not null, note: '회원']
+  document_id bigint [null, note: '약을 읽은 문서. 직접 추가한 약은 비어 있음']
+  drug_id bigint [null, note: '연결된 의약품. 못 찾으면 비어 있음']
+  raw_name varchar(200) [not null, note: '문서에 적힌 약 이름']
+  match_status varchar(20) [not null, note: '의약품 연결 상태. 값: AUTO_MATCHED, NEEDS_CONFIRM, CONFIRMED, UNMATCHED']
+  match_score numeric(4,3) [null, note: '이름 일치 점수 (0~1)']
+  match_candidates jsonb [null, note: '의약품 후보 목록']
+  confirmed_at timestamptz [null, note: '사용자가 확인한 시각']
+  prescription_text varchar(300) [null, note: '처방 원문']
+  dose_per_time numeric(6,2) [null, note: '1회 용량']
+  dose_per_time_max numeric(6,2) [null, note: '1회 최대 용량']
+  dose_unit varchar(20) [null, note: '용량 단위']
+  times_per_day smallint [null, note: '1일 횟수']
+  times_per_day_max smallint [null, note: '1일 최대 횟수']
+  route varchar(30) [null, note: '투여 방법']
+  total_days smallint [null, note: '복용 일수']
+  condition_text varchar(300) [null, note: '복용 조건 (식후 30분 등)']
+  start_date date [null, note: '복용 시작일']
+  end_date date [null, note: '복용 종료일']
+  is_active boolean [not null, note: '복용 중 여부. 사용자가 확인하기 전에는 거짓']
+  input_method varchar(10) [not null, note: '입력 방법 (OCR, 검색, 직접 입력). 값: OCR, SEARCH, MANUAL']
+  created_at timestamptz [not null, note: '만든 시각']
+  updated_at timestamptz [not null, note: '고친 시각']
+
+  indexes {
+    user_id
+    document_id
+    drug_id
+  }
+
+  Note: '사용자의 복약 항목 (처방 용량과 기간)'
+}
+
+Table medication_corrections [headercolor: #1F7A6B] {
+  id bigint [pk, increment, note: '고유 번호']
+  medication_id bigint [not null, note: '복약 항목']
+  field varchar(30) [not null, note: '고친 항목 이름']
+  before_value varchar(300) [null, note: '고치기 전 값']
+  after_value varchar(300) [null, note: '고친 뒤 값']
+  created_at timestamptz [not null, note: '만든 시각']
+
+  indexes {
+    medication_id
+  }
+
+  Note: '사용자가 OCR 결과를 고친 기록'
+}
+
+Table drugs [headercolor: #8A5A12] {
+  id bigint [pk, increment, note: '고유 번호']
+  item_seq varchar(20) [not null, unique, note: '식약처 품목기준코드']
+  item_name varchar(500) [not null, note: '제품명']
+  item_name_normalized varchar(500) [not null, note: '검색과 OCR 연결용으로 다듬은 제품명']
+  entp_name varchar(100) [null, note: '업체명']
+  bizrno varchar(10) [null, note: '업체 사업자등록번호']
+  ingredient_code varchar(20) [null, note: '대표 성분 코드']
+  ingredient_name varchar(300) [null, note: '대표 성분명']
+  dosage_form varchar(50) [null, note: '제형']
+  class_name varchar(100) [null, note: '약효 분류']
+  edi_code varchar(20) [null, note: '보험코드']
+  is_prescription boolean [null, note: '전문의약품 여부']
+  cancel_status varchar(20) [null, note: '허가 상태 (정상, 취하 등)']
+  change_date date [null, note: '허가 변경일']
+  easy_summary text [null, note: '쉬운 요약']
+  pill_image_url varchar(500) [null, note: '낱알 이미지 주소']
+  pill_shape varchar(50) [null, note: '모양']
+  pill_color varchar(50) [null, note: '색']
+  pill_imprint varchar(50) [null, note: '식별 문자']
+  dw_code_strict varchar(5) [null, note: '운전주의 분류 (엄격 기준). 값: DW-01, DW-02, DW-03, DW-04']
+  dw_code_broad varchar(5) [null, note: '운전주의 분류 (넓은 기준). 화면과 챗봇이 쓰는 값. 값: DW-01, DW-02, DW-03, DW-04']
+  driving_check_status varchar(20) [not null, note: '운전주의 문구 확인 상태. 값: WARNING_FOUND, NO_WARNING_TEXT, NOT_ANALYZED']
+  driving_analyzed_at timestamptz [null, note: '운전주의 분석 시각']
+  symptom_tags jsonb [null, note: '증상 태그 목록']
+  source_updated_at date [null, note: '원본 자료 수정일']
+  fetched_at timestamptz [null, note: '자료를 가져온 시각']
+  created_at timestamptz [not null, note: '만든 시각']
+  updated_at timestamptz [not null, note: '고친 시각']
+
+  indexes {
+    item_name_normalized
+    ingredient_code
+  }
+
+  Note: '의약품 기본 정보. 품목기준코드 하나에 한 행'
+}
+
+Table drug_ingredients [headercolor: #8A5A12] {
+  id bigint [pk, increment, note: '고유 번호']
+  drug_id bigint [not null, note: '의약품']
+  ingredient_code varchar(20) [null, note: '성분 코드']
+  ingredient_name varchar(200) [not null, note: '성분명']
+  amount numeric(10,3) [null, note: '함량']
+  unit varchar(10) [null, note: '함량 단위']
+
+  indexes {
+    drug_id
+    ingredient_code
+  }
+
+  Note: '성분과 함량. 복합제는 여러 행'
+}
+
+Table drug_aliases [headercolor: #8A5A12] {
+  id bigint [pk, increment, note: '고유 번호']
+  drug_id bigint [not null, note: '의약품']
+  alias varchar(200) [not null, note: '별칭']
+  alias_normalized varchar(200) [not null, note: '다듬은 별칭']
+  alias_type varchar(20) [not null, note: '별칭 종류 (줄임말, OCR 오타, 사용자 수정). 값: SHORT_NAME, OCR_TYPO, USER_CORRECTED']
+  created_at timestamptz [not null, note: '만든 시각']
+
+  indexes {
+    drug_id
+    alias_normalized
+  }
+
+  Note: '제품명 별칭 (검색, OCR 연결용)'
+}
+
+Table drug_texts [headercolor: #8A5A12] {
+  id bigint [pk, increment, note: '고유 번호']
+  drug_id bigint [not null, note: '의약품']
+  section varchar(11) [not null, note: '원문 항목 (효능, 용법, 경고 등). 값: EFFICACY, DOSAGE, WARNING, CAUTION, INTERACTION, SIDE_EFFECT']
+  source varchar(12) [not null, note: '출처. 값: E_YAK_EUN_YO, MFDS_PERMIT, MFDS_DETAIL']
+  raw_text text [not null, note: '원문']
+  source_updated_at date [null, note: '원본 자료 수정일']
+  fetched_at timestamptz [null, note: '자료를 가져온 시각']
+  created_at timestamptz [not null, note: '만든 시각']
+  updated_at timestamptz [not null, note: '고친 시각']
+
+  indexes {
+    (drug_id, section, source) [unique]
+  }
+
+  Note: '식약처 의약품 원문. 약, 항목, 출처마다 한 행'
+}
+
+Table drug_safety_flags [headercolor: #8A5A12] {
+  item_seq varchar(20) [pk, note: '품목기준코드']
+  drive_caution boolean [null, note: '운전 주의. 비어 있으면 모름']
+  drowsiness boolean [null, note: '졸음. 비어 있으면 모름']
+  dizziness boolean [null, note: '어지러움. 비어 있으면 모름']
+  alcohol_caution boolean [null, note: '음주 주의. 비어 있으면 모름']
+  extracted_by varchar(6) [not null, note: '뽑은 방법. 값: RULE, MODEL, MANUAL']
+  verified boolean [not null, note: '사람이 확인했는지']
+  source_name varchar(50) [not null, note: '데이터 묶음 이름']
+  loaded_at timestamptz [not null, note: '적재 시각']
+
+  Note: '주의 여부. 운전주의 분류를 정할 때 사용'
+}
+
+Table drug_barcodes [headercolor: #8A5A12] {
+  id bigint [pk, increment, note: '고유 번호']
+  item_seq varchar(20) [not null, note: '품목기준코드']
+  barcode varchar(14) [not null, note: '바코드 번호']
+  source_name varchar(50) [not null, note: '데이터 묶음 이름']
+  loaded_at timestamptz [not null, note: '적재 시각']
+
+  indexes {
+    (item_seq, barcode) [unique]
+    item_seq
+    barcode
+  }
+
+  Note: '약 포장 바코드 (표준코드)'
+}
+
+Table drug_labels [headercolor: #8A5A12] {
+  item_seq varchar(20) [pk, note: '품목기준코드']
+  english_name varchar(300) [null, note: '영문 제품명']
+  company_english varchar(200) [null, note: '영문 업체명']
+  manufacturer varchar(500) [null, note: '제조자']
+  appearance text [null, note: '성상 원문']
+  storage text [null, note: '저장 방법 원문']
+  total_content text [null, note: '총량 원문']
+  source_name varchar(50) [not null, note: '데이터 묶음 이름']
+  loaded_at timestamptz [not null, note: '적재 시각']
+
+  Note: '포장과 첨부문서 표기 정보 (OCR 연결용)'
+}
+
+Table drug_dosages [headercolor: #8A5A12] {
+  id bigint [pk, increment, note: '고유 번호']
+  drug_id bigint [not null, note: '의약품']
+  seq smallint [not null, note: '약 안에서의 순서']
+  kind varchar(5) [not null, note: '행 종류 (규칙, 안내 문장). 값: RULE, GUIDE']
+  sentence_no smallint [null, note: '원문 문장 번호']
+  target_text varchar(100) [null, note: '대상 원문']
+  target_group varchar(50) [null, note: '대상 집단']
+  age_min_months smallint [null, note: '최소 나이 (개월)']
+  age_max_months smallint [null, note: '최대 나이 (개월)']
+  condition_text text [null, note: '적용 조건']
+  dose_min numeric(10,4) [null, note: '1회 최소 용량']
+  dose_max numeric(10,4) [null, note: '1회 최대 용량']
+  dose_unit varchar(20) [null, note: '용량 단위']
+  dose_raw varchar(100) [null, note: '1회 용량 원문']
+  times_min smallint [null, note: '1일 최소 횟수']
+  times_max smallint [null, note: '1일 최대 횟수']
+  times_max_limit smallint [null, note: '1일 횟수 상한']
+  daily_max_raw varchar(100) [null, note: '1일 최대량 원문']
+  min_interval_hours smallint [null, note: '최소 복용 간격 (시간)']
+  timing varchar(100) [null, note: '복용 시점']
+  route varchar(30) [null, note: '투여 방법']
+  duration varchar(50) [null, note: '투여 기간']
+  adjustment_text text [null, note: '용량 증감 문구']
+  guide_text text [null, note: '안내 문장']
+  guide_tags jsonb [null, note: '안내 태그 목록']
+  confidence varchar(6) [null, note: '추출 신뢰도. 값: HIGH, MEDIUM, LOW']
+  source_text text [null, note: '근거 원문']
+  extracted_by varchar(6) [not null, note: '뽑은 방법. 값: RULE, MODEL, MANUAL']
+  verified boolean [not null, note: '사람이 확인했는지']
+  source_updated_at date [null, note: '원본 자료 수정일']
+  created_at timestamptz [not null, note: '만든 시각']
+
+  indexes {
+    (drug_id, seq) [unique]
+  }
+
+  Note: '용법과 용량. 규칙 행과 안내 문장 행'
+}
+
+Table drug_driving_warnings [headercolor: #8A5A12] {
+  id bigint [pk, increment, note: '고유 번호']
+  drug_id bigint [not null, note: '의약품']
+  warning_type varchar(20) [not null, note: '주의 종류 (운전 회피, 졸음, 어지러움과 시야). 값: AVOID_DRIVING, DROWSINESS, DIZZINESS_VISION']
+  source_field varchar(30) [not null, note: '문장이 있던 원문 항목']
+  source_text text [not null, note: '근거 문장']
+  start_offset int [not null, note: '원문에서 시작 위치']
+  end_offset int [not null, note: '원문에서 끝 위치']
+  summary text [null, note: '쉬운 요약']
+  detected_by varchar(6) [not null, note: '찾은 방법. 값: RULE, MODEL, MANUAL']
+  verified boolean [not null, note: '사람이 확인했는지']
+  source_updated_at date [null, note: '원본 자료 수정일']
+  created_at timestamptz [not null, note: '만든 시각']
+
+  indexes {
+    drug_id
+  }
+
+  Note: '운전주의 근거 문장과 원문 위치'
+}
+
+Table drug_symptoms [headercolor: #8A5A12] {
+  id bigint [pk, increment, note: '고유 번호']
+  drug_id bigint [not null, note: '의약품']
+  seq smallint [not null, note: '약 안에서의 순서']
+  raw_term varchar(100) [not null, note: '원문 용어']
+  category varchar(20) [not null, note: '분류']
+  standard_term varchar(50) [not null, note: '표준 용어']
+  easy_term varchar(100) [not null, note: '쉬운 말']
+  confidence varchar(10) [not null, note: '추출 신뢰도']
+  created_at timestamptz [not null, note: '만든 시각']
+
+  indexes {
+    (drug_id, seq) [unique]
+  }
+
+  Note: '효능 원문에서 뽑은 증상과 질환'
+}
+
+Table drug_side_effects [headercolor: #8A5A12] {
+  id bigint [pk, increment, note: '고유 번호']
+  drug_id bigint [not null, note: '의약품']
+  seq smallint [not null, note: '약 안에서의 순서']
+  kind varchar(20) [not null, note: '행 종류 (부작용, 조건 안내, 기타 안내)']
+  frequency varchar(20) [null, note: '빈도']
+  frequency_basis varchar(20) [null, note: '빈도 근거 (직접, 범위 추정)']
+  effect varchar(100) [null, note: '부작용']
+  standard_term varchar(50) [null, note: '표준 용어']
+  easy_term varchar(100) [null, note: '쉬운 말']
+  detail varchar(100) [null, note: '자세한 내용']
+  body_system varchar(20) [null, note: '몸의 부위나 계통']
+  target varchar(100) [null, note: '대상']
+  condition varchar(100) [null, note: '조건']
+  "note" text [null, note: '비고']
+  extracted_by varchar(6) [not null, note: '뽑은 방법. 값: RULE, MODEL, MANUAL']
+  verified boolean [not null, note: '사람이 확인했는지']
+  created_at timestamptz [not null, note: '만든 시각']
+
+  indexes {
+    (drug_id, seq) [unique]
+  }
+
+  Note: '부작용을 항목별로 나눈 결과'
+}
+
+Table drug_actions [headercolor: #8A5A12] {
+  id bigint [pk, increment, note: '고유 번호']
+  drug_id bigint [not null, note: '의약품']
+  seq int [not null, note: '약 안에서의 순서']
+  section varchar(11) [not null, note: '원문 항목. 값: EFFICACY, DOSAGE, WARNING, CAUTION, INTERACTION, SIDE_EFFECT']
+  frequency varchar(20) [null, note: '빈도']
+  target text [null, note: '대상. 비어 있으면 모든 환자']
+  condition varchar(50) [null, note: '조건']
+  action text [null, note: '대처 내용']
+  action_type varchar(20) [null, note: '대처 분류 (상호작용만)']
+  extracted_by varchar(6) [not null, note: '뽑은 방법. 값: RULE, MODEL, MANUAL']
+  verified boolean [not null, note: '사람이 확인했는지']
+  created_at timestamptz [not null, note: '만든 시각']
+
+  indexes {
+    (drug_id, seq) [unique]
+  }
+
+  Note: '경고, 주의, 상호작용, 부작용별 대처'
+}
+
+Table guides [headercolor: #6B4A9C] {
+  id bigint [pk, increment, note: '고유 번호']
+  user_id bigint [not null, note: '회원']
+  regenerated_from_id bigint [null, note: '다시 만들기 전 가이드']
+  input_hash varchar(64) [not null, note: '입력값 해시. 같은 입력이면 다시 사용']
+  input_snapshot jsonb [not null, note: '만들 때 쓴 약과 생활정보']
+  content jsonb [null, note: '가이드 내용']
+  model varchar(50) [not null, note: '생성 모델 이름']
+  prompt_version varchar(20) [not null, note: '프롬프트 버전']
+  temperature numeric(3,2) [null, note: '생성 온도 설정값']
+  latency_ms int [null, note: '처리 시간 (밀리초)']
+  status varchar(20) [not null, note: '처리 상태. 값: PENDING, PROCESSING, DONE, FAILED']
+  error_message text [null, note: '실패 이유']
+  created_at timestamptz [not null, note: '만든 시각']
+
+  indexes {
+    (input_hash, prompt_version, model)
+    user_id
+  }
+
+  Note: 'AI 복약 가이드'
+}
+
+Table guide_sources [headercolor: #6B4A9C] {
+  id bigint [pk, increment, note: '고유 번호']
+  guide_id bigint [not null, note: '가이드']
+  source_type varchar(20) [not null, note: '근거 종류. 아래 네 칸 중 하나만 채움. 값: DRUG, DOSAGE, DRIVING_WARNING, HEALTH_INFO, DRUG_TEXT']
+  drug_id bigint [null, note: '근거 의약품']
+  dosage_id bigint [null, note: '근거 용법']
+  driving_warning_id bigint [null, note: '근거 운전주의 문장']
+  health_content_id bigint [null, note: '근거 건강정보']
+
+  indexes {
+    guide_id
+  }
+
+  Note: '가이드의 근거. 근거 하나에 한 행'
+}
+
+Table guide_feedback [headercolor: #6B4A9C] {
+  id bigint [pk, increment, note: '고유 번호']
+  guide_id bigint [null, note: '가이드']
+  user_id bigint [null, note: '회원']
+  rating varchar(10) [not null, note: '평가 (좋아요, 싫어요). 값: UP, DOWN']
+  reason varchar(30) [null, note: '이유. 값: HARD_TO_UNDERSTAND, WRONG_INFO, NOT_HELPFUL']
+  comment text [null, note: '의견']
+  model varchar(50) [null, note: '평가한 가이드의 모델']
+  prompt_version varchar(20) [null, note: '평가한 가이드의 프롬프트 버전']
+  created_at timestamptz [not null, note: '만든 시각']
+
+  indexes {
+    guide_id
+  }
+
+  Note: '가이드 평가. 가이드가 지워져도 보관'
+}
+
+Table health_contents [headercolor: #6B4A9C] {
+  id bigint [pk, increment, note: '고유 번호']
+  title varchar(200) [not null, note: '제목']
+  body text [not null, note: '본문']
+  source_name varchar(100) [not null, note: '출처 이름']
+  source_url varchar(500) [null, note: '출처 주소']
+  license varchar(30) [null, note: '이용 조건']
+  fetched_at timestamptz [null, note: '자료를 가져온 시각']
+
+  Note: '생활 안내의 근거가 되는 건강정보'
+}
+
+Table consult_questionnaires [headercolor: #6B4A9C] {
+  id bigint [pk, increment, note: '고유 번호']
+  user_id bigint [not null, note: '회원']
+  discomfort_text text [null, note: '불편한 점']
+  other_medications_text text [null, note: '함께 먹는 약과 건강기능식품']
+  input_snapshot jsonb [not null, note: '만들 때 쓴 입력값']
+  questions jsonb [null, note: '질문 목록']
+  card_content jsonb [null, note: '상담 카드 내용']
+  safety_passed boolean [not null, note: '안전 검사 통과 여부']
+  model varchar(50) [not null, note: '만든 방법 (지금은 rule-template)']
+  prompt_version varchar(20) [not null, note: '규칙 버전']
+  latency_ms int [null, note: '처리 시간 (밀리초)']
+  status varchar(20) [not null, note: '처리 상태. 값: PENDING, PROCESSING, DONE, FAILED']
+  error_message text [null, note: '실패 이유']
+  created_at timestamptz [not null, note: '만든 시각']
+
+  indexes {
+    user_id
+  }
+
+  Note: '규칙으로 만든 의료진 상담 질문지'
+}
+
+Table question_cards [headercolor: #6B4A9C] {
+  id bigint [pk, increment, note: '고유 번호']
+  user_id bigint [not null, note: '회원']
+  medications jsonb [not null, note: '복용약 목록']
+  allergies jsonb [not null, note: '알레르기 목록']
+  symptoms jsonb [not null, note: '증상 목록']
+  lifestyle jsonb [not null, note: '저장 당시 생활 습관']
+  created_at timestamptz [not null, note: '만든 시각']
+  updated_at timestamptz [not null, note: '고친 시각']
+
+  indexes {
+    (user_id, updated_at)
+    user_id
+  }
+
+  Note: '사용자가 직접 담은 진료 질문지'
+}
+
+Table chat_sessions [headercolor: #A83E55] {
+  id bigint [pk, increment, note: '고유 번호']
+  user_id bigint [not null, note: '회원']
+  document_id bigint [null, note: '연결된 문서']
+  guide_id bigint [null, note: '대화를 시작한 가이드']
+  title varchar(100) [null, note: '대화 제목 (첫 질문의 앞부분)']
+  summary text [null, note: '대화 요약']
+  state jsonb [not null, note: '대화 흐름 기억 (고른 약, 증상 등)']
+  created_at timestamptz [not null, note: '만든 시각']
+  updated_at timestamptz [not null, note: '고친 시각']
+
+  indexes {
+    user_id
+  }
+
+  Note: '챗봇 대화'
+}
+
+Table chat_messages [headercolor: #A83E55] {
+  id bigint [pk, increment, note: '고유 번호']
+  session_id bigint [not null, note: '대화']
+  role varchar(10) [not null, note: '말한 쪽 (사용자, 챗봇). 값: USER, ASSISTANT']
+  input_type varchar(10) [null, note: '입력 방법 (글, 버튼, 음성). 값: TEXT, BUTTON, VOICE']
+  preset_question_id int [null, note: '고른 추천 질문']
+  content text [not null, note: '내용']
+  sources jsonb [null, note: '근거 목록']
+  safety_flag varchar(20) [null, note: '안전 표시 (응급 안내, 답변 거절). 값: ESCALATED, REFUSED']
+  extracted jsonb [null, note: '질문에서 뽑은 약과 의도, 답변 요약']
+  model varchar(50) [null, note: '답변 모델 이름']
+  input_tokens int [null, note: '입력 토큰 수']
+  output_tokens int [null, note: '출력 토큰 수']
+  latency_ms int [null, note: '처리 시간 (밀리초)']
+  created_at timestamptz [not null, note: '만든 시각']
+
+  indexes {
+    session_id
+  }
+
+  Note: '질문과 답변'
+}
+
+Table message_sources [headercolor: #A83E55] {
+  id bigint [pk, increment, note: '고유 번호']
+  message_id bigint [not null, note: '답변']
+  source_type varchar(20) [not null, note: '근거 종류. 값: DRUG, DOSAGE, DRIVING_WARNING, HEALTH_INFO, DRUG_TEXT']
+  drug_id bigint [null, note: '근거 의약품']
+  dosage_id bigint [null, note: '근거 용법']
+  driving_warning_id bigint [null, note: '근거 운전주의 문장']
+  health_content_id bigint [null, note: '근거 건강정보']
+  text_id bigint [null, note: '근거 의약품 원문']
+  excerpt text [null, note: '답변에 쓴 문장']
+
+  indexes {
+    message_id
+  }
+
+  Note: '챗봇 답변의 근거'
+}
+
+Table message_feedback [headercolor: #A83E55] {
+  id bigint [pk, increment, note: '고유 번호']
+  message_id bigint [null, note: '답변']
+  user_id bigint [null, note: '회원']
+  rating varchar(10) [not null, note: '평가 (좋아요, 싫어요). 값: UP, DOWN']
+  reason varchar(30) [null, note: '이유. 값: HARD_TO_UNDERSTAND, WRONG_INFO, NOT_HELPFUL']
+  comment text [null, note: '의견']
+  model varchar(50) [null, note: '답변 모델 이름']
+  created_at timestamptz [not null, note: '만든 시각']
+
+  indexes {
+    message_id
+  }
+
+  Note: '챗봇 답변 평가. 대화가 지워져도 보관'
+}
+
+Table chat_preset_questions [headercolor: #A83E55] {
+  id int [pk, increment, note: '고유 번호']
+  order_no smallint [not null, unique, note: '표시 순서']
+  question_text varchar(200) [not null, note: '질문']
+  is_active boolean [not null, note: '사용 여부']
+
+  Note: '추천 질문'
+}
+
+Table voice_command_logs [headercolor: #A83E55] {
+  id bigint [pk, increment, note: '고유 번호']
+  user_id bigint [not null, note: '회원']
+  session_id bigint [null, note: '대화']
+  message_id bigint [null, note: '이어진 메시지']
+  recognized_text varchar(100) [not null, note: '알아들은 말']
+  parsed_number smallint [null, note: '말한 번호']
+  preset_question_id int [null, note: '고른 추천 질문']
+  result varchar(20) [not null, note: '인식 결과. 값: MATCHED, INVALID_NUMBER, NOT_RECOGNIZED, FREE_QUESTION']
+  created_at timestamptz [not null, note: '만든 시각']
+
+  indexes {
+    user_id
+  }
+
+  Note: '음성 입력 기록'
+}
+
+Table external_api_logs [headercolor: #5B6470] {
+  id bigint [pk, increment, note: '고유 번호']
+  provider varchar(20) [not null, note: '제공처. 값: CLOVA_OCR, CLAUDE, OPENAI_EMBEDDING, MFDS_API']
+  endpoint varchar(100) [not null, note: '호출한 기능']
+  user_id bigint [null, note: '호출한 회원']
+  success boolean [not null, note: '성공 여부']
+  status_code int [null, note: '응답 코드']
+  latency_ms int [null, note: '처리 시간 (밀리초)']
+  error_message text [null, note: '실패 이유']
+  created_at timestamptz [not null, note: '만든 시각']
+
+  indexes {
+    created_at
+  }
+
+  Note: '외부 API 호출 기록'
+}
+
+Table data_sync_logs [headercolor: #5B6470] {
+  id bigint [pk, increment, note: '고유 번호']
+  source_name varchar(100) [not null, note: '자료 이름']
+  started_at timestamptz [not null, note: '시작 시각']
+  finished_at timestamptz [null, note: '끝난 시각']
+  rows_upserted int [not null, note: '저장한 행 수']
+  rows_failed int [not null, note: '실패한 행 수']
+  status varchar(10) [not null, note: '결과. 값: SUCCESS, PARTIAL, FAILED']
+  error_message text [null, note: '실패 이유']
+
+  Note: '의약품 데이터 수집 기록'
+}
+
+Ref: refresh_tokens.user_id > users.id [delete: cascade]
+Ref: user_consents.user_id > users.id [delete: cascade]
+Ref: user_life_profiles.user_id - users.id [delete: cascade]
+Ref: documents.user_id > users.id [delete: cascade]
+Ref: medications.user_id > users.id [delete: cascade]
+Ref: guides.user_id > users.id [delete: cascade]
+Ref: guide_feedback.user_id > users.id [delete: set null]
+Ref: consult_questionnaires.user_id > users.id [delete: cascade]
+Ref: question_cards.user_id > users.id [delete: cascade]
+Ref: chat_sessions.user_id > users.id [delete: cascade]
+Ref: message_feedback.user_id > users.id [delete: set null]
+Ref: voice_command_logs.user_id > users.id [delete: cascade]
+Ref: external_api_logs.user_id > users.id [delete: set null]
+Ref: ocr_results.document_id > documents.id [delete: cascade]
+Ref: medications.document_id > documents.id [delete: set null]
+Ref: chat_sessions.document_id > documents.id [delete: set null]
+Ref: medication_corrections.medication_id > medications.id [delete: cascade]
+Ref: medications.drug_id > drugs.id [delete: set null]
+Ref: drug_ingredients.drug_id > drugs.id [delete: cascade]
+Ref: drug_aliases.drug_id > drugs.id [delete: cascade]
+Ref: drug_texts.drug_id > drugs.id [delete: cascade]
+Ref: drug_dosages.drug_id > drugs.id [delete: cascade]
+Ref: drug_driving_warnings.drug_id > drugs.id [delete: cascade]
+Ref: drug_symptoms.drug_id > drugs.id [delete: cascade]
+Ref: drug_side_effects.drug_id > drugs.id [delete: cascade]
+Ref: drug_actions.drug_id > drugs.id [delete: cascade]
+Ref: guide_sources.drug_id > drugs.id [delete: set null]
+Ref: message_sources.drug_id > drugs.id [delete: set null]
+Ref: message_sources.text_id > drug_texts.id [delete: set null]
+Ref: guide_sources.dosage_id > drug_dosages.id [delete: set null]
+Ref: message_sources.dosage_id > drug_dosages.id [delete: set null]
+Ref: guide_sources.driving_warning_id > drug_driving_warnings.id [delete: set null]
+Ref: message_sources.driving_warning_id > drug_driving_warnings.id [delete: set null]
+Ref: guides.regenerated_from_id > guides.id [delete: set null]
+Ref: guide_sources.guide_id > guides.id [delete: cascade]
+Ref: guide_feedback.guide_id > guides.id [delete: set null]
+Ref: chat_sessions.guide_id > guides.id [delete: set null]
+Ref: guide_sources.health_content_id > health_contents.id [delete: set null]
+Ref: message_sources.health_content_id > health_contents.id [delete: set null]
+Ref: chat_messages.session_id > chat_sessions.id [delete: cascade]
+Ref: voice_command_logs.session_id > chat_sessions.id [delete: set null]
+Ref: message_sources.message_id > chat_messages.id [delete: cascade]
+Ref: message_feedback.message_id > chat_messages.id [delete: set null]
+Ref: voice_command_logs.message_id > chat_messages.id [delete: set null]
+Ref: chat_messages.preset_question_id > chat_preset_questions.id [delete: set null]
+Ref: voice_command_logs.preset_question_id > chat_preset_questions.id [delete: set null]
+
+// 아래 3개는 DB에 외래키가 없고 품목기준코드로만 이어짐
+Ref: drug_safety_flags.item_seq - drugs.item_seq
+Ref: drug_labels.item_seq - drugs.item_seq
+Ref: drug_barcodes.item_seq > drugs.item_seq
+
+TableGroup "회원과 생활정보" [color: #2F5D8C] {
+  users
+  refresh_tokens
+  user_consents
+  user_life_profiles
+}
+
+TableGroup "처방전과 복약" [color: #1F7A6B] {
+  documents
+  ocr_results
+  medications
+  medication_corrections
+}
+
+TableGroup "의약품" [color: #8A5A12] {
+  drugs
+  drug_ingredients
+  drug_aliases
+  drug_texts
+  drug_safety_flags
+  drug_barcodes
+  drug_labels
+  drug_dosages
+  drug_driving_warnings
+  drug_symptoms
+  drug_side_effects
+  drug_actions
+}
+
+TableGroup "가이드와 질문지" [color: #6B4A9C] {
+  guides
+  guide_sources
+  guide_feedback
+  health_contents
+  consult_questionnaires
+  question_cards
+}
+
+TableGroup "챗봇" [color: #A83E55] {
+  chat_sessions
+  chat_messages
+  message_sources
+  message_feedback
+  chat_preset_questions
+  voice_command_logs
+}
+
+TableGroup "운영 기록" [color: #5B6470] {
+  external_api_logs
+  data_sync_logs
+}
