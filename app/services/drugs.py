@@ -1,7 +1,7 @@
 from typing import Any
 
 from fastapi import HTTPException, status
-from tortoise.expressions import Q
+from tortoise.expressions import Case, Q, When
 
 from app.models.drugs import Drug, DrugAction, DrugAlias, DrugDosage, DrugIngredient, TextSection
 from app.services.driving_warning import drug_driving_summary, source_citation
@@ -66,7 +66,16 @@ class DrugService:
             | Q(id__in=list(alias_ids))
         )
         total = await query.count()
-        drugs = await query.order_by("item_name").offset((page - 1) * size).limit(size)
+        # 제품명 일치를 성분 일치보다 먼저 (예: '페니라민' → 페니라민정이 클로르페니라민 함유 감기약들보다 앞에)
+        # "0": 제품명이 검색어로 시작  "1": 제품명에 포함  "2": 별칭  "3": 성분만 일치 (asyncpg가 문자열만 받아 한 자리 문자로 정렬)
+        word = keyword.strip()
+        rank = Case(
+            When(Q(item_name__istartswith=word) | Q(item_name_normalized__startswith=compact), then="0"),
+            When(Q(item_name__icontains=word) | Q(item_name_normalized__contains=compact), then="1"),
+            When(id__in=list(alias_ids) or [0], then="2"),
+            default="3",
+        )
+        drugs = await query.annotate(rank=rank).order_by("rank", "item_name").offset((page - 1) * size).limit(size)
         return total, drugs
 
     async def get_by_item_seq(self, item_seq: str) -> Drug:
