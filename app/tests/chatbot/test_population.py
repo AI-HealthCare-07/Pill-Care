@@ -213,6 +213,47 @@ def test_lowest_age_does_not_push_out_child_cautions(question: str):
     assert [t for t in got if t in ages] == ages[:1]
 
 
+@pytest.mark.parametrize("question", ["아이가 먹어도 되나요?", "아이는 얼마나 먹여요?"])
+@pytest.mark.parametrize(
+    "adult",
+    [
+        "성인 (17세 이상) : 처음 1주일 동안 저녁에 25㎎씩 투여를 시작한다.",
+        "19세 이상의 성인 : 1회 1.0 g씩 1일 2회 복용할 것.",
+        "(1) 18세 이상 환자 : 1일 1회 10mg을 복용한다.",
+        "성인(18세 이상):\n1회 2정씩 1일 3회 복용한다.",
+    ],
+)
+def test_adult_only_dose_is_left_out_when_child_text_exists(adult: str, question: str):
+    # 어른 용량이 아이 질문의 근거에 섞이면 아이 용량으로 읽힐 수 있다
+    child = "소아(6-16세) : 1일 0.5mg/kg으로 시작한다."
+    assert _texts("child", question, caution="", dosage=f"{adult}\n{child}") == [child]
+
+
+@pytest.mark.parametrize("question", ["아이가 먹어도 되나요?", "아이는 얼마나 먹여요?"])
+@pytest.mark.parametrize(
+    "caution",
+    [
+        "신장질환 환자, 만 3개월 미만의 젖먹이는 이 약을 복용하지 마십시오.",
+        "어린이에게 복용시킬 경우에는 보호자의 지도·감독하에 복용시킬 것.",
+    ],
+)
+def test_adult_only_dose_is_kept_when_no_child_dose_exists(caution: str, question: str):
+    # 젖먹이 금지만 남으면 5살은 먹어도 되는 것처럼 읽힌다. "19세 이상"이 아이용이 아니라는 단서다
+    adult = "만 19세 이상 성인은 1회 1정씩, 1일 1회 복용합니다."
+    assert set(_texts("child", question, caution=caution, dosage=adult)) == {adult, caution}
+
+
+def test_adult_only_dose_is_left_out_when_lower_age_exists():
+    dosage = "만 18세 이상 : 1회 2정\n만 15세 이상 : 1회 1정"
+    assert _texts("child", "아이는 얼마나 먹여요?", caution="", dosage=dosage) == ["만 15세 이상 : 1회 1정"]
+
+
+def test_teenager_dose_is_kept_with_child_text():
+    dosage = "16세 이상 1회 1정(10mg)까지 복용할 수 있다."
+    got = _texts("child", "아이는 얼마나 먹여요?", caution="소아에 대한 안전성은 확립되지 않았다.", dosage=dosage)
+    assert dosage in got
+
+
 TYLENOL_DOSAGE = """만 12세 이상 소아 및 성인:
 1회 1~2정씩 1일 3-4회 (4-6시간 마다) 필요시 복용한다.
 1일 최대 4그램 (8정)을 초과하여 복용하지 않는다."""
