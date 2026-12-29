@@ -105,10 +105,12 @@ jobs:
 
       - name: Health check
         run: |
+          # API만 보면 화면(프론트) 403을 못 잡으므로 첫 화면도 같이 확인
           for i in 1 2 3 4 5 6; do
-            code=$(curl -s -o /dev/null -w '%{http_code}' "https://${{ vars.DOMAIN }}/api/health" || true)
-            echo "try $i: $code"
-            [ "$code" = "200" ] && exit 0
+            api=$(curl -s -o /dev/null -w '%{http_code}' "https://${{ vars.DOMAIN }}/api/health" || true)
+            front=$(curl -s -o /dev/null -w '%{http_code}' "https://${{ vars.DOMAIN }}/" || true)
+            echo "try $i: api=$api front=$front"
+            [ "$api" = "200" ] && [ "$front" = "200" ] && exit 0
             sleep 10
           done
           exit 1

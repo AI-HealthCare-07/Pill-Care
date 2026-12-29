@@ -6,7 +6,7 @@ services:
     networks:
       - ws
     ports:
-      - "${REDIS_PORT}:6379"
+      - "127.0.0.1:${REDIS_PORT}:6379"  # 서버 안에서만 (외부 노출 X)
     healthcheck:
       test: [ "CMD", "redis-cli", "ping" ]
       interval: 10s
@@ -30,7 +30,7 @@ services:
       TZ: Asia/Seoul
       PGTZ: Asia/Seoul
     ports:
-      - ${DB_EXPOSE_PORT}:${DB_PORT}
+      - "127.0.0.1:${DB_EXPOSE_PORT}:${DB_PORT}"  # 서버 안에서만 (외부 노출 X)
     networks:
       - ws
     volumes:
@@ -54,7 +54,7 @@ services:
       - media_volume:/app/media
     restart: always
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"  # 외부는 nginx(80/443)로만. 직접 열면 API 문서 비밀번호를 우회함
     networks:
       - ws
     depends_on:
