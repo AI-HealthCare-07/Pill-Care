@@ -269,3 +269,11 @@ def test_stop_original_long_sentence_keeps_stop_words():
     line = with_stop_original("요약", ["의사, 약사와 상의하세요 [1]."], [ev])[1]
     assert line.startswith("주의사항 원문 [1]: …") and "복용을 즉각 중지" in line
     assert len(line) <= len("주의사항 원문 [1]: ") + 121
+
+
+def test_prompt_keeps_alcohol_ban_clear():
+    """원문이 술을 함께 하지 말라고 하면 '확인하세요'로 약하게 바꾸지 않게 한다. 상의·주의만 말하는 약은 그대로 둔다."""
+    from app.services.chatbot.generate import CHAT_SYSTEM
+
+    assert "이 약을 드시는 동안 술을 마시지 마세요 [n]" in CHAT_SYSTEM
+    assert "상의나 주의만 말하거나" in CHAT_SYSTEM
