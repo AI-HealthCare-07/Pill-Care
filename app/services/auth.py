@@ -1,3 +1,4 @@
+import asyncio
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -35,10 +36,11 @@ class AuthService:
         if await self.user_repo.exists_by_email(email):
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="이미 사용 중인 이메일입니다.")
 
+        password_hash = await asyncio.to_thread(hash_password, data.password)  # 로그인과 같은 이유
         async with in_transaction():
             user = await self.user_repo.create_user(
                 email=email,
-                password_hash=hash_password(data.password),
+                password_hash=password_hash,
                 name=data.name,
                 birth_year=data.birth_year,
                 gender=data.gender,
@@ -49,11 +51,13 @@ class AuthService:
     async def authenticate(self, data: LoginRequest) -> User:
         user = await self.user_repo.get_user_by_email(str(data.email).lower())
         # 존재 여부를 노출하지 않도록 모든 실패를 같은 메시지로 응답
+        # bcrypt 확인은 0.2~0.3초 걸리는 CPU 작업이라 이벤트 루프를 막지 않게 스레드에서 실행
+        # (그대로 두면 동시 로그인 10건이 한 줄로 서서 3초를 넘김)
         if (
             user is None
             or user.is_deleted
             or user.password_hash is None
-            or not verify_password(data.password, user.password_hash)
+            or not await asyncio.to_thread(verify_password, data.password, user.password_hash)
         ):
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=INVALID_CREDENTIALS)
         return user
